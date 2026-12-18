@@ -12,14 +12,18 @@ which is why it is RAM hungry, limited to ZV and slows the step rate.
 
 This prototype turns the stepper around into three small stages:
 
-1. **Generator** (once per millisecond): turns the planner's trapezoid blocks into the exact
-   number of steps each axis makes in this millisecond. Step counts are exact, nothing is
-   rounded away.
-2. **Shaper** (once per millisecond): a delay line of those per-millisecond step counts, one
-   byte per axis and millisecond. Any shaper is a handful of taps into that delay line, each
-   one multiply and add. The tap weights sum to exactly 256, so the output contains exactly
-   the same number of steps as the input. X and Y get their own shaper; Z and E get a plain
-   delay equal to the shapers' centre, so all four axes stay in step.
+1. **Generator** (once per millisecond): turns the planner's trapezoid blocks into the
+   distance each axis covers in this millisecond, in 1/256 step. Every axis follows the
+   dominant one by a ratio worked out once per block, and the block end hands on exactly
+   what is left, so every block adds exactly its step count. (An earlier version handed on
+   whole steps per millisecond. A speed of 2.8 steps per millisecond then left the generator
+   as 3, 3, 3, 2, ... steps, which was audible on the real printer, most of all on diagonals.)
+2. **Shaper** (once per millisecond): a delay line of those per-millisecond distances, two
+   bytes per axis and millisecond. Any shaper is a handful of taps into that delay line, each
+   two 8 x 8 bit multiplies and adds. The tap weights sum to exactly 256 and the part of the
+   sum that cannot be handed on yet is kept for the next millisecond, so the output contains
+   exactly the same number of steps as the input. X and Y get their own shaper; Z and E get a
+   plain delay equal to the shapers' centre, so all four axes stay in step.
 3. **Step interrupt** (16 kHz while moving, 1 kHz while idle): a tiny fixed-rate DDA that
    spreads the shaped step count of the current millisecond evenly over 16 slots. It carries
    the sub-step phase across milliseconds and through direction changes, so it never gains
@@ -69,15 +73,17 @@ CPU time taken by the stepper, interrupt entry to return:
 
 | Test path | Stock interrupt, no shaping | This core, MZV on X and Y |
 | --- | --- | --- |
-| ring: 60 mm on X at 150 mm/s (15 kHz) | 32 % mean, 36 % worst 10 ms | 23 %, 24 % |
-| square: 40 mm perimeters at 100 mm/s with E | 33 %, 39 % | 26 %, 27 % |
-| circle: 0.5 mm segments at 80 mm/s, X Y Z E | 26 %, 38 % | 31 %, 33 % |
-| fast: 200 mm travels at 300 mm/s (30 kHz) | 42 %, 54 % | 25 %, 27 % |
+| ring: 60 mm on X at 150 mm/s (15 kHz) | 32 % mean, 36 % worst 10 ms | 28 %, 28 % |
+| square: 40 mm perimeters at 100 mm/s with E | 33 %, 39 % | 31 %, 34 % |
+| circle: 0.5 mm segments at 80 mm/s, X Y Z E | 26 %, 38 % | 39 %, 43 % |
+| fast: 200 mm travels at 300 mm/s (30 kHz) | 42 %, 54 % | 30 %, 32 % |
 | fast at 200 steps/mm (60 kHz) | not possible, capped at 40 kHz | 26 %, 28 % |
 
 The stock numbers are without linear advance activity and without endstop checks, so they are
-a lower bound. Shaping itself is 2 to 3 points of the new core's load (circle: 28.6 % without
-a shaper, 30.5 % with MZV, 31.7 % with 3HUMP_EI on both axes).
+a lower bound. The new core's numbers are with the generator working in 1/256 step; with whole
+steps per millisecond (the first version) they were 5 to 8 points lower (circle 31 %, fast
+25 %), and the 60 kHz row is still from that version. The producer has not been tuned since:
+most of the added time is 32 bit arithmetic that avr-gcc 7 handles poorly.
 
 Longest time with interrupts off: stock 63 to 85 us; this core 12 us in the step interrupt and
 about 25 us at the millisecond boundary.
