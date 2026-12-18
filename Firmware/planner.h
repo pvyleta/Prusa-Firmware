@@ -69,7 +69,9 @@ typedef struct {
   // steps_x.y,z, step_event_count, acceleration_rate, direction_bits and active_extruder are set by plan_buffer_line().
   dda_isteps_t steps[NUM_AXIS];             // Step count along each axis
   dda_usteps_t step_event_count;            // The number of step events required to complete this block
-  uint32_t acceleration_rate;               // The acceleration rate used for acceleration calculation
+  // The acceleration rate used for acceleration calculation: accel [steps/s^2] * 2^24 / (F_CPU/8).
+  // 24 bits, as MUL24x24R24() in the stepper takes; plan_buffer_line() saturates it.
+  __uint24 acceleration_rate;
   unsigned char direction_bits;             // The direction bit set for this block (refers to *_DIRECTION_BIT in config.h)
   // accelerate_until and decelerate_after are set by calculate_trapezoid_for_block() and they need to be synchronized with the stepper interrupt controller.
   uint32_t accelerate_until;                // The index of the step event on which to stop acceleration
@@ -79,16 +81,18 @@ typedef struct {
 //  float speed_x, speed_y, speed_z, speed_e;        // Nominal mm/sec for each axis
   // The nominal speed for this block in mm/sec.
   // This speed may or may not be reached due to the jerk and acceleration limits.
+  // Kept only for AUTOTEMP (getHighESpeed()); plan_buffer_line() has it as a local otherwise.
+#ifdef AUTOTEMP
   float nominal_speed;
+#endif
   // Entry speed at previous-current junction in mm/sec, respecting the acceleration and jerk limits.
   // The entry speed limit of the current block equals the exit speed of the preceding block.
   float entry_speed;
   // Maximum allowable junction entry speed in mm/sec. This value is also a maximum exit speed of the previous block.
   float max_entry_speed;
-  // The total travel of this block in mm
-  float millimeters;
-  // acceleration mm/sec^2
-  float acceleration;
+  // acceleration [mm/sec^2] * total travel of this block [mm]. The planner passes need only this product
+  // (see max_allowable_entry_speed_block() in planner.cpp), so the two factors are not stored.
+  float acceleration_mm;
 
   // Bit flags defined by the BlockFlag enum.
   uint8_t flag;
@@ -96,8 +100,10 @@ typedef struct {
   // Settings for the trapezoid generator (runs inside an interrupt handler).
   // Changing the following values in the planner needs to be synchronized with the interrupt handler by disabling the interrupts.
   uint32_t nominal_rate;              // The nominal step rate for this block in step_events/sec
-  uint32_t initial_rate;              // The jerk-adjusted step rate at start of block
-  uint32_t final_rate;                // The minimal rate at exit
+  // The stepper reads 16 bits of these two (calc_timer() caps the rate at MAX_STEP_FREQUENCY);
+  // calculate_trapezoid_for_block() saturates them.
+  uint16_t initial_rate;              // The jerk-adjusted step rate at start of block
+  uint16_t final_rate;                // The minimal rate at exit
   uint32_t acceleration_steps_per_s2; // acceleration steps/sec^2
   uint8_t fan_speed; // Print fan speed, ranges from 0 to 255
   volatile char busy;
