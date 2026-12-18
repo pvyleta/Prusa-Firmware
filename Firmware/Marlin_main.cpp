@@ -8197,6 +8197,7 @@ void process_commands()
     */
     case 709:
     {
+#ifndef MMU_SUPPORT_DISABLED
         if (code_seen('S'))
         {
             switch (code_value_uint8())
@@ -8213,6 +8214,7 @@ void process_commands()
                 break;
             }
         }
+#endif // MMU_SUPPORT_DISABLED
         if (MMU2::mmu2.Enabled() && code_seen('X'))
         {
             switch (code_value_uint8())
