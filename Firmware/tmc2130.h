@@ -68,7 +68,7 @@ typedef struct
 #pragma pack(pop)
 
 
-static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8 =
+static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8 PROGMEM =
 {
     .toff = TMC2130_TOFF_XYZ,
     .hstr = 5,
@@ -77,7 +77,7 @@ static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8 =
     .res = 0
 };
 
-static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8_cnstoff =
+static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8_cnstoff PROGMEM =
 {
     .toff = TMC2130_TOFF_E,
     .hstr = 0,
@@ -86,7 +86,7 @@ static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8_cnstoff =
     .res = 0
 };
 
-static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_0_9 = 
+static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_0_9 PROGMEM = 
 {
 	.toff = TMC2130_TOFF_XYZE_0_9,
 	.hstr = TMC2130_HSTR_XYZE_0_9,

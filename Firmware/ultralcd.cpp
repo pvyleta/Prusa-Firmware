@@ -73,7 +73,7 @@ uint8_t custom_message_state = 0;
 static ShortTimer display_time; //just timer for showing pid finished message on lcd;
 static uint16_t pid_temp = DEFAULT_PID_TEMP;
 
-static float manual_feedrate[] = MANUAL_FEEDRATE;
+static const float manual_feedrate[] PROGMEM = MANUAL_FEEDRATE;
 
 /* LCD message status */
 static LongTimer lcd_status_message_timeout;
@@ -2435,7 +2435,7 @@ static void _lcd_move(const char *name, uint8_t axis, int min, int max)
 			if (max_software_endstops && current_position[axis] > max) current_position[axis] = max;
 			lcd_encoder = 0;
 			world2machine_clamp(current_position[X_AXIS], current_position[Y_AXIS]);
-			plan_buffer_line_curposXYZE(get_feedrate_mm_s(manual_feedrate[axis]));
+			plan_buffer_line_curposXYZE(get_feedrate_mm_s(pgm_read_float(&manual_feedrate[axis])));
 			lcd_draw_update = 1;
 		}
 	}
@@ -2460,7 +2460,7 @@ void lcd_move_e()
 			{
 				current_position[E_AXIS] += lcd_encoder;
 				lcd_encoder = 0;
-				plan_buffer_line_curposXYZE(manual_feedrate[E_AXIS] / 60);
+				plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[E_AXIS]) / 60);
 				lcd_draw_update = 1;
 			}
 		}
@@ -2622,16 +2622,16 @@ static void _lcd_stepper_set(AxisEnum axis) {
     case STEPPER_0_9_MOONS:
     case STEPPER_0_9_OMC:
         cs.axis_ustep_resolution[axis] = (axis == E_AXIS) ? TMC2130_USTEPS_E_0_9 : TMC2130_USTEPS_XYZ_0_9;
-        tmc2130_chopper_config[axis] = tmc2130_chopper_config_0_9;
+        memcpy_P(&tmc2130_chopper_config[axis], &tmc2130_chopper_config_0_9, sizeof(tmc2130_chopper_config[0]));
         eeprom_write_block_notify(&tmc2130_chopper_config[axis], eeprom_chopper_config, sizeof(tmc2130_chopper_config[0]));
         break;
     case STEPPER_DEFAULT:
     default:
         cs.axis_ustep_resolution[axis] = (axis == E_AXIS) ? TMC2130_USTEPS_E : TMC2130_USTEPS_XY;
 #ifdef TMC2130_CNSTOFF_E
-        tmc2130_chopper_config[axis] = (axis == E_AXIS) ? tmc2130_chopper_config_1_8_cnstoff : tmc2130_chopper_config_1_8;
+        memcpy_P(&tmc2130_chopper_config[axis], (axis == E_AXIS) ? &tmc2130_chopper_config_1_8_cnstoff : &tmc2130_chopper_config_1_8, sizeof(tmc2130_chopper_config[0]));
 #else // !TMC2130_CNSTOFF_E
-        tmc2130_chopper_config[axis] = tmc2130_chopper_config_1_8;
+        memcpy_P(&tmc2130_chopper_config[axis], &tmc2130_chopper_config_1_8, sizeof(tmc2130_chopper_config[0]));
 #endif // !TMC2130_CNSTOFF_E
         eeprom_write_word_notify((uint16_t*)eeprom_chopper_config, EEPROM_EMPTY_VALUE16); // Clear custom EEPROM chopper config
         break;
@@ -2751,8 +2751,7 @@ void lcd_custom_steppers()
     static const char MSG_Z_STEPPER[] PROGMEM_N1 = "Z stepper";
     static const char MSG_E_STEPPER[] PROGMEM_N1 = "E stepper";
 
-    // Keeping the array in data memory for a straightforward access
-    static const char * const stepper_axis[] = {MSG_X_STEPPER, MSG_Y_STEPPER, MSG_Z_STEPPER, MSG_E_STEPPER};
+    static const char * const stepper_axis[] PROGMEM = {MSG_X_STEPPER, MSG_Y_STEPPER, MSG_Z_STEPPER, MSG_E_STEPPER};
 
     menu_func_t const stepper_func[] = {lcd_x_stepper_set, lcd_y_stepper_set, lcd_z_stepper_set, lcd_e_stepper_set};
 
@@ -2760,7 +2759,7 @@ void lcd_custom_steppers()
 	MENU_ITEM_BACK_P(_T(MSG_BACK));
 
 	for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
-        MENU_ITEM_TOGGLE_P(stepper_axis[axis], stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
+        MENU_ITEM_TOGGLE_P((const char*)pgm_read_ptr(&stepper_axis[axis]), stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
     }
 
 	MENU_ITEM_SUBMENU_P(_T(MSG_X_CHOPPER_CFG), lcd_x_chopper_config_set);
@@ -3031,7 +3030,7 @@ bool lcd_calibrate_z_end_stop_manual(bool only_z)
                     // Only move up, whatever direction the user rotates the encoder.
                     current_position[Z_AXIS] += abs(lcd_encoder);
                     lcd_encoder = 0;
-                    plan_buffer_line_curposXYZE(manual_feedrate[Z_AXIS] / 60);
+                    plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[Z_AXIS]) / 60);
                 }
             }
             if (lcd_clicked()) {
@@ -5894,7 +5893,7 @@ void lcd_print_stop_finish()
     if (axis_known_position[X_AXIS] && axis_known_position[Y_AXIS]) {
         current_position[X_AXIS] = X_CANCEL_POS;
         current_position[Y_AXIS] = Y_CANCEL_POS;
-        plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+        plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
         st_synchronize();
     }
 
@@ -6507,7 +6506,7 @@ bool lcd_selftest()
 
 static void reset_crash_det(uint8_t axis) {
 	current_position[axis] += 10;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 	crashdet_use_eeprom_setting();
 }
@@ -6535,7 +6534,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 // first axis length measurement begin
 
 	current_position[axis] -= (axis_length + margin);
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 
 	st_synchronize();
@@ -6545,11 +6544,11 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 	current_position_init = st_get_position_mm(axis);
 
 	current_position[axis] += 2 * margin;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	current_position[axis] += axis_length;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 	st_synchronize();
 
@@ -6565,11 +6564,11 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 
 
 	current_position[axis] -= margin;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	current_position[axis] -= (axis_length + margin);
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 	st_synchronize();
 
@@ -6640,13 +6639,13 @@ static bool lcd_selfcheck_axis(int _axis, int _travel)
 
 	if (_axis == X_AXIS) {
 		current_position[Z_AXIS] += 17;
-		plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+		plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	}
 
 	do {
 		current_position[_axis] = current_position[_axis] - 1;
 
-		plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+		plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 		st_synchronize();
 		if ((READ(X_MIN_PIN) ^ (bool)X_MIN_ENDSTOP_INVERTING) ||
 			(READ(Y_MIN_PIN) ^ (bool)Y_MIN_ENDSTOP_INVERTING) ||
@@ -6737,7 +6736,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 	current_position_init = current_position[axis];
 
 	current_position[axis] += 2;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	for (i = 0; i < 5; i++) {
 		refresh_cmd_timeout();
 		current_position[axis] = current_position[axis] + move;
@@ -6764,7 +6763,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 			endstop_triggered = true;
 			if (current_position_init - 1 <= current_position[axis] && current_position_init + 1 >= current_position[axis]) {
 				current_position[axis] += 10;
-				plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+				plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 				st_synchronize();
 				return(true);
 			}
@@ -6775,7 +6774,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 		}
 		else {
 			current_position[axis] -= 1;
-			plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+			plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 			st_synchronize();
 			if (_millis() > timeout_counter) {
 				lcd_selftest_error(TestError::Pulley, (axis == 0) ? "X" : "Y", "");
@@ -6805,7 +6804,7 @@ static bool lcd_selfcheck_endstops()
 	#endif //!TMC2130
 		if ((READ(Z_MIN_PIN) ^ Z_MIN_ENDSTOP_INVERTING) == 1) current_position[2] += 10;
 	}
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	if (

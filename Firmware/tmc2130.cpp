@@ -122,10 +122,10 @@ constexpr uint32_t PWMCONF_REG(uint32_t PWM_AMPL, uint32_t PWM_GRAD, uint32_t PW
     return uint32_t((PWM_AMPL << 0U) | (PWM_GRAD<< 8U) | (PWM_FREQ << 16U) | (PWM_AUTO << 18U));
 }
 
-static constexpr uint32_t PWM_AMPL[NUM_AXIS] = {TMC2130_PWM_AMPL_X, TMC2130_PWM_AMPL_Y, TMC2130_PWM_AMPL_Z, TMC2130_PWM_AMPL_E};
-static constexpr uint32_t PWM_GRAD[NUM_AXIS] = {TMC2130_PWM_GRAD_X, TMC2130_PWM_GRAD_Y, TMC2130_PWM_GRAD_Z, TMC2130_PWM_GRAD_E};
-static constexpr uint32_t PWM_FREQ[NUM_AXIS] = {TMC2130_PWM_FREQ_X, TMC2130_PWM_FREQ_Y, TMC2130_PWM_FREQ_Z, TMC2130_PWM_FREQ_E};
-static constexpr uint32_t PWM_AUTO[NUM_AXIS] = {TMC2130_PWM_AUTO_X, TMC2130_PWM_AUTO_Y, TMC2130_PWM_AUTO_Z, TMC2130_PWM_AUTO_E};
+static constexpr uint8_t PWM_AMPL[NUM_AXIS] PROGMEM = {TMC2130_PWM_AMPL_X, TMC2130_PWM_AMPL_Y, TMC2130_PWM_AMPL_Z, TMC2130_PWM_AMPL_E};
+static constexpr uint8_t PWM_GRAD[NUM_AXIS] PROGMEM = {TMC2130_PWM_GRAD_X, TMC2130_PWM_GRAD_Y, TMC2130_PWM_GRAD_Z, TMC2130_PWM_GRAD_E};
+static constexpr uint8_t PWM_FREQ[NUM_AXIS] PROGMEM = {TMC2130_PWM_FREQ_X, TMC2130_PWM_FREQ_Y, TMC2130_PWM_FREQ_Z, TMC2130_PWM_FREQ_E};
+static constexpr uint8_t PWM_AUTO[NUM_AXIS] PROGMEM = {TMC2130_PWM_AUTO_X, TMC2130_PWM_AUTO_Y, TMC2130_PWM_AUTO_Z, TMC2130_PWM_AUTO_E};
 
 static PWMConfU pwmconf[NUM_AXIS] = {
     PWMConfU(PWMCONF_REG(PWM_AMPL[X_AXIS], PWM_GRAD[X_AXIS], PWM_FREQ[X_AXIS], PWM_AUTO[X_AXIS])),
@@ -139,10 +139,10 @@ static constexpr PWMConfU pwmconf_Ecool = PWMConfU(PWMCONF_REG(TMC2130_PWM_AMPL_
 
 uint8_t tmc2130_mres[4] = {0, 0, 0, 0}; //will be filed at begin of init
 
-static constexpr uint8_t tmc2130_sg_thr_0_9[4] = {TMC2130_SG_THRS_X_0_9, TMC2130_SG_THRS_Y_0_9, TMC2130_SG_THRS_Z_0_9, TMC2130_SG_THRS_E_0_9};
-static constexpr uint8_t tmc2130_sg_thr_1_8[4] = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
-static constexpr uint8_t tmc2130_sg_thr_home_0_9[4] = TMC2130_SG_THRS_HOME_0_9; 
-static constexpr uint8_t tmc2130_sg_thr_home_1_8[4] = TMC2130_SG_THRS_HOME;
+static constexpr uint8_t tmc2130_sg_thr_0_9[4] PROGMEM = {TMC2130_SG_THRS_X_0_9, TMC2130_SG_THRS_Y_0_9, TMC2130_SG_THRS_Z_0_9, TMC2130_SG_THRS_E_0_9};
+static constexpr uint8_t tmc2130_sg_thr_1_8[4] PROGMEM = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
+static constexpr uint8_t tmc2130_sg_thr_home_0_9[4] PROGMEM = TMC2130_SG_THRS_HOME_0_9; 
+static constexpr uint8_t tmc2130_sg_thr_home_1_8[4] PROGMEM = TMC2130_SG_THRS_HOME;
 
 uint8_t tmc2130_sg_thr[4] = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
 uint8_t tmc2130_sg_thr_home[4] = TMC2130_SG_THRS_HOME;
@@ -300,14 +300,14 @@ void chopper_config_eeprom_load_settings()
 // Set PWM based on stepper_type
 void pwmconf_load_settings(uint8_t axis)
 {
-	static constexpr uint32_t PWM_AMPL_0_9[NUM_AXIS] = {TMC2130_PWM_AMPL_X_0_9, TMC2130_PWM_AMPL_Y_0_9, TMC2130_PWM_AMPL_Z_0_9, TMC2130_PWM_AMPL_E_0_9};
-	static constexpr uint32_t PWM_GRAD_0_9[NUM_AXIS] = {TMC2130_PWM_GRAD_X_0_9, TMC2130_PWM_GRAD_Y_0_9, TMC2130_PWM_GRAD_Z_0_9, TMC2130_PWM_GRAD_E_0_9};
+	static constexpr uint8_t PWM_AMPL_0_9[NUM_AXIS] PROGMEM = {TMC2130_PWM_AMPL_X_0_9, TMC2130_PWM_AMPL_Y_0_9, TMC2130_PWM_AMPL_Z_0_9, TMC2130_PWM_AMPL_E_0_9};
+	static constexpr uint8_t PWM_GRAD_0_9[NUM_AXIS] PROGMEM = {TMC2130_PWM_GRAD_X_0_9, TMC2130_PWM_GRAD_Y_0_9, TMC2130_PWM_GRAD_Z_0_9, TMC2130_PWM_GRAD_E_0_9};
 
 	if (cs.stepper_type[axis] != STEPPER_DEFAULT) {
-		pwmconf[axis] = PWMConfU(PWMCONF_REG(PWM_AMPL_0_9[axis], PWM_GRAD_0_9[axis], PWM_FREQ[axis], PWM_AUTO[axis]));
+		pwmconf[axis] = PWMConfU(PWMCONF_REG(pgm_read_byte(&PWM_AMPL_0_9[axis]), pgm_read_byte(&PWM_GRAD_0_9[axis]), pgm_read_byte(&PWM_FREQ[axis]), pgm_read_byte(&PWM_AUTO[axis])));
 	}
 	else {
-		pwmconf[axis] = PWMConfU(PWMCONF_REG(PWM_AMPL[axis], PWM_GRAD[axis], PWM_FREQ[axis], PWM_AUTO[axis]));
+		pwmconf[axis] = PWMConfU(PWMCONF_REG(pgm_read_byte(&PWM_AMPL[axis]), pgm_read_byte(&PWM_GRAD[axis]), pgm_read_byte(&PWM_FREQ[axis]), pgm_read_byte(&PWM_AUTO[axis])));
 	}
 	
 	// Ensure immediate write in case this function is called as menu item change 
@@ -317,11 +317,11 @@ void pwmconf_load_settings(uint8_t axis)
 // Set Stallguard Threshold based on stepper_type
 void sg_thr_load_settings(uint8_t axis) {
 	if (cs.stepper_type[axis] != STEPPER_DEFAULT) {
-		tmc2130_sg_thr[axis] = tmc2130_sg_thr_0_9[axis];
-		tmc2130_sg_thr_home[axis] = tmc2130_sg_thr_home_0_9[axis];
+		tmc2130_sg_thr[axis] = pgm_read_byte(&tmc2130_sg_thr_0_9[axis]);
+		tmc2130_sg_thr_home[axis] = pgm_read_byte(&tmc2130_sg_thr_home_0_9[axis]);
 	} else {
-		tmc2130_sg_thr[axis] = tmc2130_sg_thr_1_8[axis];
-		tmc2130_sg_thr_home[axis] = tmc2130_sg_thr_home_1_8[axis];
+		tmc2130_sg_thr[axis] = pgm_read_byte(&tmc2130_sg_thr_1_8[axis]);
+		tmc2130_sg_thr_home[axis] = pgm_read_byte(&tmc2130_sg_thr_home_1_8[axis]);
 	}
 	
 	// Ensure immediate write in case this function is called as menu item change
@@ -332,7 +332,7 @@ void sg_thr_load_settings(uint8_t axis) {
 uint16_t __tcoolthrs(uint8_t axis)
 {
     // Define speeds in mm/s for each axis
-    static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] = {
+    static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] PROGMEM = {
         TMC2130_TCOOLTHRS_X_SPEED,  // X axis
         TMC2130_TCOOLTHRS_Y_SPEED,  // Y axis
         TMC2130_TCOOLTHRS_Z_SPEED,  // Z axis
@@ -342,7 +342,7 @@ uint16_t __tcoolthrs(uint8_t axis)
     // Get axis-specific parameters
     uint16_t steps_per_mm = cs.axis_steps_per_mm[axis];
     uint16_t microsteps = tmc2130_mres2usteps(tmc2130_mres[axis]);
-    uint16_t velocity_mms = coolstep_speed_threshold_mms[axis];
+    uint16_t velocity_mms = pgm_read_word(&coolstep_speed_threshold_mms[axis]);
     
     // Formula from datasheet, adjusted for microstepping:
     // TSTEP = (fCLK × microstepping) ÷ (velocity × steps_per_mm × 256)
