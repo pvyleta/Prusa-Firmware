@@ -1,0 +1,34 @@
+#!/bin/bash
+# Stand-alone tests of the input shaping core (no full firmware, no MK404), a few seconds in all:
+#  1. host model: every test path with every shaper must end with exact step counts;
+#  2. AVR harness in simavr (MZV, the printer's 57 / 40.4 Hz): same steps in the same order as
+#     the host model, no slipped 1 ms ticks; prints the stepper CPU load.
+# Needs gcc, avr-gcc, libsimavr-dev, libelf-dev, python3 with numpy.
+# Writes a Markdown summary to $GITHUB_STEP_SUMMARY when that is set.
+set -u
+cd "$(dirname "$0")/.."
+PATHS="ring ringxy square circle fast"
+fail=0
+sum=${GITHUB_STEP_SUMMARY:-/dev/null}
+make -s all >/dev/null || { echo "host build failed"; exit 1; }
+
+echo "## Input shaping core (host model and simavr)" >> "$sum"
+echo "| path | host: all 7 shapers exact | AVR = host | CPU mean / worst 10 ms | producer max |" >> "$sum"
+echo "|---|---|---|---|---|" >> "$sum"
+for p in $PATHS; do
+  host=ok
+  for t in 0 1 2 3 4 5 6; do
+    ./out/sim_$p $t 57 $t 40.4 out/${p}_host_$t.csv 2> out/${p}_host_$t.err
+    if ! grep -q "step counts exact" out/${p}_host_$t.err; then
+      echo "FAIL host $p shaper $t: $(cat out/${p}_host_$t.err | tail -1)"; host=FAIL; fail=1
+    fi
+  done
+  avr_out=$(./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p"; echo "$avr_out"
+  if python3 host/compare_traces.py out/${p}_host_2.csv out/avr_$p.csv; then cmp=ok; else cmp=FAIL; fail=1; fi
+  cpu=$(echo "$avr_out" | sed -n 's/.*mean \([0-9.]* %\), worst 10 ms window \([0-9.]* %\).*/\1 \/ \2/p')
+  prod=$(echo "$avr_out" | sed -n 's/^TIMER1_COMPB:.*max \([0-9.]* us\).*/\1/p')
+  echo "| $p | $host | $cmp | $cpu | $prod |" >> "$sum"
+done
+[ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
+exit $fail
