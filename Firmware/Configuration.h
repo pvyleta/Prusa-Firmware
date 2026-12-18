@@ -57,6 +57,15 @@ extern const char _sPrinterMmuName[] PROGMEM;
 
 #include "Configuration_var.h"
 
+#ifndef STEPPER_DEFAULT
+// Stepper types for variants without the 0.9 degree stepper option (MK2.5/S).
+// Only the default 1.8 degree type exists there; the values match the MK3 variants.
+#define STEPPER_DEFAULT 0xFF // Prusa 1.8° steppers
+#define STEPPER_0_9_MOONS 0
+#define STEPPER_0_9_OMC 1
+#define STEPPER_LAST_ITEM STEPPER_0_9_OMC
+#endif
+
 #define FW_PRUSA3D_MAGIC "PRUSA3DFW"
 #define FW_PRUSA3D_MAGIC_LEN 10
 
