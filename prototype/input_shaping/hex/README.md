@@ -9,16 +9,16 @@ option. They applied without conflicts.
 | file | what it is |
 |---|---|
 | `mk3s_358040f_restore.hex` | commit 358040f16 unchanged, to flash back |
-| `mk3s_358040f_fts_test4.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DSKIP_LIVE_Z_NOTICE=ON` |
+| `mk3s_358040f_fts_test5.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DSKIP_LIVE_Z_NOTICE=ON` |
 
-Sizes: restore 234,720 B flash and 5,801 B RAM, test build 243,556 B flash and 6,516 B RAM.
+Sizes: restore 234,720 B flash and 5,801 B RAM, test build 243,956 B flash and 6,522 B RAM.
 
 In MK404 the test build gives the same net steps as the restore build for `print.gcode` and
 `home_between.gcode` (path within 1 step without a shaper, 4 steps with MZV).
 
 Flash with the bootloader over USB:
 
-    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test4.hex:i
+    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test5.hex:i
 
 The test build does not show the "first layer calibration" notice at start-up, which otherwise
 blocks the serial line until the knob is pressed. It ignores linear advance on print moves and does not handle power panic during a
