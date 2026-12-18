@@ -114,9 +114,11 @@ static void lcd_menu_toolchange_stats_mmu_total();
 static void lcd_v2_calibration();
 //static void lcd_menu_show_sensors_state();      // NOT static due to using inside "Marlin_main" module ("manage_inactivity()")
 
+#ifndef MMU_SUPPORT_DISABLED
 static void mmu_fil_eject_menu();
 static void mmu_load_to_nozzle_menu();
 static void mmu_loading_test_menu();
+#endif //MMU_SUPPORT_DISABLED
 static void lcd_mmuLoadingTest();
 static void lcd_mmuCutFilament();
 static void lcd_mmuLoadFilament();
@@ -124,9 +126,9 @@ static void lcd_mmuUnloadFilament();
 static void lcd_mmuEjectFilament();
 static void preheat_or_continue(FilamentAction action);
 
-#ifdef MMU_HAS_CUTTER
+#if defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
 static void mmu_cut_filament_menu();
-#endif //MMU_HAS_CUTTER
+#endif //defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
 
 #if defined(TMC2130) || defined(FILAMENT_SENSOR)
 static void lcd_menu_fails_stats();
@@ -1924,10 +1926,14 @@ void mFilamentItem(uint16_t nTemp, uint16_t nTempBed)
             }
             break;
         case FilamentAction::MmuLoad:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_load_to_nozzle_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuLoadingTest:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_loading_test_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuUnLoad:
             mFilamentResetMenuStack();
@@ -1939,12 +1945,14 @@ void mFilamentItem(uint16_t nTemp, uint16_t nTempBed)
             clearFilamentAction();
             break;
         case FilamentAction::MmuEject:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_fil_eject_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuCut:
-#ifdef MMU_HAS_CUTTER
+#if defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
             filamentActionMenu = mmu_cut_filament_menu;
-#endif //MMU_HAS_CUTTER
+#endif //defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
             break;
         case FilamentAction::None:
         case FilamentAction::Preheat:
@@ -4329,6 +4337,7 @@ static void menuitems_MMU_settings_common()
 #endif // MMU_FORCE_STEALTH_MODE
 }
 
+#ifndef MMU_SUPPORT_DISABLED
 static void mmu_enable_switch()
 {
     uint8_t current_state = eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED);
@@ -4345,6 +4354,7 @@ static void mmu_enable_switch()
     eeprom_toggle((uint8_t *)EEPROM_MMU_ENABLED);
     MMU2::mmu2.Status();
 }
+#endif //MMU_SUPPORT_DISABLED
 
 static void SETTINGS_SILENT_MODE()
 {
@@ -4643,11 +4653,13 @@ static void lcd_settings_menu()
     MENU_ITEM_SUBMENU_P(_T(MSG_FSENSOR), lcd_fsensor_settings_menu);
 #endif //FILAMENT_SENSOR
 
+#ifndef MMU_SUPPORT_DISABLED
     MENU_ITEM_TOGGLE_P(PSTR("MMU"), eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED) ? _T(MSG_ON) : _T(MSG_OFF), mmu_enable_switch);
     if (eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED))
     { // Communication with MMU not required to reset MMU
         MENU_ITEM_FUNCTION_P(PSTR("Reset MMU"), []() { MMU2::mmu2.Reset(MMU2::MMU2::ResetForm::Software); });
     }
+#endif //MMU_SUPPORT_DISABLED
 
     if (MMU2::mmu2.Enabled())
     { // Only show menus when communicating with MMU
@@ -4983,6 +4995,7 @@ static void mmu_preload_filament_menu() {
     MENU_END();
 }
 
+#ifndef MMU_SUPPORT_DISABLED
 static inline void lcd_mmu_load_to_nozzle_wrapper(uint8_t index){
     MMU2::mmu2.load_filament_to_nozzle(index);
 
@@ -5068,6 +5081,7 @@ static void mmu_loading_test_menu() {
         MENU_ITEM_FUNCTION_NR_P(_T(MSG_LOAD_FILAMENT), i + '1', loading_test_wrapper, i);
     MENU_END();
 }
+#endif //MMU_SUPPORT_DISABLED
 
 static void lcd_mmuLoadingTest() {
     preheat_or_continue(FilamentAction::MmuLoadingTest);
