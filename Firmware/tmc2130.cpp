@@ -122,10 +122,11 @@ constexpr uint32_t PWMCONF_REG(uint32_t PWM_AMPL, uint32_t PWM_GRAD, uint32_t PW
     return uint32_t((PWM_AMPL << 0U) | (PWM_GRAD<< 8U) | (PWM_FREQ << 16U) | (PWM_AUTO << 18U));
 }
 
-static constexpr uint32_t PWM_AMPL[NUM_AXIS] = {TMC2130_PWM_AMPL_X, TMC2130_PWM_AMPL_Y, TMC2130_PWM_AMPL_Z, TMC2130_PWM_AMPL_E};
-static constexpr uint32_t PWM_GRAD[NUM_AXIS] = {TMC2130_PWM_GRAD_X, TMC2130_PWM_GRAD_Y, TMC2130_PWM_GRAD_Z, TMC2130_PWM_GRAD_E};
-static constexpr uint32_t PWM_FREQ[NUM_AXIS] = {TMC2130_PWM_FREQ_X, TMC2130_PWM_FREQ_Y, TMC2130_PWM_FREQ_Z, TMC2130_PWM_FREQ_E};
-static constexpr uint32_t PWM_AUTO[NUM_AXIS] = {TMC2130_PWM_AUTO_X, TMC2130_PWM_AUTO_Y, TMC2130_PWM_AUTO_Z, TMC2130_PWM_AUTO_E};
+// Kept in flash as 8 bit values. Read with pgm_read_byte at run time.
+static constexpr uint8_t PWM_AMPL[NUM_AXIS] PROGMEM = {TMC2130_PWM_AMPL_X, TMC2130_PWM_AMPL_Y, TMC2130_PWM_AMPL_Z, TMC2130_PWM_AMPL_E};
+static constexpr uint8_t PWM_GRAD[NUM_AXIS] PROGMEM = {TMC2130_PWM_GRAD_X, TMC2130_PWM_GRAD_Y, TMC2130_PWM_GRAD_Z, TMC2130_PWM_GRAD_E};
+static constexpr uint8_t PWM_FREQ[NUM_AXIS] PROGMEM = {TMC2130_PWM_FREQ_X, TMC2130_PWM_FREQ_Y, TMC2130_PWM_FREQ_Z, TMC2130_PWM_FREQ_E};
+static constexpr uint8_t PWM_AUTO[NUM_AXIS] PROGMEM = {TMC2130_PWM_AUTO_X, TMC2130_PWM_AUTO_Y, TMC2130_PWM_AUTO_Z, TMC2130_PWM_AUTO_E};
 
 static PWMConfU pwmconf[NUM_AXIS] = {
     PWMConfU(PWMCONF_REG(PWM_AMPL[X_AXIS], PWM_GRAD[X_AXIS], PWM_FREQ[X_AXIS], PWM_AUTO[X_AXIS])),
@@ -300,14 +301,14 @@ void chopper_config_eeprom_load_settings()
 // Set PWM based on stepper_type
 void pwmconf_load_settings(uint8_t axis)
 {
-	static constexpr uint32_t PWM_AMPL_0_9[NUM_AXIS] = {TMC2130_PWM_AMPL_X_0_9, TMC2130_PWM_AMPL_Y_0_9, TMC2130_PWM_AMPL_Z_0_9, TMC2130_PWM_AMPL_E_0_9};
-	static constexpr uint32_t PWM_GRAD_0_9[NUM_AXIS] = {TMC2130_PWM_GRAD_X_0_9, TMC2130_PWM_GRAD_Y_0_9, TMC2130_PWM_GRAD_Z_0_9, TMC2130_PWM_GRAD_E_0_9};
+	static constexpr uint8_t PWM_AMPL_0_9[NUM_AXIS] PROGMEM = {TMC2130_PWM_AMPL_X_0_9, TMC2130_PWM_AMPL_Y_0_9, TMC2130_PWM_AMPL_Z_0_9, TMC2130_PWM_AMPL_E_0_9};
+	static constexpr uint8_t PWM_GRAD_0_9[NUM_AXIS] PROGMEM = {TMC2130_PWM_GRAD_X_0_9, TMC2130_PWM_GRAD_Y_0_9, TMC2130_PWM_GRAD_Z_0_9, TMC2130_PWM_GRAD_E_0_9};
 
 	if (cs.stepper_type[axis] != STEPPER_DEFAULT) {
-		pwmconf[axis] = PWMConfU(PWMCONF_REG(PWM_AMPL_0_9[axis], PWM_GRAD_0_9[axis], PWM_FREQ[axis], PWM_AUTO[axis]));
+		pwmconf[axis] = PWMConfU(PWMCONF_REG(pgm_read_byte(&PWM_AMPL_0_9[axis]), pgm_read_byte(&PWM_GRAD_0_9[axis]), pgm_read_byte(&PWM_FREQ[axis]), pgm_read_byte(&PWM_AUTO[axis])));
 	}
 	else {
-		pwmconf[axis] = PWMConfU(PWMCONF_REG(PWM_AMPL[axis], PWM_GRAD[axis], PWM_FREQ[axis], PWM_AUTO[axis]));
+		pwmconf[axis] = PWMConfU(PWMCONF_REG(pgm_read_byte(&PWM_AMPL[axis]), pgm_read_byte(&PWM_GRAD[axis]), pgm_read_byte(&PWM_FREQ[axis]), pgm_read_byte(&PWM_AUTO[axis])));
 	}
 	
 	// Ensure immediate write in case this function is called as menu item change 
