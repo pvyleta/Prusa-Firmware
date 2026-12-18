@@ -314,19 +314,62 @@ fts_dda_t fts_dda;
 int8_t  fts_hc_dd[FTS_HC_AXES][32];
 uint8_t fts_hc_idx[FTS_HC_AXES];
 static int8_t hc_d[FTS_HC_AXES][32]; // the shifts themselves, for the rest phase
+int8_t fts_hc_gain[FTS_HC_AXES];     // share of the table in use: 0, 4, 8, 12, 16 (all of it)
+static uint16_t hc_th[FTS_HC_AXES][4]; // speed from which 1, 2, 3, 4 quarters apply
+static uint16_t hc_max[FTS_HC_AXES];   // speed from which nothing applies, 0 = no limit
+#define HC_HYST 16                     // speed band in which the gain keeps its value
+static uint8_t hc_gated;               // bit per axis: its gain depends on the speed
 
 // The axis stands on a whole step: half a step away from both boundaries of the cell of its
 // present index. Boundary i is above index i, boundary i - 1 below it.
 static void hc_rest_axis(uint8_t a)
 {
     const uint8_t i = fts_hc_idx[a];
-    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_d[a][(i - 1) & 31] * 16;
-    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_d[a][i] * 16;
+    const int8_t g = fts_hc_gain[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_d[a][(i - 1) & 31] * g;
+    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_d[a][i] * g;
 }
 
 void fts_hc_rest(void)
 {
     for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
+}
+
+// Once per tick: move the gain one quarter towards what the new speed asks for. The
+// boundaries of the present cell move with it; the sub-step phase is corrected so that the
+// ideal position stays where it is.
+static inline void hc_gain_tick(uint8_t a, uint16_t m)
+{
+    const int8_t g = fts_hc_gain[a];
+    const uint16_t max = hc_max[a];
+    int8_t step;
+    if (max && m >= max) { if (!g) return; step = -4; }
+    else if (g < 16 && m >= hc_th[a][(uint8_t)g >> 2] && (!max || m + HC_HYST < max)) step = 4;
+    else if (g && m + HC_HYST < hc_th[a][((uint8_t)g >> 2) - 1]) step = -4;
+    else return;
+    const uint8_t i = fts_hc_idx[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] += (int16_t)hc_d[a][(i - 1) & 31] * step;
+    else                        fts_dda.cnt[a] -= (int16_t)hc_d[a][i] * step;
+    fts_hc_gain[a] = (int8_t)(g + step);
+}
+
+// gain of an axis that stands still
+static void hc_gain_rest(uint8_t a)
+{
+    int8_t g = 0;
+    while (g < 16 && !hc_th[a][(uint8_t)g >> 2]) g += 4;
+    fts_hc_gain[a] = g;
+}
+
+void fts_hc_gate(uint8_t a, uint16_t from, uint16_t full, uint16_t max)
+{
+    if (full < from) full = from;
+    for (uint8_t k = 0; k < 4; ++k)
+        hc_th[a][k] = from + (uint16_t)(((uint32_t)(full - from) * k) / 3);
+    hc_max[a] = max;
+    if (full || max) hc_gated |= (uint8_t)(1 << a); else hc_gated &= (uint8_t)~(1 << a);
+    hc_gain_rest(a);
+    hc_rest_axis(a);
 }
 
 void fts_hc_set(uint8_t a, const int8_t *d)
@@ -336,6 +379,7 @@ void fts_hc_set(uint8_t a, const int8_t *d)
         fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
     }
     fts_hc_idx[a] = 0;
+    hc_gain_rest(a);
     hc_rest_axis(a);
 }
 #endif //FTS_HARMONICS
@@ -377,6 +421,9 @@ uint8_t fts_tick_boundary(void)
                 fts_hook_set_dir(a, ndir & bit);
             }
         }
+#ifdef FTS_HARMONICS
+        if (hc_gated & (uint8_t)(1 << a)) hc_gain_tick(a, m);
+#endif
     }
     seg_tail = (tail + 1) & (FTS_SEG_Q - 1);
     if (!act) return 1;
@@ -431,6 +478,10 @@ void fts_init(void)
 #ifdef FTS_HARMONICS
     memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
     memset(hc_d, 0, sizeof(hc_d));
+    memset(hc_th, 0, sizeof(hc_th));
+    memset(hc_max, 0, sizeof(hc_max));
+    hc_gated = 0;
+    memset(fts_hc_gain, 16, sizeof(fts_hc_gain));
 #endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;

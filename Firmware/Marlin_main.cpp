@@ -1938,13 +1938,16 @@ inline void gcode_M593() {
 
 #ifdef FTS_HARMONICS
 // M594: harmonic compensation of the motor's torque ripple (experimental, not stored).
-//   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>]
+//   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
+// The shift fades in between the axis speeds F and S and is off again from H on (0 = no
+// limit); without F, S and H it applies at every speed.
 // Without X or Y it only reports. Only for axes at 8 microsteps. Send it again after homing:
 // homing with the driver's own step commands is not tracked.
 static int16_t fts_hc_par[2][4];
 static uint8_t fts_hc_rev;
+static uint8_t fts_hc_spd[2][3]; // F, S, H in mm/s
 
 inline void gcode_M594() {
     st_synchronize();
@@ -1963,6 +1966,10 @@ inline void gcode_M594() {
             if (code_seen('C')) par[2] = code_value_short();
             if (code_seen('D')) par[3] = code_value_short();
             if (code_seen('R')) { if (code_value_uint8()) fts_hc_rev |= _BV(axis); else fts_hc_rev &= ~_BV(axis); }
+            if (code_seen('F')) fts_hc_spd[axis][0] = code_value_uint8();
+            if (code_seen('S')) fts_hc_spd[axis][1] = code_value_uint8();
+            if (code_seen('H')) fts_hc_spd[axis][2] = code_value_uint8();
+            const float mag_per_mm_s = cs.axis_steps_per_mm[axis] * 0.256f;
             int8_t d[32];
             for (uint8_t j = 0; j < 32; ++j) {
                 int16_t m = 32 * j + 16;
@@ -1971,11 +1978,13 @@ inline void gcode_M594() {
                 const float v = par[0] * sin(t + par[1] * (M_PI / 180)) + par[2] * sin(2 * t + par[3] * (M_PI / 180));
                 d[j] = (int8_t)lround(constrain(v, -400, 400) * 0.256f);
             }
-            if (!st_fts_set_harmonics(axis, d)) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("Harmonic compensation too large"); }
+            if (!st_fts_set_harmonics(axis, d, (uint16_t)(fts_hc_spd[axis][0] * mag_per_mm_s),
+                    (uint16_t)(fts_hc_spd[axis][1] * mag_per_mm_s), (uint16_t)(fts_hc_spd[axis][2] * mag_per_mm_s))) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("Harmonic compensation too large"); }
         }
         SERIAL_ECHO_START;
-        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d MSCNT %u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
-                 fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, mscnt);
+        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d F%u S%u H%u MSCNT %u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
+                 fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, fts_hc_spd[axis][0], fts_hc_spd[axis][1],
+                 fts_hc_spd[axis][2], mscnt);
     }
 }
 #endif //FTS_HARMONICS

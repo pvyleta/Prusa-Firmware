@@ -1462,7 +1462,7 @@ bool st_fts_busy()
 }
 
 #ifdef FTS_HARMONICS
-bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t full, uint16_t max)
 {
   for (uint8_t j = 0; j < 32; ++j) {
     const int8_t dd = d[j] - d[(j + 1) & 31];
@@ -1470,6 +1470,7 @@ bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
   }
   st_synchronize();
   CRITICAL_SECTION_START;
+  fts_hc_gate(axis, from, full, max);
   fts_hc_set(axis, d);
   CRITICAL_SECTION_END;
   return true;
