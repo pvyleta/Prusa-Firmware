@@ -9,6 +9,9 @@ out/blocks_%.h: host/gen_blocks.py
 	python3 host/gen_blocks.py $* $@
 out/sim_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
 	$(CC) $(CFLAGS) -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+# host model with the harmonic compensation and a speed band on X and Y (see hc_gate_setup.h)
+out/simhc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
+	$(CC) $(CFLAGS) -DFTS_HARMONICS -DFTS_HC_GATE_TEST -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 # harmonic compensation in the DDA: random speeds and reversals, every step in its cell
 out/hc_test: host/hc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	@mkdir -p out

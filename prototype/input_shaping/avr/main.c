@@ -15,6 +15,9 @@
 #include BLOCKS_H
 
 #include "taps.h" // generated: static const fts_taps_t test_taps[4]
+#ifdef FTS_HC_GATE_TEST
+#include "../host/hc_gate_setup.h"
+#endif
 
 volatile uint32_t spin;       // stands in for the main loop
 volatile uint8_t  producing;
@@ -64,6 +67,9 @@ int main(void)
     DDRB = 0xFF; DDRC = 0xFF; DDRL = 0xFF;
     fts_init();
     fts_set_taps(test_taps);
+#ifdef FTS_HC_GATE_TEST
+    hc_gate_setup();
+#endif
     TCCR1A = 0;
     TCCR1B = _BV(WGM12) | _BV(CS11); // CTC, 2 MHz
     OCR1A = 1999; OCR1B = 20;

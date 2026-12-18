@@ -21,11 +21,12 @@ static int done, started;
 static avr_cycle_count_t t_first_step, t_last_step;
 static unsigned long nsteps;
 
-typedef struct { int vec; avr_cycle_count_t start, nested; uint32_t ret_pc; uint16_t sp; } frame_t;
+typedef struct { int vec; avr_cycle_count_t start, nested; uint32_t ret_pc; uint16_t sp; int open; } frame_t;
 static frame_t fr[8];
 static int depth;
 typedef struct { unsigned long calls; avr_cycle_count_t total, max; } stat_t;
 static stat_t st_a, st_b;      // own time per vector while moving
+static stat_t st_b_off;       // COMPB from its vector until it enables interrupts (or returns)
 static avr_cycle_count_t busy_total; // all interrupt time while moving
 static avr_cycle_count_t win_busy;
 
@@ -60,7 +61,7 @@ static void track(void)
     if (pc == VEC_COMPA || pc == VEC_COMPB) {
         uint16_t sp = get_sp();
         frame_t *f = &fr[depth++];
-        f->vec = pc; f->start = avr->cycle; f->nested = 0; f->sp = sp;
+        f->vec = pc; f->start = avr->cycle; f->nested = 0; f->sp = sp; f->open = 0;
         f->ret_pc = (((uint32_t)avr->data[sp + 1] << 16) | ((uint32_t)avr->data[sp + 2] << 8) | avr->data[sp + 3]) * 2;
         return;
     }
@@ -68,6 +69,9 @@ static void track(void)
         frame_t *f = &fr[depth - 1];
         if (pc != f->ret_pc || get_sp() != (uint16_t)(f->sp + 3)) break;
         avr_cycle_count_t d = avr->cycle - f->start + 5; // +5: interrupt response before the vector
+        if (f->vec == VEC_COMPB && !f->open && t_first_step) {
+            ++st_b_off.calls; st_b_off.total += d; if (d > st_b_off.max) st_b_off.max = d;
+        }
         --depth;
         if (depth) fr[depth - 1].nested += d;
         else if (t_first_step) { busy_total += d; win_busy += d; }
@@ -75,6 +79,15 @@ static void track(void)
             stat_t *s = f->vec == VEC_COMPA ? &st_a : &st_b;
             avr_cycle_count_t own = d - f->nested;
             ++s->calls; s->total += own; if (own > s->max) s->max = own;
+        }
+    }
+    // the tick boundary runs at the start of COMPB with interrupts off: time it on its own
+    if (depth && fr[depth - 1].vec == VEC_COMPB && !fr[depth - 1].open && avr->sreg[S_I]) {
+        frame_t *f = &fr[depth - 1];
+        f->open = 1;
+        if (t_first_step) {
+            avr_cycle_count_t d = avr->cycle - f->start + 5;
+            ++st_b_off.calls; st_b_off.total += d; if (d > st_b_off.max) st_b_off.max = d;
         }
     }
 }
@@ -118,6 +131,8 @@ int main(int argc, char **argv)
     printf("TIMER1_COMPA: %lu calls, mean %.1f us, max %.1f us\n", st_a.calls, st_a.total / 16.0 / (st_a.calls ? st_a.calls : 1), st_a.max / 16.0);
     if (st_b.calls)
         printf("TIMER1_COMPB: %lu calls, mean %.1f us, max %.1f us (own time, preemption removed)\n", st_b.calls, st_b.total / 16.0 / st_b.calls, st_b.max / 16.0);
+    if (st_b_off.calls)
+        printf("TIMER1_COMPB with interrupts off (tick boundary): mean %.1f us, max %.1f us\n", st_b_off.total / 16.0 / st_b_off.calls, st_b_off.max / 16.0);
     printf("%s\n", done ? "finished" : "TIMEOUT");
     if (out) fclose(out);
     return done ? 0 : 1;

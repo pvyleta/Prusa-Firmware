@@ -273,6 +273,10 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
     return hi + (int16_t)(lo >> 8);
 }
 
+#ifdef FTS_HARMONICS
+static int8_t hc_target(uint8_t a, uint16_t m);
+#endif
+
 uint8_t fts_produce(void)
 {
     uint8_t head = seg_head;
@@ -296,6 +300,9 @@ uint8_t fts_produce(void)
         int16_t m = fir_axis(a, h);
         if (m < 0) { dir |= (uint8_t)(1 << a); m = -m; }
         s->mag[a] = (uint16_t)m;
+#ifdef FTS_HARMONICS
+        if (a < FTS_HC_AXES) s->hc[a] = hc_target(a, (uint16_t)m);
+#endif
     }
     s->dir = dir;
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
@@ -335,22 +342,32 @@ void fts_hc_rest(void)
     for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
 }
 
-// Once per tick: move the gain one quarter towards what the new speed asks for. The
-// boundaries of the present cell move with it; the sub-step phase is corrected so that the
-// ideal position stays where it is.
-static inline void hc_gain_tick(uint8_t a, uint16_t m)
+static int8_t hc_tgt[FTS_HC_AXES];     // producer: share of the table for the last time slice
+
+// Producer, once per time slice: the share of the table for speed m, one quarter away from
+// the share of the slice before at most.
+static int8_t hc_target(uint8_t a, uint16_t m)
 {
-    const int8_t g = fts_hc_gain[a];
+    int8_t t = hc_tgt[a];
+    if (!(hc_gated & (uint8_t)(1 << a))) return t;
     const uint16_t max = hc_max[a];
-    int8_t step;
-    if (max && m >= max) { if (!g) return; step = -4; }
-    else if (g < 16 && m >= hc_th[a][(uint8_t)g >> 2] && (!max || m + HC_HYST < max)) step = 4;
-    else if (g && m + HC_HYST < hc_th[a][((uint8_t)g >> 2) - 1]) step = -4;
-    else return;
+    if (max && m >= max) { if (t) t -= 4; }
+    else if (t < 16 && m >= hc_th[a][(uint8_t)t >> 2] && (!max || m + HC_HYST < max)) t += 4;
+    else if (t && m + HC_HYST < hc_th[a][((uint8_t)t >> 2) - 1]) t -= 4;
+    hc_tgt[a] = t;
+    return t;
+}
+
+// Tick boundary: take over a new gain. The boundaries of the present cell move with it; the
+// sub-step phase is corrected so that the ideal position stays where it is.
+static inline __attribute__((always_inline)) void hc_gain_apply(const uint8_t a, const int8_t t)
+{
+    if (t == fts_hc_gain[a]) return;
+    const int8_t step = (int8_t)(t - fts_hc_gain[a]);
     const uint8_t i = fts_hc_idx[a];
     if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] += (int16_t)hc_d[a][(i - 1) & 31] * step;
     else                        fts_dda.cnt[a] -= (int16_t)hc_d[a][i] * step;
-    fts_hc_gain[a] = (int8_t)(g + step);
+    fts_hc_gain[a] = t;
 }
 
 // gain of an axis that stands still
@@ -358,7 +375,7 @@ static void hc_gain_rest(uint8_t a)
 {
     int8_t g = 0;
     while (g < 16 && !hc_th[a][(uint8_t)g >> 2]) g += 4;
-    fts_hc_gain[a] = g;
+    fts_hc_gain[a] = hc_tgt[a] = g;
 }
 
 void fts_hc_gate(uint8_t a, uint16_t from, uint16_t full, uint16_t max)
@@ -421,10 +438,14 @@ uint8_t fts_tick_boundary(void)
                 fts_hook_set_dir(a, ndir & bit);
             }
         }
-#ifdef FTS_HARMONICS
-        if (hc_gated & (uint8_t)(1 << a)) hc_gain_tick(a, m);
-#endif
     }
+#ifdef FTS_HARMONICS
+    {
+        // one axis per tick: at most one multiplication here. Written out per axis, so the
+        // compiler addresses the tables directly.
+        if (tail & 1) hc_gain_apply(1, s->hc[1]); else hc_gain_apply(0, s->hc[0]);
+    }
+#endif
     seg_tail = (tail + 1) & (FTS_SEG_Q - 1);
     if (!act) return 1;
     fts_dda.sub = FTS_SUB;
@@ -482,6 +503,7 @@ void fts_init(void)
     memset(hc_max, 0, sizeof(hc_max));
     hc_gated = 0;
     memset(fts_hc_gain, 16, sizeof(fts_hc_gain));
+    memset(hc_tgt, 16, sizeof(hc_tgt));
 #endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;

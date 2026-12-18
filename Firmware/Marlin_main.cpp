@@ -1942,7 +1942,7 @@ inline void gcode_M593() {
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
-// limit); without F, S and H it applies at every speed.
+// limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
 // Without X or Y it only reports. Only for axes at 8 microsteps. Send it again after homing:
 // homing with the driver's own step commands is not tracked.
 static int16_t fts_hc_par[2][4];
@@ -1966,9 +1966,9 @@ inline void gcode_M594() {
             if (code_seen('C')) par[2] = code_value_short();
             if (code_seen('D')) par[3] = code_value_short();
             if (code_seen('R')) { if (code_value_uint8()) fts_hc_rev |= _BV(axis); else fts_hc_rev &= ~_BV(axis); }
-            if (code_seen('F')) fts_hc_spd[axis][0] = code_value_uint8();
-            if (code_seen('S')) fts_hc_spd[axis][1] = code_value_uint8();
-            if (code_seen('H')) fts_hc_spd[axis][2] = code_value_uint8();
+            // speeds are kept in a byte: anything above 255 mm/s is taken as 255
+            for (uint8_t k = 0; k < 3; ++k)
+                if (code_seen("FSH"[k])) fts_hc_spd[axis][k] = (uint8_t)constrain(code_value_short(), 0, 255);
             const float mag_per_mm_s = cs.axis_steps_per_mm[axis] * 0.256f;
             int8_t d[32];
             for (uint8_t j = 0; j < 32; ++j) {

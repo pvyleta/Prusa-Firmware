@@ -34,5 +34,25 @@ done
 hc=$(make -s hc_test 2>&1 | tail -1); echo "== harmonic compensation"; echo "$hc"
 case "$hc" in *" 0 violations") ;; *) echo "FAIL harmonic compensation"; fail=1;; esac
 echo "" >> "$sum"; echo "Harmonic compensation host test: $hc" >> "$sum"
+# 4. harmonic compensation with a speed band on X and Y (host/hc_gate_setup.h), MZV: the AVR
+#    harness must make the host model's steps without a slipped tick, and the tick boundary
+#    (interrupts off) must stay short: it sits between two step events 62.5 us apart.
+echo "" >> "$sum"; echo "| path, compensation with speed band | host exact | AVR = host | step event max | tick boundary max, interrupts off |" >> "$sum"
+echo "|---|---|---|---|---|" >> "$sum"
+for p in circle ringxy fast; do
+  make -s out/simhc_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simhc_$p 2 57 2 40.4 out/${p}_hosthc.csv 2> out/${p}_hosthc.err
+  grep -q "step counts exact" out/${p}_hosthc.err || { echo "FAIL host $p with speed band"; host=FAIL; fail=1; }
+  avr_out=$(AVREXTRA="-DFTS_HARMONICS -DFTS_HC_GATE_TEST" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, compensation with speed band"; echo "$avr_out"
+  if python3 host/compare_traces.py out/${p}_hosthc.csv out/avr_$p.csv; then cmp=ok; else cmp=FAIL; fail=1; fi
+  ev=$(echo "$avr_out" | sed -n 's/^TIMER1_COMPA:.*max \([0-9.]*\) us.*/\1/p')
+  tb=$(echo "$avr_out" | sed -n 's/.*(tick boundary): mean .* max \([0-9.]*\) us.*/\1/p')
+  # limit: 50 us (measured 39 to 47; the default build without the option has 30 to 40)
+  python3 -c "import sys; sys.exit(0 if float('${tb:-99}') <= 50 else 1)" || { echo "FAIL tick boundary $tb us"; fail=1; }
+  echo "| $p | $host | $cmp | $ev us | $tb us |" >> "$sum"
+done
+rm -f out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf # built with the option: not for other users
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

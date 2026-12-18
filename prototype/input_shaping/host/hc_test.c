@@ -76,11 +76,13 @@ int main(void)
             }
             fts_seg_t *s = &segq[seg_head];
             s->dir = (uint8_t)dir; s->mag[0] = mag; s->mag[1] = s->mag[2] = s->mag[3] = 0;
+            s->hc[0] = hc_target(0, mag); s->hc[1] = hc_target(1, 0); // as the producer does
             seg_head = (seg_head + 1) & (FTS_SEG_Q - 1);
             const int8_t g0 = fts_hc_gain[0];
             const uint8_t idle = fts_tick_boundary();
-            if (fts_hc_gain[0] != g0) { ++moved; ++fades; }
-            if (labs(fts_hc_gain[0] - g0) > 4 || fts_hc_gain[0] > 16 || fts_hc_gain[0] < 0 || (fts_hc_gain[0] & 3)) { printf("gain %d -> %d\n", g0, fts_hc_gain[0]); ++bad; }
+            if (fts_hc_gain[0] != g0) { moved += labs(fts_hc_gain[0] - g0) / 4; ++fades; }
+            // the share moves a quarter per tick, and an axis takes it over every second tick
+            if (labs(fts_hc_gain[0] - g0) > 8 || fts_hc_gain[0] > 16 || fts_hc_gain[0] < 0 || (fts_hc_gain[0] & 3)) { printf("gain %d -> %d\n", g0, fts_hc_gain[0]); ++bad; }
             if (!gated && fts_hc_gain[0] != 16) { printf("gain %d without a gate\n", fts_hc_gain[0]); ++bad; }
             if (idle) continue;
             for (;;) {
