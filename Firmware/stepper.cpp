@@ -1542,7 +1542,14 @@ ISR(TIMER1_COMPC_vect)
   uint16_t sp = SPL + 256 * SPH;
   if (sp < SP_min) SP_min = sp;
 #endif //DEBUG_STACK_MONITOR
-  if (fts_dda_event()) TIMSK1 |= _BV(OCIE1B); // tick used up: run the boundary next
+  if (fts_dda_event()) {
+    // Tick used up: run the boundary next. Its compare match is put just ahead of the
+    // timer, so it comes right after this interrupt whether or not an older match is still
+    // flagged. (Relying on the old flag alone costs a 62.5 us slot whenever it is missing,
+    // which is always the case in simavr / MK404.)
+    OCR1B = TCNT1 + 8;
+    TIMSK1 |= _BV(OCIE1B);
+  }
 }
 
 // Tick boundary, then the producer.
