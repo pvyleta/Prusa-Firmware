@@ -466,7 +466,7 @@ msgstr "Korekce E"
 
 #. MSG_WAVE_ALGORITHM c=9
 msgid "Algorithm"
-msgstr "Algoritmus"
+msgstr "Algoritm."
 
 #. MSG_ALGORITHM_DEFAULT c=7
 msgid "Default"
@@ -474,7 +474,7 @@ msgstr "Výchozí"
 
 #. MSG_ALGORITHM_CONST_TQ c=8
 msgid "Const tq"
-msgstr "Kst. mom."
+msgstr "K. mom."
 
 #. MSG_CUSTOM_STEPPERS c=15
 msgid "Custom steppers"
@@ -498,19 +498,19 @@ msgstr "tbl"
 
 #. MSG_X_CHOPPER_CFG c=13
 msgid "X chopper cfg"
-msgstr "X konfig. chop."
+msgstr "X konf.chop."
 
 #. MSG_Y_CHOPPER_CFG c=13
 msgid "Y chopper cfg"
-msgstr "Y konfig. chop."
+msgstr "Y konf.chop."
 
 #. MSG_Z_CHOPPER_CFG c=13
 msgid "Z chopper cfg"
-msgstr "Z konfig. chop."
+msgstr "Z konf.chop."
 
 #. MSG_E_CHOPPER_CFG c=13
 msgid "E chopper cfg"
-msgstr "E konfig. chop."
+msgstr "E konf.chop."
 
 #. MSG_PROGRESS_ERR_HELP_FIL c=20
 #: ../../Firmware/mmu2_progress_converter.cpp:19

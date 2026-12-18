@@ -496,19 +496,19 @@ msgstr "tbl"
 
 #. MSG_X_CHOPPER_CFG c=13
 msgid "X chopper cfg"
-msgstr "X chopper konf"
+msgstr "X chop. konf"
 
 #. MSG_Y_CHOPPER_CFG c=13
 msgid "Y chopper cfg"
-msgstr "Y chopper konf"
+msgstr "Y chop. konf"
 
 #. MSG_Z_CHOPPER_CFG c=13
 msgid "Z chopper cfg"
-msgstr "Z chopper konf"
+msgstr "Z chop. konf"
 
 #. MSG_E_CHOPPER_CFG c=13
 msgid "E chopper cfg"
-msgstr "E chopper konf"
+msgstr "E chop. konf"
 
 #. MSG_PROGRESS_ERR_HELP_FIL c=20
 #: ../../Firmware/mmu2_progress_converter.cpp:19

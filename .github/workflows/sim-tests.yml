@@ -32,7 +32,13 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y gcc-avr avr-libc binutils-avr libsimavr-dev libelf-dev python3-numpy
     - name: Host model and AVR harness
-      run: prototype/input_shaping/ci/proto_tests.sh
+      # Only branches that carry the input shaping core (Firmware/fts_core.c) have something to test here.
+      run: |
+        if [ -f Firmware/fts_core.c ]; then
+          prototype/input_shaping/ci/proto_tests.sh
+        else
+          echo "No Firmware/fts_core.c on this branch: input shaping core tests skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - name: Tests of the Claude review script
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
 
@@ -61,8 +67,11 @@ jobs:
     - name: Bootstrap
       run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
     - name: Build stock and FTS_STEPPER
+      # Branches without the FTS_STEPPER option (MK3) build and test the stock firmware only.
       run: |
-        for v in stock:OFF fts:ON; do
+        builds=stock:OFF
+        grep -q FTS_STEPPER CMakeLists.txt && builds="$builds fts:ON"
+        for v in $builds; do
           cmake -S . -B build_${v%:*} -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
             -DCMAKE_BUILD_TYPE=Release -DFTS_STEPPER=${v#*:}
           ninja -C build_${v%:*} MK3S_ENGLISH
@@ -90,9 +99,10 @@ jobs:
 
     - name: Simulator tests
       run: |
+        fts=""
+        [ -d build_fts ] && fts="--fts build_fts/build_gen/MK3S/MK3S_ENGLISH"
         python3 prototype/input_shaping/ci/sim_tests.py \
-          --stock build_stock/build_gen/MK3S/MK3S_ENGLISH \
-          --fts build_fts/build_gen/MK3S/MK3S_ENGLISH \
+          --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404
 
     - name: Upload firmware and simulator logs

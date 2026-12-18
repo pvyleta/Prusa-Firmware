@@ -2182,12 +2182,12 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
     refresh_cmd_timeout();
 
     // Reusing the z_values memory for the measurement cache.
-    // 7x7=49 floats, good for 16 (x,y,z) vectors.
-    float *pts = &mbl.z_values[0][0];
+    // 7x7=49 int16 = 24 floats, good for 12 (x,y) points.
+    float *pts = mbl.scratch();
     float *vec_x = pts + 2 * 4;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(float) * 7 * 7);
+    memset(pts, 0, sizeof(mbl.z_values));
 	uint8_t iteration = 0;
 	BedSkewOffsetDetectionResultType result;
 
@@ -2498,12 +2498,12 @@ BedSkewOffsetDetectionResultType improve_bed_offset_and_skew(int8_t method, int8
     too_far_mask = 0;
 
     // Reusing the z_values memory for the measurement cache.
-    // 7x7=49 floats, good for 16 (x,y,z) vectors.
-    float *pts = &mbl.z_values[0][0];
+    // 7x7=49 int16 = 24 floats, good for 12 (x,y) points.
+    float *pts = mbl.scratch();
     float *vec_x = pts + 2 * 9;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(float) * 7 * 7);
+    memset(pts, 0, sizeof(mbl.z_values));
 	#ifdef SUPPORT_VERBOSITY
 	if (verbosity_level >= 10) SERIAL_ECHOLNPGM("Improving bed offset and skew");
 	#endif // SUPPORT_VERBOSITY
@@ -2893,12 +2893,12 @@ bool sample_mesh_and_store_reference()
     }
     {
         // Verify the span of the Z values.
-        float zmin = mbl.z_values[0][0];
+        float zmin = mbl.get_point(0, 0);
         float zmax = zmin;
         for (int8_t j = 0; j < 3; ++ j)
            for (int8_t i = 0; i < 3; ++ i) {
-                zmin = min(zmin, mbl.z_values[j][i]);
-                zmax = max(zmax, mbl.z_values[j][i]);
+                zmin = min(zmin, mbl.get_point(i, j));
+                zmax = max(zmax, mbl.get_point(i, j));
            }
         if (zmax - zmin > 3.f) {
             // The span of the Z offsets is extreme. Give up.
@@ -2917,7 +2917,7 @@ bool sample_mesh_and_store_reference()
             for (int8_t i = 0; i < 3; ++ i) {
                 if (i == 0 && j == 0)
                     continue;
-                float dif = mbl.z_values[j][i] - mbl.z_values[0][0];
+                float dif = mbl.get_point(i, j) - mbl.get_point(0, 0);
                 int16_t dif_quantized = int16_t(floor(dif * 100.f + 0.5f));
                 eeprom_update_word_notify((uint16_t*)addr, *reinterpret_cast<uint16_t*>(&dif_quantized));
                 #if 0
@@ -2961,12 +2961,12 @@ bool scan_bed_induction_points(int8_t verbosity_level)
     refresh_cmd_timeout();
 
     // Reusing the z_values memory for the measurement cache.
-    // 7x7=49 floats, good for 16 (x,y,z) vectors.
-    float *pts = &mbl.z_values[0][0];
+    // 7x7=49 int16 = 24 floats, good for 12 (x,y) points.
+    float *pts = mbl.scratch();
     float *vec_x = pts + 2 * 9;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(float) * 7 * 7);
+    memset(pts, 0, sizeof(mbl.z_values));
 
     // Cache the current correction matrix.
     world2machine_initialize();
@@ -3131,11 +3131,11 @@ void mbl_single_point_interpolation(uint8_t x, uint8_t y) {
 	//printf_P(PSTR("x = %d; y = %d \n"), x, y);
 		uint8_t count = 0;
 		float z = 0;
-		if (mbl_point_measurement_valid(x, y + 1)) { z += mbl.z_values[y + 1][x]; /*printf_P(PSTR("x; y+1: Z = %f \n"), mbl.z_values[y + 1][x]);*/ count++; }
-		if (mbl_point_measurement_valid(x, y - 1)) { z += mbl.z_values[y - 1][x]; /*printf_P(PSTR("x; y-1: Z = %f \n"), mbl.z_values[y - 1][x]);*/ count++; }
-		if (mbl_point_measurement_valid(x + 1, y)) { z += mbl.z_values[y][x + 1]; /*printf_P(PSTR("x+1; y: Z = %f \n"), mbl.z_values[y][x + 1]);*/ count++; }
-		if (mbl_point_measurement_valid(x - 1, y)) { z += mbl.z_values[y][x - 1]; /*printf_P(PSTR("x-1; y: Z = %f \n"), mbl.z_values[y][x - 1]);*/ count++; }
-		if(count != 0) mbl.z_values[y][x] = z / count; //if we have at least one valid point in surrounding area use average value, otherwise use inaccurately measured Z-coordinate
+		if (mbl_point_measurement_valid(x, y + 1)) { z += mbl.get_point(x, y + 1); count++; }
+		if (mbl_point_measurement_valid(x, y - 1)) { z += mbl.get_point(x, y - 1); count++; }
+		if (mbl_point_measurement_valid(x + 1, y)) { z += mbl.get_point(x + 1, y); count++; }
+		if (mbl_point_measurement_valid(x - 1, y)) { z += mbl.get_point(x - 1, y); count++; }
+		if(count != 0) mbl.set_z(x, y, z / count); //if we have at least one valid point in surrounding area use average value, otherwise use inaccurately measured Z-coordinate
 		//printf_P(PSTR("result: Z = %f \n\n"), mbl.z_values[y][x]);
 }
 

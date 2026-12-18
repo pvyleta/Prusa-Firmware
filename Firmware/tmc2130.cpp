@@ -140,10 +140,10 @@ static constexpr PWMConfU pwmconf_Ecool = PWMConfU(PWMCONF_REG(TMC2130_PWM_AMPL_
 
 uint8_t tmc2130_mres[4] = {0, 0, 0, 0}; //will be filed at begin of init
 
-static constexpr uint8_t tmc2130_sg_thr_0_9[4] = {TMC2130_SG_THRS_X_0_9, TMC2130_SG_THRS_Y_0_9, TMC2130_SG_THRS_Z_0_9, TMC2130_SG_THRS_E_0_9};
-static constexpr uint8_t tmc2130_sg_thr_1_8[4] = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
-static constexpr uint8_t tmc2130_sg_thr_home_0_9[4] = TMC2130_SG_THRS_HOME_0_9; 
-static constexpr uint8_t tmc2130_sg_thr_home_1_8[4] = TMC2130_SG_THRS_HOME;
+static constexpr uint8_t tmc2130_sg_thr_0_9[4] PROGMEM = {TMC2130_SG_THRS_X_0_9, TMC2130_SG_THRS_Y_0_9, TMC2130_SG_THRS_Z_0_9, TMC2130_SG_THRS_E_0_9};
+static constexpr uint8_t tmc2130_sg_thr_1_8[4] PROGMEM = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
+static constexpr uint8_t tmc2130_sg_thr_home_0_9[4] PROGMEM = TMC2130_SG_THRS_HOME_0_9; 
+static constexpr uint8_t tmc2130_sg_thr_home_1_8[4] PROGMEM = TMC2130_SG_THRS_HOME;
 
 uint8_t tmc2130_sg_thr[4] = {TMC2130_SG_THRS_X, TMC2130_SG_THRS_Y, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E};
 uint8_t tmc2130_sg_thr_home[4] = TMC2130_SG_THRS_HOME;
@@ -325,11 +325,11 @@ void pwmconf_load_settings(uint8_t axis)
 // Set Stallguard Threshold based on stepper_type
 void sg_thr_load_settings(uint8_t axis) {
 	if (cs.stepper_type[axis] != STEPPER_DEFAULT) {
-		tmc2130_sg_thr[axis] = tmc2130_sg_thr_0_9[axis];
-		tmc2130_sg_thr_home[axis] = tmc2130_sg_thr_home_0_9[axis];
+		tmc2130_sg_thr[axis] = pgm_read_byte(&tmc2130_sg_thr_0_9[axis]);
+		tmc2130_sg_thr_home[axis] = pgm_read_byte(&tmc2130_sg_thr_home_0_9[axis]);
 	} else {
-		tmc2130_sg_thr[axis] = tmc2130_sg_thr_1_8[axis];
-		tmc2130_sg_thr_home[axis] = tmc2130_sg_thr_home_1_8[axis];
+		tmc2130_sg_thr[axis] = pgm_read_byte(&tmc2130_sg_thr_1_8[axis]);
+		tmc2130_sg_thr_home[axis] = pgm_read_byte(&tmc2130_sg_thr_home_1_8[axis]);
 	}
 	
 	// Ensure immediate write in case this function is called as menu item change
@@ -340,7 +340,7 @@ void sg_thr_load_settings(uint8_t axis) {
 uint16_t __tcoolthrs(uint8_t axis)
 {
     // Define speeds in mm/s for each axis
-    static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] = {
+    static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] PROGMEM = {
         TMC2130_TCOOLTHRS_X_SPEED,  // X axis
         TMC2130_TCOOLTHRS_Y_SPEED,  // Y axis
         TMC2130_TCOOLTHRS_Z_SPEED,  // Z axis
@@ -350,7 +350,7 @@ uint16_t __tcoolthrs(uint8_t axis)
     // Get axis-specific parameters
     uint16_t steps_per_mm = cs.axis_steps_per_mm[axis];
     uint16_t microsteps = tmc2130_mres2usteps(tmc2130_mres[axis]);
-    uint16_t velocity_mms = coolstep_speed_threshold_mms[axis];
+    uint16_t velocity_mms = pgm_read_word(&coolstep_speed_threshold_mms[axis]);
     
     // Formula from datasheet, adjusted for microstepping:
     // TSTEP = (fCLK × microstepping) ÷ (velocity × steps_per_mm × 256)
