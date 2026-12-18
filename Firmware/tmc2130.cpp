@@ -156,6 +156,7 @@ const char eMotorCurrentScalingEnabled[] PROGMEM = "E-motor current scaling enab
 static uint8_t tmc2130_sg_measure = 0xff;
 static uint32_t tmc2130_sg_measure_cnt = 0;
 static uint32_t tmc2130_sg_measure_val = 0;
+uint16_t tmc2130_sg_measure_min = 0x3ff;
 
 uint8_t tmc2130_home_enabled = 0;
 uint8_t tmc2130_home_origin[2] = {0, 0};
@@ -478,8 +479,11 @@ bool tmc2130_update_sg()
 	{
 		uint32_t val32 = 0;
 		tmc2130_rd(tmc2130_sg_measure, TMC2130_REG_DRV_STATUS, &val32);
-		tmc2130_sg_measure_val += (val32 & 0x3ff);
+		const uint16_t sg = val32 & 0x3ff;
+		tmc2130_sg_measure_val += sg;
 		tmc2130_sg_measure_cnt++;
+		// lowest reading while the motor turns (bit 31 = standstill)
+		if (!(val32 & 0x80000000UL) && sg < tmc2130_sg_measure_min) tmc2130_sg_measure_min = sg;
 		return true;
 	}
 	return false;
@@ -551,11 +555,20 @@ void tmc2130_sg_measure_start(uint8_t axis)
 	tmc2130_sg_measure = axis;
 	tmc2130_sg_measure_cnt = 0;
 	tmc2130_sg_measure_val = 0;
+	tmc2130_sg_measure_min = 0x3ff;
+}
+
+// Test command TMC_SET_SGT_<axis>: stallGuard threshold until the next restart (X, Y, Z)
+void tmc2130_set_sg_thr(uint8_t axis, uint8_t thr)
+{
+	tmc2130_sg_thr[axis] = thr & 0x7f;
+	tmc2130_wr(axis, TMC2130_REG_COOLCONF, (((uint32_t)tmc2130_sg_thr[axis]) << 16) | ((uint32_t)1 << 24));
 }
 
 uint16_t tmc2130_sg_measure_stop()
 {
 	tmc2130_sg_measure = 0xff;
+	if (!tmc2130_sg_measure_cnt) return 0;
 	return tmc2130_sg_measure_val / tmc2130_sg_measure_cnt;
 }
 

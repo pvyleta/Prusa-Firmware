@@ -207,6 +207,8 @@ extern void tmc2130_home_exit();
 extern void tmc2130_sg_measure_start(uint8_t axis);
 //stop current stallguard measuring and report result
 extern uint16_t tmc2130_sg_measure_stop();
+extern uint16_t tmc2130_sg_measure_min; // lowest stallGuard reading of the running measurement
+extern void tmc2130_set_sg_thr(uint8_t axis, uint8_t thr);
 
 // Enable or Disable crash detection according to EEPROM
 void crashdet_use_eeprom_setting();

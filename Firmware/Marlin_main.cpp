@@ -3913,6 +3913,28 @@ void process_commands()
 			tmc2130_wave_algorithm_override = alg ? alg : TMC2130_WAVE_ALGORITHM_DEFAULT;
 		}
 
+    // ### TMC_SG_START_<axis>, TMC_SG_STOP, TMC_SET_SGT_<axis>
+    // Test commands for crash detection: average and lowest stallGuard reading between
+    // START and STOP, and the stallGuard threshold until the next restart.
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_START_"), 9) == 0)
+		{
+			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 13);
+			axis = (axis == 'E')?3:(axis - 'X');
+			if (axis < 4) tmc2130_sg_measure_start(axis);
+		}
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_STOP"), 7) == 0)
+		{
+			const uint16_t mn = tmc2130_sg_measure_min;
+			printf_P(PSTR("SG avg %u min %u\n"), tmc2130_sg_measure_stop(), mn);
+		}
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_SGT_"), 8) == 0)
+		{
+			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 12);
+			axis = axis - 'X';
+			if (axis < 3) tmc2130_set_sg_thr(axis, (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 13, NULL, 10));
+		}
+
     // ### TMC_SET_STEP_
     //  ------------------
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_STEP_"), 9) == 0)
