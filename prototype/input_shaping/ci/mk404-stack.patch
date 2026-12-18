@@ -1,0 +1,29 @@
+diff --git a/parts/Board.cpp b/parts/Board.cpp
+index 157a0b4..5fb8965 100644
+--- a/parts/Board.cpp
++++ b/parts/Board.cpp
+@@ -546,7 +546,12 @@ namespace Boards {
+ 				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
+ 			}
+ 			state = avr_run(m_pAVR);
++			{ // stack low-water mark (CI): SPL/SPH live at data 0x5D/0x5E
++				uint16_t sp = m_pAVR->data[0x5D] | (m_pAVR->data[0x5E] << 8);
++				if (sp > 0x200 && sp < m_uiMinSP) m_uiMinSP = sp;
++			}
+ 		}
++		std::cout << "STACK_MIN_SP 0x" << std::hex << m_uiMinSP << std::dec << '\n';
+ 		std::cout << m_wiring.GetMCUName() << "finished (" << state << ").\n";
+ 		avr_terminate(m_pAVR);
+ 		// std::cout << "cycles, wall, sim\n";
+diff --git a/parts/Board.h b/parts/Board.h
+index 4d1bc24..303cac6 100644
+--- a/parts/Board.h
++++ b/parts/Board.h
+@@ -188,6 +188,7 @@ namespace Boards
+ 			bool m_bIsPrimary = false, m_bCorrectSkew = false;
+ 
+ 			bool m_bLostTimeLogged = false;
++			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
+ 
+ 			enum class StateReset {
+ 				IDLE,
