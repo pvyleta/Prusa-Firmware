@@ -83,8 +83,10 @@ FTS_FINE_COMPA_ISR()
 
 // DDA event, one slot ahead of the steps it schedules. Interrupts stay on, so that the timed
 // steps are not held up by it.
-ISR(TIMER1_COMPC_vect, ISR_NOBLOCK)
+ISR(TIMER1_COMPC_vect)
 {
+    fts_fine_event_begin();
+    sei();
     fts_fine_event_end(fts_fine_event());
 }
 

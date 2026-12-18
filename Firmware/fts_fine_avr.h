@@ -128,6 +128,15 @@ static inline __attribute__((always_inline)) uint8_t fts_fine_event(void)
     return end;
 }
 
+// Start of the DDA event (TIMER1_COMPC), interrupts still disabled: the event masks itself
+// before it enables interrupts. Its compare can match again while it runs (after a resync put
+// the compare just ahead of the timer while the interrupt was already pending), and a nested
+// DDA event would corrupt the DDA state.
+static inline __attribute__((always_inline)) void fts_fine_event_begin(void)
+{
+    TIMSK1 &= (uint8_t)~_BV(OCIE1C);
+}
+
 // End of the DDA event (TIMER1_COMPC): the next event 62.5 us after this one, or at the end of
 // a tick the boundary (TIMER1_COMPB) right away, with the DDA event masked until it is done.
 // Leaves interrupts disabled.
@@ -136,13 +145,13 @@ static inline __attribute__((always_inline)) void fts_fine_event_end(uint8_t end
     const uint16_t next = fts_fine_slot + FTS_FINE_SLOT;
     cli();
     if (end) {
-        TIMSK1 &= (uint8_t)~_BV(OCIE1C);
         OCR1B = TCNT1 + 8;
         TIMSK1 |= _BV(OCIE1B);
     } else {
         fts_fine_slot = next;
         OCR1C = next;
         if ((int16_t)(next - TCNT1) < 3) OCR1C = TCNT1 + 3; // late (held up): at once
+        TIMSK1 |= _BV(OCIE1C);
     }
 }
 

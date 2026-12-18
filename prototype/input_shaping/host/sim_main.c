@@ -28,13 +28,14 @@ void fts_hook_step(uint8_t axis)
 }
 
 #ifdef FTS_FINE
-// times in DDA event periods with a fraction: the step falls in the slot after this event
-static void fine_step(uint8_t axis, uint8_t off, uint8_t n)
+// times in DDA event periods with a fraction: the step falls in the slot after this event.
+// Fourth column: 1 for a step on the grid (axis at FTS_FINE_FAST or faster), 0 for a timed one.
+static void fine_step(uint8_t axis, uint8_t off, uint8_t n, uint8_t direct)
 {
     int d = (fts_dda.dir >> axis) & 1 ? -1 : 1;
     for (uint8_t i = 0; i < n; ++i) {
         steps_out[axis] += d;
-        fprintf(out, "%.4f,%u,%d\n", now + 1 + off / 125.0, axis, d);
+        fprintf(out, "%.4f,%u,%d,%u\n", now + 1 + off / 125.0, axis, d, direct);
     }
 }
 #endif
@@ -65,8 +66,8 @@ int main(int argc, char **argv)
         fts_fine_out_t fo; fo.mask = fo.dmask = 0;
         const uint8_t end = fts_dda_event_fine(&fo);
         for (uint8_t a = 0; a < 2; ++a) {
-            if (fo.mask & (1 << a)) fine_step(a, fo.off[a], fo.n[a]);
-            if (fo.dmask & (1 << a)) fine_step(a, 0, fo.n[a]);
+            if (fo.mask & (1 << a)) fine_step(a, fo.off[a], fo.n[a], 0);
+            if (fo.dmask & (1 << a)) fine_step(a, 0, fo.n[a], 1);
         }
         if (end) {
 #else

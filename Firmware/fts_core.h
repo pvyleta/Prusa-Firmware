@@ -225,6 +225,9 @@ void fts_hc_rest(void);
 //   in fts_dda.dir at the time of the call.
 //   FTS_FINE_DIRECT(axis, n): an axis at FTS_FINE_FAST or faster is not timed (it would cost an
 //   interrupt per step): its n steps go at the start of that slot, as on the plain grid.
+//   FTS_FINE_FAST is 8 kHz: with both X and Y timed up to 16 kHz a diagonal at 220 mm/s takes
+//   93 % of the CPU in the harness (MZV), at 8 kHz 67 %. The rounding to the grid matters less
+//   at high step rates, where it is a smaller share of the step period.
 // Z and E keep stepping in the DDA event itself.
 //
 // off = (top - cnt) * 125 / mag without a division: mag is scaled by 2^sh into 2048..4095
@@ -243,7 +246,7 @@ typedef struct {
 #define FTS_FINE_STEP(a, o_, n_) do { fo->mask |= 1 << (a); fo->off[a] = (o_); fo->n[a] = (n_); } while (0)
 #define FTS_FINE_DIRECT(a, n_) do { fo->dmask |= 1 << (a); fo->n[a] = (n_); } while (0)
 #ifndef FTS_FINE_FAST
-#define FTS_FINE_FAST 4096u         // mag from which X and Y step on the grid again (16 kHz)
+#define FTS_FINE_FAST 2048u         // mag from which X and Y step on the grid again (8 kHz)
 #endif
 void fts_fine_scale(uint16_t mag, uint16_t *mul, uint8_t *inv);
 static inline __attribute__((always_inline)) uint8_t fts_fine_off(uint16_t d, uint16_t mul, uint8_t inv)

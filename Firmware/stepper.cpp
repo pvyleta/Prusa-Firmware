@@ -1662,6 +1662,7 @@ ISR(TIMER1_COMPA_vect, ISR_NAKED)
 ISR(TIMER1_COMPC_vect)
 {
   FTS_FINE_HOLD();
+  fts_fine_event_begin();
   sei();
 #ifdef DEBUG_STACK_MONITOR
   uint16_t sp = SPL + 256 * SPH;
