@@ -173,6 +173,30 @@ avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2
   the step interrupt is unchanged,
 - step traces of `print.gcode` and `home_between.gcode` in MK404 are identical to the 7.3 builds.
 
+## Continuous integration
+
+`.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`), about
+5 minutes on a fresh runner, 2 to 3 with MK404 cached. Both jobs call scripts in `ci/`, which
+also run locally:
+
+- `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
+  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table).
+- `ci/sim_tests.py --stock <elf> --fts <elf> --mk404 <MK404>`: builds stock and `FTS_STEPPER`
+  with the official toolchain and runs 12 MK404 runs in parallel, then checks
+  flash size, FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends
+  where stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, crash detection on a stalled X
+  motor (detected, recovered, final position right), and at least `MIN_FREE` (256) bytes of RAM
+  never touched by the stack in any run.
+- MK404 is pinned to one commit and built with `ci/mk404-stack.patch`, which prints the lowest
+  stack pointer seen (`STACK_MIN_SP`) when it exits.
+
+The results table lands in the job summary; the two hex files and the simulator logs are
+uploaded as the `sim-tests` artifact.
+
+What it cannot show: anything about real motors, noise or resonance (the ringing number is a
+model of a spring on the step trace), TMC chopper settings, or timing effects that simavr does
+not model (see the interrupt flag pitfall in the stack section above).
+
 ## Not done yet
 
 - Linear advance on the time-sliced path. It ignores the K factor for now, so with `M900 K`

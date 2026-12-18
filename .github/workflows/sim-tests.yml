@@ -1,0 +1,105 @@
+name: sim-tests
+
+# Tests the firmware without a printer: the input shaping core on the host and in simavr, then
+# the whole firmware (stock and FTS_STEPPER builds) in the MK404 printer simulator.
+# Everything runs from prototype/input_shaping/ci/, so the same scripts work on a laptop too.
+
+on:
+  pull_request:
+  push:
+    branches: [ MK3, MK3_* ]
+  workflow_dispatch:
+
+env:
+  # MK404 is pinned so a change upstream cannot change the results; bump on purpose.
+  MK404_REPO: https://github.com/vintagepc/MK404
+  MK404_REF: c440b018895883568b879267eb924a689b80b76d
+
+concurrency:
+  group: sim-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Shaping core (host + simavr)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-avr avr-libc binutils-avr libsimavr-dev libelf-dev python3-numpy
+    - name: Host model and AVR harness
+      run: prototype/input_shaping/ci/proto_tests.sh
+
+  firmware:
+    name: Firmware in MK404 (stock vs FTS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: true
+        fetch-depth: 0
+
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build binutils-avr python3-pyelftools python3-regex python3-polib \
+          python3-numpy python3-scipy libelf-dev libglew-dev freeglut3-dev libsdl2-dev libpng-dev mtools xvfb
+
+    # ---- firmware: the same toolchain as the official build (bootstrap.py, avr-gcc 7.3) ----
+    - name: Cache firmware dependencies
+      uses: actions/cache@v4
+      with:
+        path: .dependencies
+        key: build-deps-1_0_0-linux
+    - name: Bootstrap
+      run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
+    - name: Build stock and FTS_STEPPER
+      run: |
+        for v in stock:OFF fts:ON; do
+          cmake -S . -B build_${v%:*} -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DFTS_STEPPER=${v#*:}
+          ninja -C build_${v%:*} MK3S_ENGLISH
+        done
+
+    # ---- MK404, with a small patch that reports the stack low-water mark at exit ----
+    - name: Cache MK404
+      id: mk404-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/mk404-bin
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch') }}-ubuntu-24.04
+    - name: Build MK404
+      if: steps.mk404-cache.outputs.cache-hit != 'true'
+      run: |
+        git init -q ~/mk404 && cd ~/mk404
+        git remote add origin "$MK404_REPO"
+        git fetch -q --depth 1 origin "$MK404_REF" && git checkout -q FETCH_HEAD
+        git submodule update -q --init --recursive --depth 1
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
+          -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"
+        ninja -C build MK404
+        mkdir -p ~/mk404-bin && cp build/MK404 ~/mk404-bin/
+
+    - name: Simulator tests
+      run: |
+        python3 prototype/input_shaping/ci/sim_tests.py \
+          --stock build_stock/build_gen/MK3S/MK3S_ENGLISH \
+          --fts build_fts/build_gen/MK3S/MK3S_ENGLISH \
+          --mk404 ~/mk404-bin/MK404
+
+    - name: Upload firmware and simulator logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: sim-tests
+        retention-days: 14
+        path: |
+          build_stock/build_gen/MK3S/MK3S_ENGLISH.hex
+          build_fts/build_gen/MK3S/MK3S_ENGLISH.hex
+          prototype/input_shaping/mk404/out/*/clean.log
+          prototype/input_shaping/mk404/out/*/script.txt
