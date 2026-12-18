@@ -9,6 +9,7 @@
 #include "Prusa_farm.h"
 #include "power_panic.h"
 #include "stopwatch.h"
+#include "planner.h"
 
 #ifdef SDSUPPORT
 
@@ -759,12 +760,37 @@ void CardReader::updir()
 }
 
 #ifdef SDCARD_SORT_ALPHA
+#include <util/crc16.h>
+
+// The sort table is needed only while browsing the SD card, which is done with an idle planner.
+// Instead of keeping its own RAM, it borrows the planner block_buffer. presort() writes it only
+// while no block is queued and no command is being processed. The CRC tells whether anything
+// (planner blocks, thermal model or XYZ calibration scratch data) has overwritten it since.
+static uint16_t* const sort_entries = (uint16_t*)block_buffer;
+static_assert(sizeof(uint16_t[SDSORT_LIMIT]) <= sizeof(block_buffer), "SD sort table doesn't fit into block_buffer");
+
+static uint16_t sort_table_crc(uint16_t count) {
+    uint16_t crc = 0xFFFF;
+    const uint8_t *p = (const uint8_t*)sort_entries;
+    for (uint16_t i = count * sizeof(sort_entries[0]); i > 0; --i)
+        crc = _crc16_update(crc, *p++);
+    return crc;
+}
+
+/**
+* True if the sort table of the current directory is still intact in block_buffer
+*/
+bool CardReader::presort_valid() {
+    return sort_count && (sort_checksum == sort_table_crc(sort_count));
+}
 
 /**
 * Get the name of a file in the current directory by sort-index
 */
 void CardReader::getfilename_sorted(const uint16_t nr, uint8_t sdSort) {
-    if (nr < sort_count)
+    if (!presort_valid())
+        getfilename(nr); // the sort table was overwritten, list the files unsorted
+    else if (nr < sort_count)
         getfilename_simple(sort_entries[(sdSort == SD_SORT_ALPHA) ? (sort_count - nr - 1) : nr]);
     else
         getfilename_afterMaxSorting(nr);
@@ -791,6 +817,10 @@ void CardReader::presort() {
 	flush_presort();
 
 	if (IS_SD_INSERTED == false) return; //sorting is not used in farm mode
+
+	// The sort table borrows the planner block_buffer. Sort only while the planner is idle and
+	// no command is being processed, else the files are listed unsorted until the next presort().
+	if (blocks_queued() || buflen) return;
 	uint8_t sdSort = eeprom_read_byte((uint8_t*)EEPROM_SD_SORT);
 
 	KEEPALIVE_STATE(IN_HANDLER);
@@ -807,11 +837,9 @@ void CardReader::presort() {
 			fileCnt = SDSORT_LIMIT;
 		}
 
-		sort_count = fileCnt;
-
 		// Init sort order.
 		for (uint16_t i = 0; i < fileCnt; i++) {
-			if (!IS_SD_INSERTED) return;
+			if (!IS_SD_INSERTED || blocks_queued()) return;
 			manage_heater();
 			if (i == 0)
 				getfilename(0);
@@ -866,7 +894,7 @@ void CardReader::presort() {
         /// find proper place
         uint16_t j = i;
         for (; j > 0; --j){
-          if (!IS_SD_INSERTED) return;
+          if (!IS_SD_INSERTED || blocks_queued()) return;
 
           #ifdef SORTING_DUMP
           for (uint16_t z = 0; z < fileCnt; z++){
@@ -916,14 +944,14 @@ void CardReader::presort() {
 			menu_progressbar_init(0.5*(fileCnt - 1)*(fileCnt), _T(MSG_SORTING_FILES));
 
 			for (uint16_t i = fileCnt; --i;) {
-				if (!IS_SD_INSERTED) return;
+				if (!IS_SD_INSERTED || blocks_queued()) return;
 				bool didSwap = false;
 
 				menu_progressbar_update(counter);
 				counter++;
 
 				for (uint16_t j = 0; j < i; ++j) {
-					if (!IS_SD_INSERTED) return;
+					if (!IS_SD_INSERTED || blocks_queued()) return;
 					#ifdef SORTING_DUMP
 					for (uint16_t z = 0; z < fileCnt; z++)
 					{
@@ -979,6 +1007,9 @@ void CardReader::presort() {
 
 			menu_progressbar_finish();
 		}
+
+		sort_count = fileCnt;
+		sort_checksum = sort_table_crc(fileCnt);
 	}
 
 	KEEPALIVE_STATE(NOT_BUSY);

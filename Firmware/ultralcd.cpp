@@ -6028,7 +6028,7 @@ void lcd_sdcard_menu()
 	{
 		case _uninitialized: //Initialize menu data
 		{
-			if (card.presort_flag == true) //used to force resorting if sorting type is changed.
+			if (card.presort_flag || !card.presort_valid()) //resort if sorting type is changed or the sort table was overwritten.
 			{
 				card.presort_flag = false;
 				lcd_update_enabled = false;
