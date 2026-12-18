@@ -2667,7 +2667,7 @@ static void gcode_G80()
     const float area_max_y = code_seen('H') ? area_min_y + code_value() + 2 * y_mesh_density : INFINITY;
 
     mbl.reset(); //reset mesh bed leveling
-    mbl.z_values[0][0] = min_pos[Z_AXIS];
+    mbl.set_z(0, 0, min_pos[Z_AXIS]);
 
     // Reset baby stepping to zero, if the babystepping has already been loaded before.
     babystep_undo();
@@ -2682,7 +2682,7 @@ static void gcode_G80()
                 if (has_z && (row || col)) {
                     // Reconstruct the mesh saved in eeprom
                     uint16_t z_offset_u = eeprom_read_word((uint16_t*)(EEPROM_BED_CALIBRATION_Z_JITTER + 2 * ((col/3) + row - 1)));
-                    const float z0 = mbl.z_values[0][0] + *reinterpret_cast<int16_t*>(&z_offset_u) * 0.01;
+                    const float z0 = mbl.get_point(0, 0) + *reinterpret_cast<int16_t*>(&z_offset_u) * 0.01;
                     mbl.set_z(col, row, z0);
                 }
             } else {
@@ -2742,7 +2742,7 @@ static void gcode_G80()
         }
 
         // Move Z up to the probe height of the current Z point.
-        const float z0 = mbl.z_values[iy][ix];
+        const float z0 = mbl.get_point(ix, iy);
         const float init_z_bckp = !has_z ? MESH_HOME_Z_SEARCH : z0 + MESH_HOME_Z_SEARCH_FAST;
         if (init_z_bckp > current_position[Z_AXIS]) {
             current_position[Z_AXIS] = init_z_bckp;
@@ -2879,11 +2879,11 @@ static void gcode_G80()
         for (uint8_t row = 0; row < MESH_NUM_Y_POINTS; row++) {
             for (uint8_t col = 0; col < MESH_NUM_X_POINTS; col++) {
                 constexpr float scaler = 0.001f / (MESH_NUM_X_POINTS - 1);
-                mbl.z_values[row][col] += scaler * (
+                mbl.set_z(col, row, mbl.get_point(col, row) + scaler * (
                 + correction[0] * (MESH_NUM_X_POINTS - 1 - col)
                 + correction[1] * col
                 + correction[2] * (MESH_NUM_Y_POINTS - 1 - row)
-                + correction[3] * row);
+                + correction[3] * row));
             }
         }
     }
@@ -10309,7 +10309,7 @@ void print_mesh_bed_leveling_table()
   SERIAL_ECHOPGM("mesh bed leveling: ");
   for (int8_t y = 0; y < MESH_NUM_Y_POINTS; ++ y)
     for (int8_t x = 0; x < MESH_NUM_X_POINTS; ++ x) {
-      MYSERIAL.print(mbl.z_values[y][x], 3);
+      MYSERIAL.print(mbl.get_point(x, y), 3);
       SERIAL_ECHO(' ');
     }
   SERIAL_ECHOLN();
