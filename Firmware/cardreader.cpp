@@ -123,6 +123,17 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
 				if (!filenameIsDir && (p.name[8] != 'G' || p.name[9] == '~')) continue;
+				crmodDate = p.lastWriteDate;
+				crmodTime = p.lastWriteTime;
+				// There are scenarios when simple modification time is not enough (on MS Windows)
+				// For example - extract an old g-code from an archive onto the SD card.
+				// In such case the creation time is current time (which is correct), but the modification time
+				// stays the same - i.e. old.
+				// Therefore let's pick the most recent timestamp from both creation and modification timestamps
+				if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
+					crmodDate = p.creationDate;
+					crmodTime = p.creationTime;
+				}
 				switch (lsAction) {
 					case LS_Count:
 						nrFiles++;
@@ -138,12 +149,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 
 						if (lsParams.timestamp)
 						{
-							crmodDate = p.lastWriteDate;
-							crmodTime = p.lastWriteTime;
-							if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-								crmodDate = p.creationDate;
-								crmodTime = p.creationTime;
-							}
 							printf_P(PSTR(" %#lx"), ((uint32_t)crmodDate << 16) | crmodTime);
 						}
 
@@ -169,17 +174,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 						SERIAL_ECHOPGM("Access date: ");
 						MYSERIAL.println(p.lastAccessDate);
 						SERIAL_ECHOLNPGM("");*/
-						crmodDate = p.lastWriteDate;
-						crmodTime = p.lastWriteTime;
-						// There are scenarios when simple modification time is not enough (on MS Windows)
-						// For example - extract an old g-code from an archive onto the SD card.
-						// In such case the creation time is current time (which is correct), but the modification time
-						// stays the same - i.e. old.
-						// Therefore let's pick the most recent timestamp from both creation and modification timestamps
-						if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-							crmodDate = p.creationDate;
-							crmodTime = p.creationTime;
-						}
 						//writeDate = p.lastAccessDate;
 						if (match != NULL) {
 							if (strcasecmp(match, filename) == 0) return;
@@ -769,6 +763,80 @@ void CardReader::updir()
 static uint16_t* const sort_entries = (uint16_t*)block_buffer;
 static_assert(sizeof(uint16_t[SDSORT_LIMIT]) <= sizeof(block_buffer), "SD sort table doesn't fit into block_buffer");
 
+// While sorting, the same buffer holds one key per file: the directory position (bit 15 marks
+// a folder) and either the timestamp or the first characters of the name in lower case.
+#define SORT_DIR_FLAG 0x8000
+#define SORT_TIE_FLAG 0x4000 // set while sorting: same group as the key before
+#define SORT_POS_MASK 0x3FFF
+#define SORT_KEY_SIZE (sizeof(block_buffer) / SDSORT_LIMIT)
+struct SortKey {
+    uint16_t pos;
+    union {
+        struct { uint16_t date, time; } t;
+        char name[SORT_KEY_SIZE - sizeof(uint16_t)]; // not 0-terminated when the name is longer
+    };
+};
+static_assert(sizeof(SortKey) == SORT_KEY_SIZE, "SortKey has padding");
+static_assert(sizeof(SortKey) >= 2 * sizeof(uint16_t) + 4, "SD sort keys too short, lower SDSORT_LIMIT");
+static SortKey* const sort_keys = (SortKey*)block_buffer;
+static_assert(FOLDER_SORTING == -1, "sort_key_cmp() only puts folders first");
+
+static void sort_key_fill_name(SortKey &k, const char *n, uint8_t offset) {
+    uint8_t i = 0;
+    if (strlen(n) > offset) {
+        n += offset;
+        for (; i < sizeof(k.name) && n[i]; ++i)
+            k.name[i] = tolower(n[i]);
+    }
+    if (i < sizeof(k.name))
+        k.name[i] = 0;
+}
+
+// > 0: a stays after b; < 0: a goes before b; 0: the names agree as far as the keys go.
+// Folders and timestamps follow the same rules as before: folders first (FOLDER_SORTING -1),
+// time sort puts the newest first, name sort is ascending in the table (the menu lists it reversed).
+static int8_t sort_key_cmp(const SortKey &a, const SortKey &b, uint8_t sdSort) {
+    const bool dirA = a.pos & SORT_DIR_FLAG, dirB = b.pos & SORT_DIR_FLAG;
+    if (sdSort == SD_SORT_TIME) {
+        if (dirA != dirB) return dirA ? 1 : -1;
+        if (a.t.date != b.t.date) return (a.t.date > b.t.date) ? 1 : -1;
+        return (a.t.time > b.t.time) ? 1 : -1; // equal times: moves before, as the old compare did
+    }
+    if (dirA != dirB) return dirA ? -1 : 1;
+    for (uint8_t i = 0; i < sizeof(a.name); ++i) {
+        if (a.name[i] != b.name[i]) return ((uint8_t)a.name[i] < (uint8_t)b.name[i]) ? -1 : 1;
+        if (!a.name[i]) return 1; // identical names keep their directory order
+    }
+    return 0;
+}
+
+// Stable insertion sort of sort_keys[s, e). Keys that compare equal keep their order.
+static void sort_keys_range(uint16_t s, uint16_t e, uint8_t sdSort) {
+    for (uint16_t i = s + 1; i < e; ++i) {
+        manage_heater();
+        SortKey k1;
+        memcpy(&k1, &sort_keys[i], sizeof(k1));
+        uint16_t j = i;
+        for (; j > s && sort_key_cmp(k1, sort_keys[j - 1], sdSort) < 0; --j)
+            memcpy(&sort_keys[j], &sort_keys[j - 1], sizeof(k1));
+        memcpy(&sort_keys[j], &k1, sizeof(k1));
+    }
+}
+
+// Keeps SORT_TIE_FLAG only on the keys that still compare equal to the key before them (which
+// is in the same group). Returns whether any key keeps it.
+static bool sort_keys_mark_ties(uint16_t count, uint8_t sdSort) {
+    bool any = false;
+    for (uint16_t i = count; --i > 0; ) {
+        SortKey &k = sort_keys[i];
+        const bool tie = (k.pos & SORT_TIE_FLAG) && sort_key_cmp(k, sort_keys[i - 1], sdSort) == 0;
+        k.pos = tie ? (k.pos | SORT_TIE_FLAG) : (k.pos & ~SORT_TIE_FLAG);
+        any |= tie;
+    }
+    sort_keys[0].pos &= ~SORT_TIE_FLAG;
+    return any;
+}
+
 static uint16_t sort_table_crc(uint16_t count) {
     uint16_t crc = 0xFFFF;
     const uint8_t *p = (const uint8_t*)sort_entries;
@@ -840,176 +908,72 @@ void CardReader::presort(bool quiet) {
 			fileCnt = SDSORT_LIMIT;
 		}
 
-		// Init sort order.
-		for (uint16_t i = 0; i < fileCnt; i++) {
-			if (!IS_SD_INSERTED || blocks_queued()) return;
-			manage_heater();
-			if (i == 0)
-				getfilename(0);
-			else
-				getfilename_next(position);
-			sort_entries[i] = position >> 5;
-		}
-
-		if ((fileCnt > 1) && (sdSort != SD_SORT_NONE) && !farm_mode) {
-
-#ifdef SORTING_SPEEDTEST
-			LongTimer sortingSpeedtestTimer;
-			sortingSpeedtestTimer.start();
-#endif //SORTING_SPEEDTEST
-			lastSortedFilePosition = position >> 5;
-
-			// By default re-read the names from SD for every compare
-			// retaining only two filenames at a time. This is very
-			// slow but is safest and uses minimal RAM.
-			char name1[LONG_FILENAME_LENGTH];
-			uint16_t crmod_time_bckp;
-			uint16_t crmod_date_bckp;
-
-#ifdef INSERTSORT
-
-#define _SORT_CMP_NODIR() (strcasecmp(name1, name2) < 0) //true if lowercase(name1) < lowercase(name2)
-#define _SORT_CMP_TIME_NODIR() (((crmod_date_bckp == crmodDate) && (crmod_time_bckp > crmodTime)) || (crmod_date_bckp > crmodDate))
-
-#if HAS_FOLDER_SORTING
-#define _SORT_CMP_DIR(fs) ((dir1 == filenameIsDir) ? _SORT_CMP_NODIR() : (fs < 0 ? dir1 : !dir1))
-#define _SORT_CMP_TIME_DIR(fs) ((dir1 == filenameIsDir) ? _SORT_CMP_TIME_NODIR() : (fs < 0 ? dir1 : !dir1))
-#endif
-
-      uint16_t counter = 0;
-      menu_progressbar_init(fileCnt * fileCnt / 2, _T(MSG_SORTING_FILES));
-
-      for (uint16_t i = 1; i < fileCnt; ++i){
-        // if (!IS_SD_INSERTED) return;
-        menu_progressbar_update(counter);
-        counter += i;
-
-        /// pop the position
-        const uint16_t o1 = sort_entries[i];
-        getfilename_simple(o1);
-        strcpy(name1, LONGEST_FILENAME); // save (or getfilename below will trounce it)
-        crmod_date_bckp = crmodDate;
-        crmod_time_bckp = crmodTime;
-        #if HAS_FOLDER_SORTING
-        bool dir1 = filenameIsDir;
-        #endif
-
-        /// find proper place
-        uint16_t j = i;
-        for (; j > 0; --j){
-          if (!IS_SD_INSERTED || blocks_queued()) return;
-
-          #ifdef SORTING_DUMP
-          for (uint16_t z = 0; z < fileCnt; z++){
-            printf_P(PSTR("%2u "), sort_entries[z]);
-          }
-          MYSERIAL.println();
-          #endif
-
-          manage_heater();
-          const uint16_t o2 = sort_entries[j - 1];
-
-          getfilename_simple(o2);
-          char *name2 = LONGEST_FILENAME; // use the string in-place
-
-          // Sort the current pair according to settings.
-          if (
-          #if HAS_FOLDER_SORTING
-            (sdSort == SD_SORT_TIME && _SORT_CMP_TIME_DIR(FOLDER_SORTING)) || (sdSort == SD_SORT_ALPHA && !_SORT_CMP_DIR(FOLDER_SORTING))
-          #else
-            (sdSort == SD_SORT_TIME && _SORT_CMP_TIME_NODIR()) || (sdSort == SD_SORT_ALPHA && !_SORT_CMP_NODIR())
-          #endif
-            )
-          {
-            break;
-          } else {
-            #ifdef SORTING_DUMP
-            puts_P(PSTR("shift"));
-            #endif
-            sort_entries[j] = o2;
-          }
-        }
-        /// place the position
-        sort_entries[j] = o1;
-      }
-
-#else //Bubble Sort
-
-#define _SORT_CMP_NODIR() (strcasecmp(name1, name2) < 0) //true if lowercase(name1) < lowercase(name2)
-#define _SORT_CMP_TIME_NODIR() (((crmod_date_bckp == crmodDate) && (crmod_time_bckp > crmodTime)) || (crmod_date_bckp > crmodDate))
-
-#if HAS_FOLDER_SORTING
-#define _SORT_CMP_DIR(fs) ((dir1 == filenameIsDir) ? _SORT_CMP_NODIR() : (fs < 0 ? dir1 : !dir1))
-#define _SORT_CMP_TIME_DIR(fs) ((dir1 == filenameIsDir) ? _SORT_CMP_TIME_NODIR() : (fs < 0 ? dir1 : !dir1))
-#endif
-
-			uint16_t counter = 0;
-			menu_progressbar_init(0.5*(fileCnt - 1)*(fileCnt), _T(MSG_SORTING_FILES));
-
-			for (uint16_t i = fileCnt; --i;) {
+		// Read the directory once, in order, and keep a sort key for every file next to its
+		// position. Comparing these keys in RAM avoids re-reading a name from the card for every
+		// comparison, which made sorting 100 files take about 11 s.
+		// Sort by the keys. Names that agree in all the characters of their keys form groups:
+		// SORT_TIE_FLAG marks a key that is in the same group as the key before it. At first all
+		// keys are one group; each further pass reads the directory once more, loads the next
+		// characters of the names in a group and sorts inside each group only.
+		const bool doSort = (fileCnt > 1) && (sdSort != SD_SORT_NONE) && !farm_mode;
+		if (doSort)
+			menu_progressbar_init(LONG_FILENAME_LENGTH, _T(MSG_SORTING_FILES));
+		for (uint8_t offset = 0; ; ) {
+			for (uint16_t i = 0; i < fileCnt; i++) {
 				if (!IS_SD_INSERTED || blocks_queued()) return;
-				bool didSwap = false;
-
-				menu_progressbar_update(counter);
-				counter++;
-
-				for (uint16_t j = 0; j < i; ++j) {
-					if (!IS_SD_INSERTED || blocks_queued()) return;
-					#ifdef SORTING_DUMP
-					for (uint16_t z = 0; z < fileCnt; z++)
-					{
-						printf_P(PSTR("%2u "), sort_entries[z]);
+				manage_heater();
+				if (i == 0)
+					getfilename(0);
+				else
+					getfilename_next(position);
+				const uint16_t pos = position >> 5;
+				SortKey *k = sort_keys + i;
+				if (offset == 0) {
+					if (pos > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
+					k->pos = pos | (filenameIsDir ? SORT_DIR_FLAG : 0) | (i ? SORT_TIE_FLAG : 0);
+					if (sdSort == SD_SORT_TIME) {
+						k->t.date = crmodDate;
+						k->t.time = crmodTime;
+						continue;
 					}
-					MYSERIAL.println();
-					#endif
-					manage_heater();
-					const uint16_t o1 = sort_entries[j], o2 = sort_entries[j + 1];
-
-					counter++;
-					getfilename_simple(o1);
-					strcpy(name1, LONGEST_FILENAME); // save (or getfilename below will trounce it)
-					crmod_date_bckp = crmodDate;
-					crmod_time_bckp = crmodTime;
-					#if HAS_FOLDER_SORTING
-					bool dir1 = filenameIsDir;
-					#endif
-					getfilename_simple(o2);
-					char *name2 = LONGEST_FILENAME; // use the string in-place
-
-													// Sort the current pair according to settings.
-					if (
-					#if HAS_FOLDER_SORTING
-						(sdSort == SD_SORT_TIME && _SORT_CMP_TIME_DIR(FOLDER_SORTING)) || (sdSort == SD_SORT_ALPHA && !_SORT_CMP_DIR(FOLDER_SORTING))
-					#else
-						(sdSort == SD_SORT_TIME && _SORT_CMP_TIME_NODIR()) || (sdSort == SD_SORT_ALPHA && !_SORT_CMP_NODIR())
-					#endif
-						)
-					{
-						#ifdef SORTING_DUMP
-						puts_P(PSTR("swap"));
-						#endif
-
-						sort_entries[j] = o2;
-						sort_entries[j + 1] = o1;
-						didSwap = true;
-					}
+				} else {
+					k = sort_keys;
+					while ((k->pos & SORT_POS_MASK) != pos) ++k;
+					if (!(k->pos & SORT_TIE_FLAG) && (k + 1 == sort_keys + fileCnt || !(k[1].pos & SORT_TIE_FLAG)))
+						continue; // not in a group
 				}
-				if (!didSwap) break;
-			} //end of bubble sort loop
-#endif
-
-#ifdef SORTING_SPEEDTEST
-			printf_P(PSTR("sortingSpeedtestTimer:%lu\n"), sortingSpeedtestTimer.elapsed());
-#endif //SORTING_SPEEDTEST
-
-			#ifdef SORTING_DUMP
-			for (uint16_t z = 0; z < fileCnt; z++)
-				printf_P(PSTR("%2u "), sort_entries[z]);
-			SERIAL_PROTOCOLLN();
-			#endif
-
-			menu_progressbar_finish();
+				sort_key_fill_name(*k, LONGEST_FILENAME, offset);
+			}
+			if (!doSort)
+				break;
+			lastSortedFilePosition = position >> 5;
+			for (uint16_t s = 0; s < fileCnt; ) {
+				uint16_t e = s + 1;
+				while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
+				sort_keys_range(s, e, sdSort);
+				// The flags moved with the keys: mark the group again by position.
+				sort_keys[s].pos &= ~SORT_TIE_FLAG;
+				while (++s < e)
+					sort_keys[s].pos |= SORT_TIE_FLAG;
+			}
+			offset += sizeof(sort_keys[0].name);
+			menu_progressbar_update(offset);
+			if (offset >= LONG_FILENAME_LENGTH - 1 || !sort_keys_mark_ties(fileCnt, sdSort))
+				break;
 		}
+		if (doSort)
+			menu_progressbar_finish();
+
+		// Compact the keys into the table of positions. Entry i is written over bytes that
+		// belong to key i or an earlier one, which have already been read.
+		for (uint16_t i = 0; i < fileCnt; i++)
+			sort_entries[i] = sort_keys[i].pos & SORT_POS_MASK;
+
+#ifdef SORTING_DUMP
+		for (uint16_t z = 0; z < fileCnt; z++)
+			printf_P(PSTR("%2u "), sort_entries[z]);
+		SERIAL_PROTOCOLLN();
+#endif
 
 		sort_count = fileCnt;
 		sort_checksum = sort_table_crc(fileCnt);
