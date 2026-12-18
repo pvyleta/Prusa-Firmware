@@ -326,8 +326,8 @@
 #define TMC2130_TCOOLTHRS_E_SPEED 11  // E axis coolStep threshold in mm/s
 
 #define TMC2130_SG_HOMING       1     // stallguard homing
-#define TMC2130_SG_THRS_X       3     // stallguard sensitivity for X axis
-#define TMC2130_SG_THRS_Y       3     // stallguard sensitivity for Y axis
+#define TMC2130_SG_THRS_X       0     // stallguard sensitivity for X axis (3 until test build 8)
+#define TMC2130_SG_THRS_Y       0     // stallguard sensitivity for Y axis (3 until test build 8)
 #define TMC2130_SG_THRS_Z       4     // stallguard sensitivity for Z axis
 #define TMC2130_SG_THRS_E       3     // stallguard sensitivity for E axis
 #define TMC2130_SG_THRS_HOME {3, 3, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E}
