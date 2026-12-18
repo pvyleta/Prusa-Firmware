@@ -143,6 +143,30 @@ Results, stock firmware against the `FTS_STEPPER` build:
 The ringing figures come from a simulated resonator fed with the traced steps, not from a
 real frame.
 
+## Stack depth and a newer compiler
+
+Measured in MK404 with a local stack low-water tracker, during a fast SD print (6,600 lines, 200 mm/s
+travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from the top.
+
+| build | static RAM | deepest stack while printing | RAM never touched |
+|---|---|---|---|
+| stock, avr-gcc 7.3 | 5,817 B | 764 B | 1,610 B |
+| FTS_STEPPER, avr-gcc 7.3 | 6,337 B | 1,022 B | 832 B |
+| stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
+| FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
+
+avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2.26 and avr-libc 2.0.0):
+
+- needs the one-line change in `mmu2_reporting.cpp` (a `constexpr` pointer made from a cast),
+- hits an internal compiler error in `SdBaseFile::open` (a peephole in `avr.md` accepts a symbol where
+  the instruction wants an integer); the build here used a compiler with that peephole restricted to
+  integer constants,
+- flash: 237,466 B stock and 245,110 B with FTS_STEPPER, which is 2.7 KB and 2.3 KB more than 7.3;
+  with `FW_SIZE_OPT=2` the FTS build is 232,550 B against 232,026 B,
+- the shaping producer is 12 to 15 % faster in the simavr harness (circle: 167.6 to 147.1 us per tick),
+  the step interrupt is unchanged,
+- step traces of `print.gcode` and `home_between.gcode` in MK404 are identical to the 7.3 builds.
+
 ## Not done yet
 
 - Linear advance on the time-sliced path. It ignores the K factor for now, so with `M900 K`
