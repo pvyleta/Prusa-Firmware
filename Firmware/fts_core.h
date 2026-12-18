@@ -32,7 +32,15 @@ extern "C" {
 #define FTS_SUB        16u    // DDA events per tick (16 kHz step ISR while moving)
 #define FTS_HIST       64u    // delay line length in ticks (power of 2)
 #define FTS_MAX_TAPS   10u    // max FIR taps per axis (3-hump EI needs 9)
+#ifndef FTS_SEG_Q
+#ifdef FTS_FINE
+// With exact step times the step interrupts take more of the CPU, and the producer can be held
+// up for about 3.5 ms when the temperature manager (1.4 ms of CPU every 0.27 s) preempts it.
+#define FTS_SEG_Q      8u     // segment queue length (power of 2)
+#else
 #define FTS_SEG_Q      4u     // segment queue length (power of 2)
+#endif
+#endif
 #define FTS_MAX_RATE   100u   // max dominant-axis steps per tick (=100 kHz)
 
 // Subset of the firmware's block_t that the stepper needs. Field names and
@@ -65,6 +73,10 @@ typedef struct {
     uint16_t mag[FTS_NUM_AXIS];
 #ifdef FTS_HARMONICS
     int8_t   hc[2];                 // X, Y: share of the compensation table for this speed
+#endif
+#ifdef FTS_FINE
+    uint16_t fmul[2];               // X, Y: scale for the step time inside a slot (fts_fine_scale)
+    uint8_t  finv[2];
 #endif
 } fts_seg_t;
 
@@ -118,6 +130,10 @@ typedef struct {
     uint16_t mag[FTS_NUM_AXIS];     // speed, 1/4096 step per event
     uint16_t cnt[FTS_NUM_AXIS];     // sub-step phase, always < 4096 (X and Y: plus FTS_HC_BIAS)
     uint8_t  done[FTS_NUM_AXIS];    // steps made in this tick
+#ifdef FTS_FINE
+    uint16_t fmul[2];               // X, Y: see fts_fine_off()
+    uint8_t  finv[2];
+#endif
 } fts_dda_t;
 extern fts_dda_t fts_dda;
 
@@ -197,13 +213,107 @@ void fts_hc_rest(void);
     } while (0)
 #endif //FTS_HARMONICS
 
+#ifdef FTS_FINE
+// Exact step times for X and Y (build option FTS_FINE). Without it a step is made at the DDA
+// event after the sub-step phase crossed a whole step, so its time is rounded to the 62.5 us
+// grid. With it the DDA event works one slot ahead and works out where inside that slot the
+// phase crosses: at (top - cnt) / mag of the slot. The embedding firmware makes the step at
+// that time from a timer compare:
+//   FTS_FINE_STEP(axis, off, n): n steps of X or Y (0, 1) at off/125 of the slot that starts one
+//   slot period after this DDA event (n is 2 only now and then with the harmonic compensation
+//   between 14 and 16 kHz: the second step follows at once). The direction for them is the one
+//   in fts_dda.dir at the time of the call.
+//   FTS_FINE_DIRECT(axis, n): an axis at FTS_FINE_FAST or faster is not timed (it would cost an
+//   interrupt per step): its n steps go at the start of that slot, as on the plain grid.
+// Z and E keep stepping in the DDA event itself.
+//
+// off = (top - cnt) * 125 / mag without a division: mag is scaled by 2^sh into 2048..4095
+// (slower axes) and the distance d = top - cnt the same way, then
+//   dh  = (d << sh) / 16          = high byte of d * fmul, fmul = 16 << sh (fits: d <= mag)
+//   off = dh * finv / 256,          finv = 125 * 4096 / (mag << sh)  (125..250)
+// Two multiplies, no loop. The error is below 2 timer counts (1 us), see host/fine_test.c.
+// Above 16 kHz (mag >= 4096) only the first step of a slot is timed, and d can reach 4096.
+#define FTS_FINE_SLOT 125u          // timer counts (0.5 us) per DDA event
+typedef struct {
+    uint8_t mask;   // bit per axis (X 1, Y 2): a timed step in the next slot
+    uint8_t dmask;  // bit per axis: steps on the grid (fast axis)
+    uint8_t off[2]; // timed: offset inside the slot, timer counts
+    uint8_t n[2];   // number of steps
+} fts_fine_out_t;
+#define FTS_FINE_STEP(a, o_, n_) do { fo->mask |= 1 << (a); fo->off[a] = (o_); fo->n[a] = (n_); } while (0)
+#define FTS_FINE_DIRECT(a, n_) do { fo->dmask |= 1 << (a); fo->n[a] = (n_); } while (0)
+#ifndef FTS_FINE_FAST
+#define FTS_FINE_FAST 4096u         // mag from which X and Y step on the grid again (16 kHz)
+#endif
+void fts_fine_scale(uint16_t mag, uint16_t *mul, uint8_t *inv);
+static inline __attribute__((always_inline)) uint8_t fts_fine_off(uint16_t d, uint16_t mul, uint8_t inv)
+{
+    const uint8_t dh = (d >= 4096) ? 255 : (uint8_t)((uint16_t)(d * mul) >> 8);
+    const uint8_t r = (uint8_t)(((uint16_t)dh * inv + 128) >> 8);
+    return r < FTS_FINE_SLOT ? r : FTS_FINE_SLOT - 1;
+}
+
+#define FTS_DDA_AXIS_FINE(a) do { \
+        uint16_t m_ = fts_dda.mag[a]; \
+        if (m_) { \
+            uint16_t c0_ = fts_dda.cnt[a]; \
+            uint16_t c_ = c0_ + m_; \
+            if (c_ >= 4096) { \
+                uint8_t n_ = (uint8_t)(c_ >> 8) >> 4; \
+                c_ &= 0x0FFF; \
+                fts_dda.done[a] += n_; \
+                if (m_ < FTS_FINE_FAST) FTS_FINE_STEP(a, fts_fine_off(4096 - c0_, fts_dda.fmul[a], fts_dda.finv[a]), n_); \
+                else FTS_FINE_DIRECT(a, n_); \
+            } \
+            fts_dda.cnt[a] = c_; \
+        } \
+    } while (0)
+
+#ifdef FTS_HARMONICS
+#define FTS_DDA_AXIS_HC_FINE(a) do { \
+        uint16_t m_ = fts_dda.mag[a]; \
+        if (m_) { \
+            uint16_t c0_ = fts_dda.cnt[a]; \
+            uint16_t c_ = c0_ + m_; \
+            if (c_ >= FTS_HC_TOP) { \
+                uint8_t i_ = fts_hc_idx[a]; \
+                uint8_t n_ = 0; \
+                for (;;) { \
+                    ++n_; \
+                    if (fts_dda.dir & (1 << (a))) { i_ = (i_ - 1) & 31; c_ += FTS_HC_STEP(a, (i_ - 1) & 31); } \
+                    else { c_ += FTS_HC_STEP(a, i_); i_ = (i_ + 1) & 31; } \
+                    c_ -= 4096; \
+                    if (c_ < FTS_HC_TOP) break; \
+                } \
+                fts_hc_idx[a] = i_; \
+                fts_dda.done[a] += n_; \
+                if (m_ < FTS_FINE_FAST) FTS_FINE_STEP(a, fts_fine_off(FTS_HC_TOP - c0_, fts_dda.fmul[a], fts_dda.finv[a]), n_); \
+                else FTS_FINE_DIRECT(a, n_); \
+            } \
+            fts_dda.cnt[a] = c_; \
+        } \
+    } while (0)
+#endif
+#endif //FTS_FINE
+
 // The body of the step ISR: one DDA event. Call FTS_SUB times per tick (16 kHz). Returns 1
 // when the tick is used up (or nothing is loaded): then call fts_tick_boundary().
+// With FTS_FINE it is fts_dda_event_fine(fo), fo->mask and fo->dmask cleared by the caller.
+#ifdef FTS_FINE
+static inline __attribute__((always_inline)) uint8_t fts_dda_event_fine(fts_fine_out_t *fo)
+#else
 static inline __attribute__((always_inline)) uint8_t fts_dda_event(void)
+#endif
 {
     uint8_t s = fts_dda.sub;
     if (!s) return 1;
-#ifdef FTS_HARMONICS
+#if defined(FTS_FINE) && defined(FTS_HARMONICS)
+    FTS_DDA_AXIS_HC_FINE(FTS_X);
+    FTS_DDA_AXIS_HC_FINE(FTS_Y);
+#elif defined(FTS_FINE)
+    FTS_DDA_AXIS_FINE(FTS_X);
+    FTS_DDA_AXIS_FINE(FTS_Y);
+#elif defined(FTS_HARMONICS)
     FTS_DDA_AXIS_HC(FTS_X);
     FTS_DDA_AXIS_HC(FTS_Y);
 #else
