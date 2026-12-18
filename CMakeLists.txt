@@ -53,6 +53,10 @@ endif()
 
 # For test builds only: do not show the "first layer calibration not done" notice at start-up,
 # which otherwise blocks the printer (and its serial line) until the knob is pressed.
+option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
+if(FTS_HARMONICS)
+  add_compile_definitions(FTS_HARMONICS)
+endif()
 option(SKIP_LIVE_Z_NOTICE "Skip the first layer calibration notice at start-up (test builds)" OFF)
 if(SKIP_LIVE_Z_NOTICE)
   add_compile_definitions(SKIP_LIVE_Z_NOTICE)

@@ -36,7 +36,12 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 // Step ISR: only the DDA fast path. Short, so nothing else needs to be polled from here.
 ISR(TIMER1_COMPA_vect)
 {
-    if (fts_dda_event()) TIMSK1 |= _BV(OCIE1B); // tick used up: run the boundary handler next
+    if (fts_dda_event()) {
+        // tick used up: run the boundary handler next. As in the firmware, its compare match
+        // is put just ahead of the timer, so it does not depend on how long this ISR took.
+        OCR1B = TCNT1 + 8;
+        TIMSK1 |= _BV(OCIE1B);
+    }
 }
 
 // Tick boundary + producer. The boundary part runs with interrupts off (a few microseconds),

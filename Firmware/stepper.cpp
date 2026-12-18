@@ -109,6 +109,12 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #include "fts_core.h"
 #include "fts_shapers.h"
 #endif //FTS_STEPPER
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
+// The stock interrupt keeps the electrical index of the harmonic compensation in step.
+#define FTS_HC_TRACK(axis) fts_hc_idx[axis] = (fts_hc_idx[axis] + count_direction[axis]) & 31
+#else
+#define FTS_HC_TRACK(axis)
+#endif
 
 //===========================================================================
 //=============================public variables  ============================
@@ -677,6 +683,7 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].lo -= current_block->step_event_count.lo;
       count_position[X_AXIS]+=count_direction[X_AXIS];
+      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -691,6 +698,7 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].lo -= current_block->step_event_count.lo;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
+      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -739,6 +747,7 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].wide -= current_block->step_event_count.wide;
       count_position[X_AXIS]+=count_direction[X_AXIS];
+      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -753,6 +762,7 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
+      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -1451,6 +1461,21 @@ bool st_fts_busy()
   return fts_mode && fts_busy();
 }
 
+#ifdef FTS_HARMONICS
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
+{
+  for (uint8_t j = 0; j < 32; ++j) {
+    const int8_t dd = d[j] - d[(j + 1) & 31];
+    if (dd > FTS_HC_MAX_DD || dd < -FTS_HC_MAX_DD) return false;
+  }
+  st_synchronize();
+  CRITICAL_SECTION_START;
+  fts_hc_set(axis, d);
+  CRITICAL_SECTION_END;
+  return true;
+}
+#endif //FTS_HARMONICS
+
 void st_fts_set_enabled(bool on) { fts_on = on; }
 bool st_fts_enabled() { return fts_on; }
 
@@ -1472,6 +1497,10 @@ static void st_fts_takeover()
   // The stock path leaves the direction pins in any state: bring them in line.
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
+#ifdef FTS_HARMONICS
+  // The stock path moved the electrical index of X and Y, but not the sub-step phase.
+  fts_hc_rest();
+#endif //FTS_HARMONICS
 #ifdef LIN_ADVANCE
   current_adv_steps = 0;
 #endif

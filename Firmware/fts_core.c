@@ -310,6 +310,35 @@ uint8_t fts_produce(void)
 // the once-per-tick part.
 // ------------------------------------------------------------------------------------------
 fts_dda_t fts_dda;
+#ifdef FTS_HARMONICS
+int8_t  fts_hc_dd[FTS_HC_AXES][32];
+uint8_t fts_hc_idx[FTS_HC_AXES];
+static int8_t hc_d[FTS_HC_AXES][32]; // the shifts themselves, for the rest phase
+
+// The axis stands on a whole step: half a step away from both boundaries of the cell of its
+// present index. Boundary i is above index i, boundary i - 1 below it.
+static void hc_rest_axis(uint8_t a)
+{
+    const uint8_t i = fts_hc_idx[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_d[a][(i - 1) & 31] * 16;
+    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_d[a][i] * 16;
+}
+
+void fts_hc_rest(void)
+{
+    for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
+}
+
+void fts_hc_set(uint8_t a, const int8_t *d)
+{
+    for (uint8_t j = 0; j < 32; ++j) {
+        hc_d[a][j] = d[j];
+        fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
+    }
+    fts_hc_idx[a] = 0;
+    hc_rest_axis(a);
+}
+#endif //FTS_HARMONICS
 
 static void dda_fold_position(void)
 {
@@ -337,7 +366,14 @@ uint8_t fts_tick_boundary(void)
             uint8_t bit = (uint8_t)(1 << a);
             if ((ndir ^ fts_dda.dir) & bit) {
                 fts_dda.dir ^= bit;
-                fts_dda.cnt[a] = 4095 - fts_dda.cnt[a]; // mirror the sub-step phase: exact reversal
+                // mirror the sub-step phase: exact reversal
+#ifdef FTS_HARMONICS
+                if (a < FTS_HC_AXES)
+                    fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a]
+                                     + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
+                else
+#endif
+                    fts_dda.cnt[a] = 4095 - fts_dda.cnt[a];
                 fts_hook_set_dir(a, ndir & bit);
             }
         }
@@ -392,10 +428,18 @@ void fts_init(void)
     memset(&fts_dda, 0, sizeof(fts_dda));
     memset(hist, 0, sizeof(hist));
     memset(fir_rem, 0, sizeof(fir_rem));
+#ifdef FTS_HARMONICS
+    memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
+    memset(hc_d, 0, sizeof(hc_d));
+#endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
+#ifdef FTS_HARMONICS
+        fts_dda.cnt[a] = a < FTS_HC_AXES ? 2048 + FTS_HC_BIAS : 2048;
+#else
         fts_dda.cnt[a] = 2048;
+#endif
         // pass-through: weight 256 at zero delay (stored as 2 x 128)
         taps[a].ntaps = 2;
         taps[a].tap[0].delay = taps[a].tap[1].delay = 0;

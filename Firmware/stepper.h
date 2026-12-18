@@ -39,6 +39,8 @@ bool st_fts_busy();
 // Switch the time-sliced path on or off for the blocks planned from now on.
 void st_fts_set_enabled(bool on);
 bool st_fts_enabled();
+// Harmonic compensation table of X or Y: 32 shifts in 1/256 step, see fts_core.h.
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d); // false = too large
 // Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
 // Returns false when a shaper does not fit (frequency too low); shaping is then off.
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
