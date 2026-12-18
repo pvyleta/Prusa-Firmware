@@ -469,7 +469,7 @@ msgstr "Correct-E"
 
 #. MSG_WAVE_ALGORITHM c=9
 msgid "Algorithm"
-msgstr "Algorithme"
+msgstr "Algo."
 
 #. MSG_ALGORITHM_DEFAULT c=7
 msgid "Default"
@@ -501,19 +501,19 @@ msgstr "tbl"
 
 #. MSG_X_CHOPPER_CFG c=13
 msgid "X chopper cfg"
-msgstr "Config chop. X"
+msgstr "Cfg chop. X"
 
 #. MSG_Y_CHOPPER_CFG c=13
 msgid "Y chopper cfg"
-msgstr "Config chop. Y"
+msgstr "Cfg chop. Y"
 
 #. MSG_Z_CHOPPER_CFG c=13
 msgid "Z chopper cfg"
-msgstr "Config chop. Z"
+msgstr "Cfg chop. Z"
 
 #. MSG_E_CHOPPER_CFG c=13
 msgid "E chopper cfg"
-msgstr "Config chop. E"
+msgstr "Cfg chop. E"
 
 #. MSG_PROGRESS_ERR_HELP_FIL c=20
 #: ../../Firmware/mmu2_progress_converter.cpp:19
