@@ -1497,6 +1497,10 @@ static void st_fts_takeover()
   // The stock path leaves the direction pins in any state: bring them in line.
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
+#ifdef FTS_HARMONICS
+  // The stock path moved the electrical index of X and Y, but not the sub-step phase.
+  fts_hc_rest();
+#endif //FTS_HARMONICS
 #ifdef LIN_ADVANCE
   current_adv_steps = 0;
 #endif

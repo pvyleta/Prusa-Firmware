@@ -313,16 +313,30 @@ fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
 int8_t  fts_hc_dd[FTS_HC_AXES][32];
 uint8_t fts_hc_idx[FTS_HC_AXES];
+static int8_t hc_d[FTS_HC_AXES][32]; // the shifts themselves, for the rest phase
+
+// The axis stands on a whole step: half a step away from both boundaries of the cell of its
+// present index. Boundary i is above index i, boundary i - 1 below it.
+static void hc_rest_axis(uint8_t a)
+{
+    const uint8_t i = fts_hc_idx[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_d[a][(i - 1) & 31] * 16;
+    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_d[a][i] * 16;
+}
+
+void fts_hc_rest(void)
+{
+    for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
+}
 
 void fts_hc_set(uint8_t a, const int8_t *d)
 {
-    for (uint8_t j = 0; j < 32; ++j)
+    for (uint8_t j = 0; j < 32; ++j) {
+        hc_d[a][j] = d[j];
         fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
+    }
     fts_hc_idx[a] = 0;
-    // At rest the axis is half a step away from both boundaries of its cell. Boundary 0 is
-    // above index 0, boundary 31 below it.
-    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)d[31] * 16;
-    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)d[0] * 16;
+    hc_rest_axis(a);
 }
 #endif //FTS_HARMONICS
 
@@ -416,6 +430,7 @@ void fts_init(void)
     memset(fir_rem, 0, sizeof(fir_rem));
 #ifdef FTS_HARMONICS
     memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
+    memset(hc_d, 0, sizeof(hc_d));
 #endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;

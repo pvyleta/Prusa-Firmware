@@ -1,6 +1,7 @@
 // Host test of the harmonic compensation in the fixed-rate DDA (fts_core.h).
 // Random speeds and reversals on X: after every DDA event the step position must be the
-// cell that holds the ideal position, with the cell boundaries shifted by the table.
+// cell that holds the ideal position, with the cell boundaries shifted by the table. Between
+// runs the axis is moved outside the DDA, as the stock interrupt does.
 // Build and run: make hc_test (needs -DFTS_HARMONICS)
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +47,16 @@ int main(void)
         else make_table((rand() % 300) / 1000.0, rand() % 7, (rand() % 150) / 1000.0, rand() % 7);
         base = pos[0];
         fts_hc_set(0, tab);
+        // four runs with the same table; between them the axis is moved by the "stock
+        // interrupt": steps that only move the index, followed by fts_hc_rest()
+        for (int run = 0; run < 4; ++run) {
         int dir = fts_dda.dir & 1;
+        if (run) {
+            int n = rand() % 201 - 100;
+            pos[0] += n; x += n * 4096LL;
+            fts_hc_idx[0] = (uint8_t)((fts_hc_idx[0] + n) & 31);
+            fts_hc_rest();
+        }
         for (long tick = 0; tick < 50000; ++tick) {
             uint16_t mag = 0;
             int r = rand() % 100;
@@ -77,6 +87,7 @@ int main(void)
             }
         }
         if (x % 4096 || x / 4096 != pos[0]) { printf("round %d: rest position %ld, ideal %f\n", round, pos[0], x / 4096.0); ++bad; }
+        }
     }
     printf("%ld steps, largest boundary error %ld/4096 step, %ld violations\n", steps, maxerr, bad);
     return bad != 0;

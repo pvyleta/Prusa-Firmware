@@ -1941,8 +1941,8 @@ inline void gcode_M593() {
 //   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
-// Without X or Y it only reports. Send it again after homing: homing with the driver's own
-// step commands is not tracked.
+// Without X or Y it only reports. Only for axes at 8 microsteps. Send it again after homing:
+// homing with the driver's own step commands is not tracked.
 static int16_t fts_hc_par[2][4];
 static uint8_t fts_hc_rev;
 
@@ -1951,6 +1951,12 @@ inline void gcode_M594() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
         if (code_seen(axis_codes[axis])) {
+            if (tmc2130_get_res(axis) != 8) {
+                // the table is one electrical period of 32 steps
+                SERIAL_ERROR_START;
+                SERIAL_ERRORLNPGM("M594 needs 8 microsteps on this axis");
+                continue;
+            }
             int16_t *par = fts_hc_par[axis];
             if (code_seen('A')) par[0] = code_value_short();
             if (code_seen('B')) par[1] = code_value_short();

@@ -9,17 +9,23 @@ option. They applied without conflicts.
 | file | what it is |
 |---|---|
 | `mk3s_358040f_restore.hex` | commit 358040f16 unchanged, to flash back |
-| `mk3s_358040f_fts_test8.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DFTS_HARMONICS=ON -DSKIP_LIVE_Z_NOTICE=ON` |
+| `mk3s_358040f_fts_test9.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DFTS_HARMONICS=ON -DSKIP_LIVE_Z_NOTICE=ON` |
 
-Sizes: restore 234,720 B flash and 5,801 B RAM, test build 246,280 B flash and 6,615 B RAM.
+Sizes: restore 234,720 B flash and 5,801 B RAM, test build 246,488 B flash and 6,679 B RAM.
 
 In MK404 the test build gives the same net steps as the restore build for `print.gcode` and
 `home_between.gcode` (path within 1 step without a shaper, 4 steps with MZV).
 
 Flash with the bootloader over USB:
 
-    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test8.hex:i
+    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test9.hex:i
 
 The test build does not show the "first layer calibration" notice at start-up, which otherwise
 blocks the serial line until the knob is pressed. It ignores linear advance on print moves and does not handle power panic during a
 shaped move. It is for motion tests without filament.
+
+Test build 9 differs from build 8 (sha256 648d582e..., flashed on 2026-12-18) only inside the
+`FTS_HARMONICS` code: the sub-step phase is brought back in line after moves on the stock
+interrupt, and `M594` refuses axes that are not at 8 microsteps. On the printer line the crash
+threshold of X and Y is the single pair `TMC2130_SG_THRS_X/Y` (0 in both builds); on this
+branch the 0.9 degree motors have their own pair, `TMC2130_SG_THRS_X_0_9/Y_0_9`.

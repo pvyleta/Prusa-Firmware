@@ -155,6 +155,10 @@ extern uint8_t fts_hc_idx[FTS_HC_AXES];
 // The axis must stand still with an empty pipeline; call with interrupts disabled. The
 // present position becomes index 0.
 void fts_hc_set(uint8_t axis, const int8_t *d);
+// Steps made outside the DDA (the stock interrupt) move fts_hc_idx only. Before the DDA runs
+// again from standstill, this puts the sub-step phase of X and Y back in line with the index.
+// Call with interrupts disabled and an empty pipeline.
+void fts_hc_rest(void);
 #define FTS_HC_STEP(a, j) ((int16_t)fts_hc_dd[a][j] * 16)
 
 #define FTS_DDA_AXIS_HC(a) do { \
