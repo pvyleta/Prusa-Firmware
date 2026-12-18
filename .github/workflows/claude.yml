@@ -1,0 +1,75 @@
+# The Claude GitHub Action, for the repository's owner only: it runs when the owner writes "@claude" in a comment or a
+# review, and never by itself. It signs in with a subscription token (secret CLAUDE_CODE_OAUTH_TOKEN, made with
+# "claude setup-token") and needs the Claude GitHub App on the repository.
+#
+# On a pull request from another repository it does nothing: the action works on the pull request's branch, so
+# a stranger's CLAUDE.md, .claude/ settings and files could reach an agent that holds this workflow's write token and
+# the owner's Claude token, also when the owner is the one who asks.
+name: Claude
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    # This repository is public. The author_association test keeps everyone but the owner away from the token.
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.comment.author_association == 'OWNER' &&
+      contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && github.event.comment.author_association == 'OWNER' &&
+      contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review' && github.event.review.author_association == 'OWNER' &&
+      contains(github.event.review.body, '@claude'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write # the action exchanges it for the Claude GitHub App's token
+      actions: read # lets it read CI results
+    steps:
+      # A comment on a pull request comes as an issue_comment, which carries no head, so the pull request is read here
+      # for every event. A head repository that was deleted (head.repo is null) counts as another repository. The job
+      # ends green either way: a red run for a comment the owner placed on a fork's pull request would say nothing.
+      - name: Stop on a pull request from another repository
+        id: origin
+        env:
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          ON_PULL_REQUEST: ${{ github.event_name != 'issue_comment' || github.event.issue.pull_request && true || false }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$ON_PULL_REQUEST" != true ]]; then
+            echo "A comment on an issue: no pull request to check."
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head_repo=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.head.repo.full_name // ""')
+          if [[ "$head_repo" == "$GITHUB_REPOSITORY" ]]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::Pull request #$NUMBER comes from ${head_repo:-a deleted repository}, not $GITHUB_REPOSITORY: the Claude Action does not run on it."
+            echo "run=false" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.origin.outputs.run == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - if: steps.origin.outputs.run == 'true'
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          additional_permissions: |
+            actions: read

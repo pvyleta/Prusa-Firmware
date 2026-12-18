@@ -176,7 +176,7 @@ avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2
 ## Continuous integration
 
 `.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`), about
-5 minutes on a fresh runner, 2 to 3 with MK404 cached. Both jobs call scripts in `ci/`, which
+3.5 minutes on GitHub's runners when MK404 is not cached yet. Both jobs call scripts in `ci/`, which
 also run locally:
 
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and

@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   core:
-    name: Shaping core (host + simavr)
+    name: Shaping core (host + simavr) and review script
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -32,6 +32,8 @@ jobs:
         sudo apt-get install -y gcc-avr avr-libc binutils-avr libsimavr-dev libelf-dev python3-numpy
     - name: Host model and AVR harness
       run: prototype/input_shaping/ci/proto_tests.sh
+    - name: Tests of the Claude review script
+      run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
 
   firmware:
     name: Firmware in MK404 (stock vs FTS)
