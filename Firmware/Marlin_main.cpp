@@ -3858,6 +3858,7 @@ void process_commands()
         - CRASH RECOVER
         - CRASH_CANCEL
         - TMC_SET_WAVE
+        - TMC_SET_WALG
         - TMC_SET_STEP
         - TMC_SET_CHOP
     */
@@ -3900,6 +3901,16 @@ void process_commands()
 				uint8_t fac = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
 				tmc2130_set_wave(axis, 247, fac);
 			}
+		}
+
+    // ### TMC_SET_WALG
+    // Wave algorithm for the following TMC_SET_WAVE_ commands, until the next restart and
+    // without touching the EEPROM: 0 = stock, 1 = constant torque, 254 = back to the stored one
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_WALG"), 8) == 0)
+		{
+			const uint8_t alg = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 12, NULL, 10);
+			tmc2130_wave_algorithm_override = alg ? alg : TMC2130_WAVE_ALGORITHM_DEFAULT;
 		}
 
     // ### TMC_SET_STEP_

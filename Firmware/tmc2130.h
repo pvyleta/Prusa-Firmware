@@ -54,6 +54,8 @@ extern uint8_t tmc2130_home_bsteps[2];
 extern uint8_t tmc2130_home_fsteps[2];
 
 extern uint8_t tmc2130_wave_fac[4];
+#define TMC2130_WAVE_ALGORITHM_NO_OVERRIDE 0xFE
+extern uint8_t tmc2130_wave_algorithm_override; // set by TMC_SET_WALG, not stored
 
 #pragma pack(push)
 #pragma pack(1)

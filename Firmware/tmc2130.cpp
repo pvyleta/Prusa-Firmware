@@ -163,6 +163,7 @@ uint8_t tmc2130_home_bsteps[2] = {48, 48};
 uint8_t tmc2130_home_fsteps[2] = {48, 48};
 
 uint8_t tmc2130_wave_fac[4] = {0, 0, 0, 0};
+uint8_t tmc2130_wave_algorithm_override = TMC2130_WAVE_ALGORITHM_NO_OVERRIDE;
 
 tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS] = {
 	{ // X axis
@@ -1113,7 +1114,9 @@ void tmc2130_set_wave(uint8_t axis, uint8_t amp, uint8_t fac1000)
 	float prev_theoretical_value = 0.0;  // Cache previous theoretical value for slope calculation (initialized with SIN0)
 	float tcorr = 1.0;  // Pre-calculated correction factor for constant torque algorithm
 
-	uint8_t algorithm = eeprom_read_byte((uint8_t*)EEPROM_TMC2130_WAVE_ALGORITHM);
+	// Test command TMC_SET_WALG can override the stored choice until the next restart
+	uint8_t algorithm = tmc2130_wave_algorithm_override != TMC2130_WAVE_ALGORITHM_NO_OVERRIDE
+		? tmc2130_wave_algorithm_override : eeprom_read_byte((uint8_t*)EEPROM_TMC2130_WAVE_ALGORITHM);
 	bool use_constant_torque = (algorithm == TMC2130_WAVE_ALGORITHM_CONSTANT_TORQUE);
 
 	// Pre-calculate tcorr for constant torque algorithm to avoid redundant calculations
