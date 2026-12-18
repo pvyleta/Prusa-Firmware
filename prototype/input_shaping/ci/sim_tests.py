@@ -11,7 +11,8 @@ and checks what can be checked without a printer:
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
-usage: sim_tests.py --stock <stock .elf> --fts <FTS .elf> [--mk404 MK404] [--jobs N]
+usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--mk404 MK404] [--jobs N]
+Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 Exit code 0 when every check passed."""
@@ -96,10 +97,12 @@ def tool(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--stock', required=True); ap.add_argument('--fts', required=True)
+    ap.add_argument('--stock', required=True); ap.add_argument('--fts')
     ap.add_argument('--mk404', default='MK404'); ap.add_argument('--jobs', type=int, default=os.cpu_count())
     a = ap.parse_args()
-    elfs = {'stock': os.path.abspath(a.stock), 'fts': os.path.abspath(a.fts)}
+    elfs = {'stock': os.path.abspath(a.stock)}
+    if a.fts: elfs['fts'] = os.path.abspath(a.fts)
+    runs = [n for n in RUNS if RUNS[n][0] in elfs]
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
@@ -118,10 +121,10 @@ def main():
 
     # --- simulator runs, in parallel ---
     with ThreadPoolExecutor(a.jobs) as ex:
-        list(ex.map(lambda n: run(n, hexes, mk404), RUNS))
+        list(ex.map(lambda n: run(n, hexes, mk404), runs))
 
     minsp = {}
-    for n in RUNS:
+    for n in runs:
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
@@ -156,7 +159,7 @@ def main():
                   'stock %.1f um, FTS MZV %.2f um' % (rs, rf))
 
     # --- crash detection ---
-    for n in ('stock_crash', 'fts_crash'):
+    for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
         L = log(n)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = 'CRASH_DETECTEDX' in L and 'CRASH_RECOVER' in L and counts and \
@@ -165,10 +168,10 @@ def main():
               'final X%s Y%s' % counts[-1] if counts else 'no position reported')
 
     # --- stack ---
-    for b in ('stock', 'fts'):
-        runs = {n: sp for n, sp in minsp.items() if RUNS[n][0] == b}
-        if not runs: continue
-        n, sp = min(runs.items(), key=lambda kv: kv[1])
+    for b in elfs:
+        sps = {n: sp for n, sp in minsp.items() if RUNS[n][0] == b}
+        if not sps: continue
+        n, sp = min(sps.items(), key=lambda kv: kv[1])
         free = sp - heap[b]
         check('stack', '%s: >= %d B never touched' % (b, MIN_FREE), free >= MIN_FREE,
               'deepest %d B (in %s), %d B never touched' % (RAMEND - sp, n, free))

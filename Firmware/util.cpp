@@ -375,9 +375,11 @@ void fw_version_check(const char *pVersion) {
 bool filament_presence_check() {
     // When MMU is enabled, this is not necessary and the G-code file
     // should always tell the MMU which filament to load.
+#ifndef MMU_SUPPORT_DISABLED
     if (eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED)) {
         goto done;
     }
+#endif // MMU_SUPPORT_DISABLED
 
     if (fsensor.isEnabled() && !fsensor.getFilamentPresent()) {
         if (oCheckFilament == ClCheckMode::_None) {
