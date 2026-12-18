@@ -3,22 +3,23 @@
 Both are English MK3S builds (avr-gcc 7.3, Release) for the firmware line that is on the test
 printer, commit 358040f16 ("Added the ability to set ChopSync2 PWM SYNC between 0-7"). That commit
 is not on branch MK3, so the input shaping work was ported to it by cherry-picking the five
-commits of this branch (739b234, c00ba65, 94b1592, 7bac8b3, 826d491). They applied without
-conflicts.
+commits of this branch (739b234, c00ba65, 94b1592, 7bac8b3, 826d491) and the start-up notice
+option. They applied without conflicts.
 
 | file | what it is |
 |---|---|
 | `mk3s_358040f_restore.hex` | commit 358040f16 unchanged, to flash back |
-| `mk3s_358040f_fts_test.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON` |
+| `mk3s_358040f_fts_test2.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DSKIP_LIVE_Z_NOTICE=ON` |
 
-Sizes: restore 234,720 B flash and 5,801 B RAM, test build 242,864 B flash and 6,225 B RAM.
+Sizes: restore 234,720 B flash and 5,801 B RAM, test build 242,846 B flash and 6,225 B RAM.
 
 In MK404 the test build gives the same net steps as the restore build for `print.gcode` and
 `home_between.gcode` (path within 1 step without a shaper, 4 steps with MZV).
 
 Flash with the bootloader over USB:
 
-    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test.hex:i
+    avrdude -p atmega2560 -c wiring -P COM5 -b 115200 -D -U flash:w:mk3s_358040f_fts_test2.hex:i
 
-The test build ignores linear advance on print moves and does not handle power panic during a
+The test build does not show the "first layer calibration" notice at start-up, which otherwise
+blocks the serial line until the knob is pressed. It ignores linear advance on print moves and does not handle power panic during a
 shaped move. It is for motion tests without filament.
