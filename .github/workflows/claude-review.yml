@@ -1,0 +1,115 @@
+# The review that the merge gate requires of every pull request into a gated branch (MK3 and the input shaping work
+# branch). Ported from the owner's gaggimate fork.
+#
+# Claude Code reads the change on the owner's subscription (secret CLAUDE_CODE_OAUTH_TOKEN) with read-only tools and
+# returns its findings in the shape of ANSWER_SCHEMA in .github/claude-review/claude_review.py, which then posts them
+# as one review, as github-actions[bot]: it approves when no finding blocks, and requests changes otherwise. The check
+# `claude-review` and that approval are what the ruleset requires; the rules Claude follows are in
+# .github/claude-review/rules.md.
+#
+# The script and the rules run from the pull request's base commit, so a pull request is judged by the review already
+# merged, also when it changes the review. AGENTS.md and CLAUDE.md come from the base commit too, and Claude Code loads
+# no settings, hooks or CLAUDE.md from the checkout, so that a pull request cannot rewrite the rules it is judged by.
+# This file itself still comes from the pull request, as with any pull_request workflow.
+#
+# Every push reviews again (the ruleset dismisses an approval on a push). After answering a finding in its thread
+# without a push, re-run the latest run of this workflow for the pull request.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write # posts the review; needs "Allow GitHub Actions to approve pull requests"
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REVIEW_DIR: ${{ github.workspace }}/.review
+    steps:
+      # Fails rather than skips: a required check that is skipped counts as passed. A pull request this job cannot
+      # review keeps a failed check, and the owner decides about it.
+      - name: Refuse what this review cannot cover
+        env:
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::A pull request from another repository gets no secrets, so it is not reviewed here."
+            exit 1
+          fi
+          if [[ "$ASSOCIATION" != OWNER ]]; then
+            echo "::error::Only the repository owner's pull requests are reviewed (author association: $ASSOCIATION)."
+            exit 1
+          fi
+          if [[ "$DRAFT" == true ]]; then
+            echo "::error::A draft is not reviewed. Mark it ready for review to start one."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Take the review's script and rules from the base commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tools=$RUNNER_TEMP/review-tools
+          mkdir -p "$tools"
+          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          # A base without the script fails the review: the pull request's own copy would approve itself. The same
+          # holds for the rules: the script copies AGENTS.md and CLAUDE.md next to the task as the rules Claude reads.
+          for path in .github/claude-review/claude_review.py AGENTS.md CLAUDE.md; do
+            if ! git cat-file -e "$BASE_SHA:$path" 2>/dev/null; then
+              echo "::error::The base commit has no $path: nothing to review with."
+              exit 1
+            fi
+          done
+          git archive "$BASE_SHA" .github/claude-review AGENTS.md CLAUDE.md |
+            tar -x -C "$tools"
+      # The review folder is the script's alone, so whatever the change put at its path goes first.
+      - name: Gather the change and the earlier threads
+        id: prepare
+        run: |
+          rm -rf "$REVIEW_DIR"
+          python3 "$RUNNER_TEMP/review-tools/.github/claude-review/claude_review.py" prepare --pr "$PR" --head "$HEAD_SHA" --dir "$REVIEW_DIR"
+      - name: Review
+        id: claude
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The workflow's own token: the action then makes no Claude GitHub App token, and Claude gets no tool that
+          # writes to GitHub.
+          github_token: ${{ github.token }}
+          prompt: Read .review/task.md and do what it says.
+          # --setting-sources user: Claude Code loads only the user settings that the action writes on the runner, and
+          # no settings, hooks or CLAUDE.md from the checkout. Before Claude starts, the action already puts the base
+          # branch's copies of the root's Claude Code files (CLAUDE.md, AGENTS.md, .claude/, .mcp.json) in place of
+          # the change's and keeps the change's in .claude-pr/. That alone is not enough: the base's settings have a
+          # SessionStart hook that runs a script from the checkout, which is the change's .
+          claude_args: >-
+            --setting-sources user
+            --model ${{ steps.prepare.outputs.model }}
+            --max-turns 80
+            --permission-mode dontAsk
+            --allowedTools Read,Grep,Glob
+            --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task
+            --json-schema '${{ steps.prepare.outputs.schema }}'
+      - name: Post the review
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: python3 "$RUNNER_TEMP/review-tools/.github/claude-review/claude_review.py" publish --pr "$PR" --dir "$REVIEW_DIR"
