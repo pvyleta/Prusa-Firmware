@@ -473,7 +473,7 @@ msgstr "Algoritme"
 
 #. MSG_ALGORITHM_DEFAULT c=7
 msgid "Default"
-msgstr "Standaard"
+msgstr "Std."
 
 #. MSG_ALGORITHM_CONST_TQ c=8
 msgid "Const tq"
