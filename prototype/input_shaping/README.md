@@ -37,12 +37,14 @@ does not depend on the step rate, and a stronger shaper only costs a few more ta
 
 ## Files
 
-- `fts_core.[ch]`: the core (generator, delay lines and taps, segment queue, DDA). Plain C,
-  the same source is used on the host and on the AVR.
-- `fts_shapers.[ch]`: shaper definitions (same pulse definitions as Klipper) to integer taps.
+- `../../Firmware/fts_core.[ch]`: the core (generator, delay lines and taps, segment queue,
+  DDA). Plain C, the same source is used on the host, in the AVR harness and in the firmware.
+- `../../Firmware/fts_shapers.[ch]`: shaper definitions (same pulse definitions as Klipper)
+  to integer taps.
 - `host/`: block generator that mimics `planner.cpp`, host harness, analysis scripts.
 - `avr/main.c`: ATmega2560 harness with the Timer1 wiring the firmware would use.
 - `avr/simrun.c`: simavr runner. Logs every step edge and times the interrupts exactly.
+- `mk404/`: tests of the whole firmware in the MK404 printer simulator (see below).
 - `avr/stock_ref/`: harness around the *unmodified stock stepper interrupt*, cut out of
   `Firmware/stepper.cpp` at build time, as the reference for CPU load and for the path.
 
@@ -91,11 +93,67 @@ Correctness:
 - The integer 1 ms taps match the ideal shapers within about 0.5 percentage points of
   residual vibration over 0.7 to 1.3 times the tuned frequency (`make report`).
 
+## In the firmware (build option `FTS_STEPPER`)
+
+`cmake -DFTS_STEPPER=ON` builds the firmware with both steppers. The default is OFF: that
+build has the same size and the same functions as before (only the link order changes).
+
+- Blocks planned while the endstops are off (print moves) are flagged `BLOCK_FLAG_FTS` and run
+  on the time-sliced path. Homing, bed levelling and calibration stay on the stock interrupt.
+- Timer1 is shared: `TIMER1_COMPA` is the stock interrupt, `TIMER1_COMPC` the 16 kHz step
+  interrupt of the new path and `TIMER1_COMPB` its tick boundary and producer. The two paths
+  hand over only when the motors stand still (the pipeline has to run empty first).
+- `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
+  `count_position` stays exact.
+- `M593 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
+  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. Not
+  stored in EEPROM yet.
+
+Size of the English MK3S build: 242,768 B flash and 6,337 B RAM with `FTS_STEPPER`, against
+234,784 B and 5,817 B without.
+
+## Tests in MK404
+
+MK404 runs the complete firmware on a simulated Einsy. `mk404/run.sh` runs a G-code file,
+waits for every `ok`, and traces the step and dir pins of the four drivers;
+`mk404/vcd_tool.py` compares two traces.
+
+```
+# MK404: https://github.com/vintagepc/MK404 (cmake build; with a recent g++ add
+#   -DBUILD_WERROR=0 -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio")
+export MK404=/path/to/MK404
+cd mk404
+./run.sh stock_print ../../../build/build_gen/MK3S/MK3S_ENGLISH.hex tests/print.gcode
+./run.sh fts_print   <FTS build>/build_gen/MK3S/MK3S_ENGLISH.hex    tests/print.gcode "M593 T2 X57 Y40.4"
+python3 vcd_tool.py compare out/stock_print/Prusa_MK3S_VCD.vcd out/fts_print/Prusa_MK3S_VCD.vcd
+python3 vcd_tool.py ringing out/fts_print/Prusa_MK3S_VCD.vcd X 57
+```
+
+Results, stock firmware against the `FTS_STEPPER` build:
+
+| Test | Result |
+|---|---|
+| `print.gcode` (two layers, extrusion, retractions, E resets, Z hops), no shaper | same step count on X, Y, Z and E, XY path within 1 step of stock |
+| same with MZV (57 / 40.4 Hz) and with 3HUMP_EI | same final position on all axes, corners rounded by up to 40 um and 90 um |
+| `home_between.gcode` (print moves, `G28`, print moves, `G28`), with and without shaper | same step counts, same positions, both hand-overs work |
+| `crash.txt` (X stall in the middle of a move) | crash detection, re-homing and recovery run as on stock |
+| `ring_x.gcode` (60 mm at 150 mm/s, 2500 mm/s^2), ringing left at 57 Hz | stock 45 um, new path without shaper 27 um, ZV 1.2, MZV 0.6, ZVD 1.4, EI 3.1, 2HUMP_EI 1.5, 3HUMP_EI 3.9 um |
+| `ring_y.gcode`, ringing left at 40.4 Hz | stock 76 um, without shaper 54 um, MZV 0.3 um |
+
+The ringing figures come from a simulated resonator fed with the traced steps, not from a
+real frame.
+
 ## Not done yet
 
-Everything that makes it a firmware feature rather than a core: wiring into `stepper.cpp`,
-linear advance in the generator, endstops and homing (shaper bypassed), crash detection, power
-panic, pause and resume, `st_synchronize`, G-code and EEPROM for the shaper settings, and tests
-on a real printer. The step interrupt runs on a fixed 62.5 us grid, so step timing has up to
-+-31 us of jitter; that is the same order as the stock firmware's double and quad stepping
-above 10 kHz, but how it sounds on the TMC2130 has to be heard on hardware.
+- Linear advance on the time-sliced path. It ignores the K factor for now, so with `M900 K`
+  set, extrusion differs from stock.
+- Power panic, pause and resume on the new path. They work on the block the generator is at,
+  which is ahead of the motors by the pipeline delay (a few ms without a shaper, about 13 ms
+  with MZV at 40 Hz); `fts_freeze()` in
+  the core is the hook for stopping exactly, it is not used yet. A power panic that
+  interrupts the producer is not handled.
+- EEPROM storage and a menu entry for the shaper settings.
+- The multi-language build and tests on a real printer. The step interrupt runs on a fixed
+  62.5 us grid, so step timing has up to +-31 us of jitter; that is the same order as the
+  stock firmware's double and quad stepping above 10 kHz, but how it sounds on the TMC2130
+  has to be heard on hardware.

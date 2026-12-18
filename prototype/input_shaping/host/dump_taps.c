@@ -1,7 +1,7 @@
 // Writes the taps for a shaper configuration as a C table for the AVR harness.
 #include <stdio.h>
 #include <stdlib.h>
-#include "../fts_shapers.h"
+#include "fts_shapers.h"
 int main(int argc, char **argv)
 {
     if (argc < 5) return 2;

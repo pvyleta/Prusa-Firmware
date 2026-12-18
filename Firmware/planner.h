@@ -42,6 +42,8 @@ enum BlockFlag {
     BLOCK_FLAG_DDA_LOWRES = 8,
     // Block starts with Zeroed E counter
     BLOCK_FLAG_E_RESET = 16,
+    // Block runs on the time-sliced stepper (FTS_STEPPER builds): planned with endstops off.
+    BLOCK_FLAG_FTS = 32,
 };
 
 union dda_isteps_t

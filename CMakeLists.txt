@@ -44,6 +44,13 @@ set(FW_SIZE_OPT
     CACHE STRING "Extra size optimizations: 0 (stock), 1 or 2"
     )
 
+# Time-sliced stepper with input shaping for print moves (Firmware/fts_core.h). Off keeps the
+# stock stepper only.
+option(FTS_STEPPER "Time-sliced stepper with input shaping (experimental)" OFF)
+if(FTS_STEPPER)
+  add_compile_definitions(FTS_STEPPER)
+endif()
+
 #set(FN_VERSION_SUFFIX "FW${PROJECT_VERSION}+${PROJECT_VERSION_HASH}")
 set(FN_VERSION_SUFFIX "FW_${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_REV}")
 if(PROJECT_VERSION_FLV AND PROJECT_VERSION_FLV_VER)
@@ -223,6 +230,8 @@ set(FW_SOURCES
     fancheck.cpp
     Filament_sensor.cpp
     first_lay_cal.cpp
+    fts_core.c
+    fts_shapers.c
     heatbed_pwm.cpp
     host.cpp
     la10compat.cpp

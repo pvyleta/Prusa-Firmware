@@ -7,6 +7,12 @@
 //                  -> [segment queue] -> [fixed-rate DDA step ISR, 16 events per tick]
 //
 // The core is plain C and compiles unchanged for the host (tests) and for AVR.
+//
+// It is compiled in two ways:
+//   FTS_STEPPER     inside the firmware (stepper.cpp provides the hooks, positions are kept in
+//                   the firmware's count_position[])
+//   FTS_STANDALONE  by the test harnesses in prototype/input_shaping
+// Without either define the files compile to nothing, so a stock build is unchanged.
 #ifndef FTS_CORE_H
 #define FTS_CORE_H
 
@@ -85,7 +91,22 @@ uint8_t fts_busy(void);
 void    fts_flush(void);
 
 // Step position. Updated at tick boundaries, so it trails the pins by less than 1 ms.
+#ifdef FTS_STEPPER
+#ifndef __cplusplus // C++ code gets it from stepper.h (C++ linkage, same symbol)
+extern volatile long count_position[FTS_NUM_AXIS]; // the firmware's own step counters
+#endif
+#define fts_position count_position
+#else
 extern volatile int32_t fts_position[FTS_NUM_AXIS];
+#endif
+// Position at the generator: where the motors will be once the pipeline has drained. Only the
+// producer writes it; it is valid while the pipeline is busy.
+extern int32_t fts_gen_position[FTS_NUM_AXIS];
+// Stop the generator where it is and let the pipeline run empty. Unlike fts_flush() the
+// motors end exactly at fts_gen_position, at the cost of the pipeline delay.
+void    fts_freeze(uint8_t on);
+// True while generated steps are still on their way to the motors (ignores a waiting block).
+uint8_t fts_pipeline_busy(void);
 
 // ---- step ISR fast path ------------------------------------------------------------------
 typedef struct {
@@ -97,6 +118,11 @@ typedef struct {
 } fts_dda_t;
 extern fts_dda_t fts_dda;
 
+// Pause between two steps of one axis inside one DDA event (only above 16 kHz step rate).
+#ifndef FTS_STEP_GAP
+#define FTS_STEP_GAP()
+#endif
+
 #define FTS_DDA_AXIS(a) do { \
         uint16_t m_ = fts_dda.mag[a]; \
         if (m_) { \
@@ -105,7 +131,7 @@ extern fts_dda_t fts_dda;
             if (n_) { \
                 c_ &= 0x0FFF; \
                 fts_dda.done[a] += n_; \
-                do { FTS_STEP(a); } while (--n_); \
+                for (;;) { FTS_STEP(a); if (!--n_) break; FTS_STEP_GAP(); } \
             } \
             fts_dda.cnt[a] = c_; \
         } \

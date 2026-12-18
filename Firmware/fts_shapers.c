@@ -1,4 +1,5 @@
 // Shaper definitions -> integer FIR taps. Same pulse definitions as Klipper's shaper_defs.py.
+#if defined(FTS_STEPPER) || defined(FTS_STANDALONE)
 #include "fts_shapers.h"
 #include <math.h>
 
@@ -116,3 +117,4 @@ uint8_t fts_compute_taps(uint8_t type_x, float freq_x, uint8_t type_y, float fre
     }
     return ok;
 }
+#endif // FTS_STEPPER || FTS_STANDALONE

@@ -23,8 +23,29 @@
 
 #include "planner.h"
 
+#ifdef FTS_STEPPER
+// Time-sliced stepper with input shaping (fts_core.h). Print moves run on it, homing and
+// probing stay on the stock interrupt. Timer1 then has two users, so enabling and disabling
+// "the stepper interrupt" depends on which of them is active.
+void st_isr_enable();
+void st_isr_disable();
+#define ENABLE_STEPPER_DRIVER_INTERRUPT()  st_isr_enable()
+#define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
+
+// Planner: may the block that is being planned right now run on the time-sliced path?
+bool st_fts_block_allowed();
+// True while steps are still on their way to the motors although the planner is empty.
+bool st_fts_busy();
+// Switch the time-sliced path on or off for the blocks planned from now on.
+void st_fts_set_enabled(bool on);
+bool st_fts_enabled();
+// Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
+// Returns false when a shaper does not fit (frequency too low); shaping is then off.
+bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
+#else
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  TIMSK1 |= (1<<OCIE1A)
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() TIMSK1 &= ~(1<<OCIE1A)
+#endif
 
 #ifdef ABORT_ON_ENDSTOP_HIT_FEATURE_ENABLED
 extern bool abort_on_endstop_hit;

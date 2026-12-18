@@ -9,7 +9,7 @@
 #include <string.h>
 // toggle = one step with double edge stepping
 #define FTS_STEP(axis) (PINC = (uint8_t)(1 << (axis)))
-#include "../fts_core.h"
+#include "fts_core.h"
 
 #define TEST_PROGMEM PROGMEM
 #include BLOCKS_H

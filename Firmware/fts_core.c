@@ -1,4 +1,5 @@
 // Fixed-time-slice stepping core with integer FIR input shaping. See fts_core.h / README.md.
+#if defined(FTS_STEPPER) || defined(FTS_STANDALONE)
 #include "fts_core.h"
 #include <string.h>
 
@@ -10,7 +11,11 @@
 #define FTS_ATOMIC
 #endif
 
+#ifndef FTS_STEPPER
 volatile int32_t fts_position[FTS_NUM_AXIS];
+#endif
+int32_t fts_gen_position[FTS_NUM_AXIS];
+static volatile uint8_t gen_frozen;
 static volatile uint8_t gen_busy; // a block is being executed (read by fts_busy from the main thread)
 
 // ------------------------------------------------------------------------------------------
@@ -170,10 +175,10 @@ uint8_t fts_produce(void)
     uint8_t next = (head + 1) & (FTS_SEG_Q - 1);
     if (next == seg_tail) return 0;
     // completely idle: nothing in the delay lines and no block waiting -> produce nothing
-    if (!g.b && !hist_busy && !gen_load_block()) return 0;
+    if (!g.b && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
 
     int8_t d[FTS_NUM_AXIS] = {0, 0, 0, 0};
-    gen_tick(d);
+    if (!gen_frozen) gen_tick(d);
 
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
@@ -182,7 +187,7 @@ uint8_t fts_produce(void)
     uint8_t any = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
         hist[a][h] = d[a];
-        any |= (uint8_t)d[a];
+        if (d[a]) { any = 1; fts_gen_position[a] += d[a]; }
         const fts_tap_t *tp = taps[a].tap;
         const int8_t *hb = hist[a];
         uint8_t nt = taps[a].ntaps;
@@ -251,6 +256,11 @@ uint8_t fts_busy(void)
     return gen_busy || hist_busy;
 }
 
+uint8_t fts_pipeline_busy(void)
+{
+    return hist_busy;
+}
+
 uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 {
     if (fts_busy()) return 0;
@@ -269,6 +279,12 @@ void fts_flush(void)
     memset(hist, 0, sizeof(hist));
     hist_busy = 0;
     if (g.b) { g.b = 0; gen_busy = 0; fts_hook_block_done(); }
+    FTS_ATOMIC { for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) fts_gen_position[a] = fts_position[a]; }
+}
+
+void fts_freeze(uint8_t on)
+{
+    gen_frozen = on;
 }
 
 void fts_init(void)
@@ -276,7 +292,7 @@ void fts_init(void)
     memset(&g, 0, sizeof(g));
     memset(&fts_dda, 0, sizeof(fts_dda));
     memset(hist, 0, sizeof(hist));
-    hist_head = 0; hist_busy = 0; gen_busy = 0;
+    hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
         fts_dda.cnt[a] = 2048;
@@ -286,3 +302,4 @@ void fts_init(void)
         taps[a].tap[0].weight = taps[a].tap[1].weight = 128;
     }
 }
+#endif // FTS_STEPPER || FTS_STANDALONE

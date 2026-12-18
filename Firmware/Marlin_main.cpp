@@ -1912,6 +1912,29 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
     previous_millis_cmd.start();
 }
 
+#ifdef FTS_STEPPER
+static uint8_t fts_shaper_type = 0;
+static float fts_shaper_freq[2] = { 0, 0 };
+
+inline void gcode_M593() {
+    bool changed = false;
+    if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
+    if (code_seen('T')) { fts_shaper_type = code_value_uint8(); changed = true; }
+    if (code_seen('X')) { fts_shaper_freq[X_AXIS] = code_value(); changed = true; }
+    if (code_seen('Y')) { fts_shaper_freq[Y_AXIS] = code_value(); changed = true; }
+    if (changed) {
+        if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
+                               fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
+            SERIAL_ERROR_START;
+            SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
+        }
+    }
+    SERIAL_ECHO_START;
+    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
+             (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
+}
+#endif //FTS_STEPPER
+
 #ifdef LIN_ADVANCE
    /**
     * M900: Set and/or Get advance K factor
@@ -7565,6 +7588,25 @@ void process_commands()
         gcode_M900();
     break;
 #endif
+
+#ifdef FTS_STEPPER
+    /*!
+    ### M593 - Input shaping (time-sliced stepper)
+    Without parameters prints the current settings. The settings are not stored in EEPROM yet.
+    #### Usage
+
+        M593 [ S | T | X | Y ]
+
+    #### Parameters
+    - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
+    - `T` - Shaper type for X and Y: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI
+    - `X` - Resonance frequency of the X axis in Hz
+    - `Y` - Resonance frequency of the Y axis in Hz
+    */
+    case 593:
+        gcode_M593();
+    break;
+#endif //FTS_STEPPER
 
     /*!
     ### M907 - Set digital trimpot motor current in mA using axis codes <a href="https://reprap.org/wiki/G-code#M907:_Set_digital_trimpot_motor">M907: Set digital trimpot motor</a>

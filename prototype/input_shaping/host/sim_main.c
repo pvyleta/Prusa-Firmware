@@ -2,8 +2,8 @@
 // usage: sim <typeX> <freqX> <typeY> <freqY> <out.csv>
 #include <stdio.h>
 #include <stdlib.h>
-#include "../fts_core.h"
-#include "../fts_shapers.h"
+#include "fts_core.h"
+#include "fts_shapers.h"
 #define TEST_PROGMEM
 #include BLOCKS_H
 
