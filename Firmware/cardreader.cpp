@@ -798,16 +798,6 @@ static void sort_key_fill_name(SortKey &k, const char *n, uint8_t offset) {
         k.name[i] = 0;
 }
 
-void CardReader::sort_key_fill(SortKey &k, uint8_t sdSort) {
-    k.pos = (uint16_t)(position >> 5) | (filenameIsDir ? SORT_DIR_FLAG : 0);
-    if (sdSort == SD_SORT_TIME) {
-        k.t.date = crmodDate;
-        k.t.time = crmodTime;
-    } else {
-        sort_key_fill_name(k, LONGEST_FILENAME, 0);
-    }
-}
-
 // > 0: a stays after b; < 0: a goes before b; 0: the names agree as far as the keys go.
 // Folders and timestamps follow the same rules as before: folders first (FOLDER_SORTING -1),
 // time sort puts the newest first, name sort is ascending in the table (the menu lists it reversed).
@@ -839,14 +829,13 @@ static void sort_keys_range(uint16_t s, uint16_t e, uint8_t sdSort) {
     }
 }
 
-// Sets SORT_TIE_FLAG on every key that is in the same group as the key before it and still
-// compares equal to it. Before the first pass all keys are one group; after that a key is in the
-// group of the key before it when it had the flag. Returns whether any key has the flag.
-static bool sort_keys_mark_ties(uint16_t count, uint8_t sdSort, bool first) {
+// Keeps SORT_TIE_FLAG only on the keys that still compare equal to the key before them (which
+// is in the same group). Returns whether any key keeps it.
+static bool sort_keys_mark_ties(uint16_t count, uint8_t sdSort) {
     bool any = false;
     for (uint16_t i = count; --i > 0; ) {
         SortKey &k = sort_keys[i];
-        const bool tie = (first || (k.pos & SORT_TIE_FLAG)) && sort_key_cmp(k, sort_keys[i - 1], sdSort) == 0;
+        const bool tie = (k.pos & SORT_TIE_FLAG) && sort_key_cmp(k, sort_keys[i - 1], sdSort) == 0;
         k.pos = tie ? (k.pos | SORT_TIE_FLAG) : (k.pos & ~SORT_TIE_FLAG);
         any |= tie;
     }
@@ -928,65 +917,55 @@ void CardReader::presort(bool quiet) {
 		// Read the directory once, in order, and keep a sort key for every file next to its
 		// position. Comparing these keys in RAM avoids re-reading a name from the card for every
 		// comparison, which made sorting 100 files take about 11 s.
+		// Sort by the keys. Names that agree in all the characters of their keys form groups:
+		// SORT_TIE_FLAG marks a key that is in the same group as the key before it. At first all
+		// keys are one group; each further pass reads the directory once more, loads the next
+		// characters of the names in a group and sorts inside each group only.
 		const bool doSort = (fileCnt > 1) && (sdSort != SD_SORT_NONE) && !farm_mode;
-		for (uint16_t i = 0; i < fileCnt; i++) {
-			if (!IS_SD_INSERTED || blocks_queued()) return;
-			manage_heater();
-			if (i == 0)
-				getfilename(0);
-			else
-				getfilename_next(position);
-			if ((position >> 5) > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
-			sort_key_fill(sort_keys[i], sdSort);
-		}
-
-		if (doSort) {
-#ifdef SORTING_SPEEDTEST
-			LongTimer sortingSpeedtestTimer;
-			sortingSpeedtestTimer.start();
-#endif //SORTING_SPEEDTEST
-			lastSortedFilePosition = position >> 5;
-
-			// Sort by the keys. Names that agree in all the characters of their keys form groups
-			// (marked with SORT_TIE_FLAG); each further pass reads the directory once more, loads
-			// the next characters of the names in a group and sorts inside the group only.
-			menu_progressbar_init(4, _T(MSG_SORTING_FILES));
-			sort_keys_range(0, fileCnt, sdSort);
-			for (uint8_t offset = sizeof(sort_keys[0].name); ; offset += sizeof(sort_keys[0].name)) {
-				menu_progressbar_update(offset / sizeof(sort_keys[0].name));
-				if (!sort_keys_mark_ties(fileCnt, sdSort, offset == sizeof(sort_keys[0].name)) || offset >= LONG_FILENAME_LENGTH - 1)
-					break;
-				for (uint16_t i = 0; i < fileCnt; i++) {
-					if (!IS_SD_INSERTED || blocks_queued()) return;
-					manage_heater();
-					if (i == 0)
-						getfilename(0);
-					else
-						getfilename_next(position);
-					const uint16_t pos = position >> 5;
-					for (uint16_t j = 0; j < fileCnt; j++) {
-						SortKey &k = sort_keys[j];
-						if ((k.pos & SORT_POS_MASK) != pos) continue;
-						if ((k.pos & SORT_TIE_FLAG) || (j + 1 < fileCnt && (sort_keys[j + 1].pos & SORT_TIE_FLAG)))
-							sort_key_fill_name(k, LONGEST_FILENAME, offset);
-						break;
+		if (doSort)
+			menu_progressbar_init(LONG_FILENAME_LENGTH, _T(MSG_SORTING_FILES));
+		for (uint8_t offset = 0; ; ) {
+			for (uint16_t i = 0; i < fileCnt; i++) {
+				if (!IS_SD_INSERTED || blocks_queued()) return;
+				manage_heater();
+				if (i == 0)
+					getfilename(0);
+				else
+					getfilename_next(position);
+				const uint16_t pos = position >> 5;
+				SortKey *k = sort_keys + i;
+				if (offset == 0) {
+					if (pos > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
+					k->pos = pos | (filenameIsDir ? SORT_DIR_FLAG : 0) | (i ? SORT_TIE_FLAG : 0);
+					if (sdSort == SD_SORT_TIME) {
+						k->t.date = crmodDate;
+						k->t.time = crmodTime;
+						continue;
 					}
+				} else {
+					k = sort_keys;
+					while ((k->pos & SORT_POS_MASK) != pos) ++k;
+					if (!(k->pos & SORT_TIE_FLAG) && (k + 1 == sort_keys + fileCnt || !(k[1].pos & SORT_TIE_FLAG)))
+						continue; // not in a group
 				}
-				// Sort each group [s, e) on its own: a group starts at an entry without the flag
-				// and goes on while the following entries have it.
-				for (uint16_t s = 0; s < fileCnt; ) {
-					uint16_t e = s + 1;
-					while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
-					if (e - s > 1) sort_keys_range(s, e, sdSort);
-					s = e;
-				}
+				sort_key_fill_name(*k, LONGEST_FILENAME, offset);
 			}
-
-#ifdef SORTING_SPEEDTEST
-			printf_P(PSTR("sortingSpeedtestTimer:%lu\n"), sortingSpeedtestTimer.elapsed());
-#endif //SORTING_SPEEDTEST
-			menu_progressbar_finish();
+			if (!doSort)
+				break;
+			lastSortedFilePosition = position >> 5;
+			for (uint16_t s = 0; s < fileCnt; ) {
+				uint16_t e = s + 1;
+				while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
+				sort_keys_range(s, e, sdSort);
+				s = e;
+			}
+			offset += sizeof(sort_keys[0].name);
+			menu_progressbar_update(offset);
+			if (offset >= LONG_FILENAME_LENGTH - 1 || !sort_keys_mark_ties(fileCnt, sdSort))
+				break;
 		}
+		if (doSort)
+			menu_progressbar_finish();
 
 		// Compact the keys into the table of positions. Entry i is written over bytes that
 		// belong to key i or an earlier one, which have already been read.
