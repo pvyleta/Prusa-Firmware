@@ -159,6 +159,9 @@ static uint32_t tmc2130_sg_measure_val = 0;
 uint16_t tmc2130_sg_measure_min = 0x3ff;
 uint16_t tmc2130_sg_measure_valid = 0; // readings taken above the stallGuard threshold speed
 uint16_t tmc2130_sg_measure_diag = 0;  // of those, with the stall output active
+uint16_t tmc2130_sg_measure_zero = 0;  // of those, with a reading of zero
+uint16_t tmc2130_sg_measure_min_tstep = 0; // TSTEP at the lowest reading
+volatile uint16_t tmc2130_sg_measure_isr = 0; // stall output seen active by the stepper interrupt
 
 uint8_t tmc2130_home_enabled = 0;
 uint8_t tmc2130_home_origin[2] = {0, 0};
@@ -464,6 +467,11 @@ void tmc2130_st_isr()
 	if (tmc2130_mode == TMC2130_MODE_SILENT || tmc2130_sg_stop_on_crash == false || tmc2130_sg_homing_axes_mask != 0)
 		return;
 	uint8_t mask = tmc2130_sample_diag();
+	if (tmc2130_sg_measure <= E_AXIS) {
+		// A read-out is running: count the stall output, do not treat it as a crash.
+		if ((mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff) tmc2130_sg_measure_isr++;
+		return;
+	}
 	if (tmc2130_sg_stop_on_crash && mask) {
 		tmc2130_sg_crash = mask;
 		tmc2130_sg_stop_on_crash = false;
@@ -480,16 +488,20 @@ bool tmc2130_update_sg()
 	if (tmc2130_sg_measure <= E_AXIS)
 	{
 		uint32_t val32 = 0;
+		// TSTEP is read before and after, so that readings taken while the speed crosses
+		// the stallGuard threshold are left out.
+		const uint16_t thr = __tcoolthrs(tmc2130_sg_measure);
+		const uint32_t tstep0 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
 		tmc2130_rd(tmc2130_sg_measure, TMC2130_REG_DRV_STATUS, &val32);
+		const uint32_t tstep1 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
 		const uint16_t sg = val32 & 0x3ff;
 		tmc2130_sg_measure_val += sg;
 		tmc2130_sg_measure_cnt++;
-		// Lowest reading in the speed range where the driver itself evaluates stallGuard
-		// (TSTEP at or below TCOOLTHRS), and how often the stall output was active there.
-		if (tmc2130_rd_TSTEP(tmc2130_sg_measure) <= __tcoolthrs(tmc2130_sg_measure))
+		if (tstep0 <= thr && tstep1 <= thr)
 		{
 			tmc2130_sg_measure_valid++;
-			if (sg < tmc2130_sg_measure_min) tmc2130_sg_measure_min = sg;
+			if (sg == 0) tmc2130_sg_measure_zero++;
+			if (sg < tmc2130_sg_measure_min) { tmc2130_sg_measure_min = sg; tmc2130_sg_measure_min_tstep = tstep1; }
 			if (tmc2130_sample_diag() & (1 << tmc2130_sg_measure)) tmc2130_sg_measure_diag++;
 		}
 		return true;
@@ -566,6 +578,9 @@ void tmc2130_sg_measure_start(uint8_t axis)
 	tmc2130_sg_measure_min = 0x3ff;
 	tmc2130_sg_measure_valid = 0;
 	tmc2130_sg_measure_diag = 0;
+	tmc2130_sg_measure_zero = 0;
+	tmc2130_sg_measure_min_tstep = 0;
+	tmc2130_sg_measure_isr = 0;
 }
 
 // Test command TMC_SET_SGT_<axis>: stallGuard threshold until the next restart (X, Y, Z)

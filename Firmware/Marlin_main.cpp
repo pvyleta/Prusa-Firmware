@@ -3926,8 +3926,9 @@ void process_commands()
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_STOP"), 7) == 0)
 		{
 			const uint16_t mn = tmc2130_sg_measure_min;
-			printf_P(PSTR("SG avg %u min %u valid %u diag %u crashdet %d mode %d\n"), tmc2130_sg_measure_stop(), mn,
-				tmc2130_sg_measure_valid, tmc2130_sg_measure_diag, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
+			printf_P(PSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), tmc2130_sg_measure_stop(), mn,
+				tmc2130_sg_measure_min_tstep, tmc2130_sg_measure_zero, tmc2130_sg_measure_valid, tmc2130_sg_measure_diag,
+				tmc2130_sg_measure_isr, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_SGT_"), 8) == 0)
 		{
