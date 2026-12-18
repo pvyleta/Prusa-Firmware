@@ -123,6 +123,17 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
 				if (!filenameIsDir && (p.name[8] != 'G' || p.name[9] == '~')) continue;
+				crmodDate = p.lastWriteDate;
+				crmodTime = p.lastWriteTime;
+				// There are scenarios when simple modification time is not enough (on MS Windows)
+				// For example - extract an old g-code from an archive onto the SD card.
+				// In such case the creation time is current time (which is correct), but the modification time
+				// stays the same - i.e. old.
+				// Therefore let's pick the most recent timestamp from both creation and modification timestamps
+				if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
+					crmodDate = p.creationDate;
+					crmodTime = p.creationTime;
+				}
 				switch (lsAction) {
 					case LS_Count:
 						nrFiles++;
@@ -138,12 +149,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 
 						if (lsParams.timestamp)
 						{
-							crmodDate = p.lastWriteDate;
-							crmodTime = p.lastWriteTime;
-							if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-								crmodDate = p.creationDate;
-								crmodTime = p.creationTime;
-							}
 							printf_P(PSTR(" %#lx"), ((uint32_t)crmodDate << 16) | crmodTime);
 						}
 
@@ -169,17 +174,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 						SERIAL_ECHOPGM("Access date: ");
 						MYSERIAL.println(p.lastAccessDate);
 						SERIAL_ECHOLNPGM("");*/
-						crmodDate = p.lastWriteDate;
-						crmodTime = p.lastWriteTime;
-						// There are scenarios when simple modification time is not enough (on MS Windows)
-						// For example - extract an old g-code from an archive onto the SD card.
-						// In such case the creation time is current time (which is correct), but the modification time
-						// stays the same - i.e. old.
-						// Therefore let's pick the most recent timestamp from both creation and modification timestamps
-						if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-							crmodDate = p.creationDate;
-							crmodTime = p.creationTime;
-						}
 						//writeDate = p.lastAccessDate;
 						if (match != NULL) {
 							if (strcasecmp(match, filename) == 0) return;
@@ -957,7 +951,10 @@ void CardReader::presort(bool quiet) {
 				uint16_t e = s + 1;
 				while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
 				sort_keys_range(s, e, sdSort);
-				s = e;
+				// The flags moved with the keys: mark the group again by position.
+				sort_keys[s].pos &= ~SORT_TIE_FLAG;
+				while (++s < e)
+					sort_keys[s].pos |= SORT_TIE_FLAG;
 			}
 			offset += sizeof(sort_keys[0].name);
 			menu_progressbar_update(offset);
