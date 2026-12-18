@@ -20,8 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The job names are the check names the merge gate requires: rename them only together with the ruleset.
   core:
-    name: Shaping core (host + simavr) and review script
+    name: sim-core
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -36,7 +37,7 @@ jobs:
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
 
   firmware:
-    name: Firmware in MK404 (stock vs FTS)
+    name: sim-firmware
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
