@@ -1,0 +1,59 @@
+// Host harness: runs fts_core over a block table and writes every step with its time.
+// usage: sim <typeX> <freqX> <typeY> <freqY> <out.csv>
+#include <stdio.h>
+#include <stdlib.h>
+#include "../fts_core.h"
+#include "../fts_shapers.h"
+#define TEST_PROGMEM
+#include BLOCKS_H
+
+static unsigned blk_idx;
+static FILE *out;
+static unsigned long now; // in DDA event periods (1/16 ms)
+static long steps_out[4];
+
+const fts_block_t *fts_hook_next_block(void) { return blk_idx < TEST_NBLOCKS ? &test_blocks[blk_idx] : 0; }
+void fts_hook_block_done(void) { ++blk_idx; }
+
+static uint8_t dirs;
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { if (negative) dirs |= 1 << axis; else dirs &= ~(1 << axis); }
+void fts_hook_step(uint8_t axis)
+{
+    int d = (dirs >> axis) & 1 ? -1 : 1;
+    steps_out[axis] += d;
+    fprintf(out, "%lu,%u,%d\n", now, axis, d);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 6) return 2;
+    fts_taps_t taps[FTS_NUM_AXIS];
+    fts_init();
+    uint8_t ok = fts_compute_taps(atoi(argv[1]), atof(argv[2]), atoi(argv[3]), atof(argv[4]), 0.1f, taps);
+    if (!ok || !fts_set_taps(taps)) { fprintf(stderr, "bad shaper\n"); return 1; }
+    for (int a = 0; a < 4; ++a) {
+        fprintf(stderr, "taps[%d]:", a);
+        for (int j = 0; j < taps[a].ntaps; ++j) fprintf(stderr, " %u@%u", taps[a].tap[j].weight, taps[a].tap[j].delay);
+        fprintf(stderr, "\n");
+    }
+    out = fopen(argv[5], "w");
+    unsigned idle = 0;
+    // Same schedule as the AVR wiring: an event every 1/16 ms while moving; at the end of a
+    // tick the next slice is loaded, and an idle tick waits a whole millisecond.
+    while (idle < 200) {
+        while (fts_produce()) {}
+        if (fts_dda_event()) {
+            if (fts_tick_boundary()) { now += FTS_SUB; idle = (fts_busy() || blk_idx < TEST_NBLOCKS) ? 0 : idle + 1; continue; }
+            idle = 0;
+        }
+        now += 1;
+    }
+    fclose(out);
+    int bad = 0;
+    for (int a = 0; a < 4; ++a) {
+        if (steps_out[a] != test_final_pos[a] || fts_position[a] != test_final_pos[a]) bad = 1;
+        fprintf(stderr, "axis %d: emitted %ld, position %ld, expected %ld\n", a, steps_out[a], (long)fts_position[a], (long)test_final_pos[a]);
+    }
+    fprintf(stderr, "%s, %.3f s of motion\n", bad ? "STEP COUNT MISMATCH" : "step counts exact", now / 16000.0);
+    return bad;
+}
