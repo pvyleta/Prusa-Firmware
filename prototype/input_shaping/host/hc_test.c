@@ -20,7 +20,7 @@ static long base; // step position that had index 0 when the table was installed
 
 static long bound(long j) // shift of the boundary above step position j, in 1/4096 step
 {
-    return 16L * tab[((j - base) % 32 + 32) % 32];
+    return (long)fts_hc_gain[0] * tab[((j - base) % 32 + 32) % 32];
 }
 
 static void make_table(double a1, double p1, double a2, double p2)
@@ -38,7 +38,7 @@ static void make_table(double a1, double p1, double a2, double p2)
 int main(void)
 {
     long long x = 0; // ideal position, 1/4096 step
-    long bad = 0, steps = 0, maxerr = 0;
+    long bad = 0, steps = 0, maxerr = 0, fades = 0, fadeerr = 0;
     srand(1);
     fts_init();
     for (int round = 0; round < 40; ++round) {
@@ -46,7 +46,13 @@ int main(void)
         if (round == 0) make_table(0, 0, 0, 0);
         else make_table((rand() % 300) / 1000.0, rand() % 7, (rand() % 150) / 1000.0, rand() % 7);
         base = pos[0];
+        // every third round fades the table in between two speeds, every sixth also switches
+        // it off above a third one
+        const int gated = round % 3 == 2;
+        fts_hc_gate(0, gated ? 1000 : 0, gated ? 1600 : 0, round % 6 == 5 ? 5000 : 0);
         fts_hc_set(0, tab);
+        long maxd = 0, moved = 0; // largest shift; gain changes since the last step
+        for (int j = 0; j < 32; ++j) if (labs(tab[j]) > maxd) maxd = labs(tab[j]);
         // four runs with the same table; between them the axis is moved by the "stock
         // interrupt": steps that only move the index, followed by fts_hc_rest()
         for (int run = 0; run < 4; ++run) {
@@ -70,8 +76,15 @@ int main(void)
             }
             fts_seg_t *s = &segq[seg_head];
             s->dir = (uint8_t)dir; s->mag[0] = mag; s->mag[1] = s->mag[2] = s->mag[3] = 0;
+            s->hc[0] = hc_target(0, mag); s->hc[1] = hc_target(1, 0); // as the producer does
             seg_head = (seg_head + 1) & (FTS_SEG_Q - 1);
-            if (fts_tick_boundary()) continue;
+            const int8_t g0 = fts_hc_gain[0];
+            const uint8_t idle = fts_tick_boundary();
+            if (fts_hc_gain[0] != g0) { moved += labs(fts_hc_gain[0] - g0) / 4; ++fades; }
+            // the share moves a quarter per tick, and an axis takes it over every second tick
+            if (labs(fts_hc_gain[0] - g0) > 8 || fts_hc_gain[0] > 16 || fts_hc_gain[0] < 0 || (fts_hc_gain[0] & 3)) { printf("gain %d -> %d\n", g0, fts_hc_gain[0]); ++bad; }
+            if (!gated && fts_hc_gain[0] != 16) { printf("gain %d without a gate\n", fts_hc_gain[0]); ++bad; }
+            if (idle) continue;
             for (;;) {
                 long before = pos[0];
                 uint8_t end = fts_dda_event();
@@ -81,14 +94,20 @@ int main(void)
                 long long lo = (2 * pos[0] - 1) * 2048LL + bound(pos[0] - 1);
                 long long hi = (2 * pos[0] + 1) * 2048LL + bound(pos[0]);
                 long long e = x < lo ? lo - x : (x > hi ? x - hi : 0);
-                if (e > maxerr) maxerr = e;
-                if (e > 2) ++bad;
+                if (!moved && e > maxerr) maxerr = e;
+                // every change of the gain moves the boundary behind the axis by a quarter of
+                // its shift, possibly past the ideal position; the next step ends that
+                if (pos[0] != before) moved = 0;
+                if (e > 2 + 4 * maxd * moved) ++bad;
+                if (moved && e > fadeerr) fadeerr = e;
+                if (fts_dda.cnt[0] < 16 || fts_dda.cnt[0] > 60000) { printf("phase out of range: %u\n", fts_dda.cnt[0]); ++bad; }
                 if (end) break;
             }
         }
         if (x % 4096 || x / 4096 != pos[0]) { printf("round %d: rest position %ld, ideal %f\n", round, pos[0], x / 4096.0); ++bad; }
         }
     }
-    printf("%ld steps, largest boundary error %ld/4096 step, %ld violations\n", steps, maxerr, bad);
+    printf("%ld steps, largest boundary error %ld/4096 step, %ld gain changes (largest error while fading %ld/4096 step), %ld violations\n",
+           steps, maxerr, fades, fadeerr, bad);
     return bad != 0;
 }

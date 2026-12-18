@@ -63,6 +63,9 @@ typedef struct {
 typedef struct {
     uint8_t  dir;                   // bit set = negative direction
     uint16_t mag[FTS_NUM_AXIS];
+#ifdef FTS_HARMONICS
+    int8_t   hc[2];                 // X, Y: share of the compensation table for this speed
+#endif
 } fts_seg_t;
 
 // ---- provided by the embedding firmware / test harness -----------------------------------
@@ -146,7 +149,10 @@ extern fts_dda_t fts_dda;
 // than without the option. The sub-step phase of these axes carries a bias so
 // that it stays positive.
 #define FTS_HC_AXES 2
-#define FTS_HC_BIAS 512
+// Room below zero for the sub-step phase: one step of the table (31 * 16) plus the whole
+// shift of a boundary when the gain goes all the way from 0 to 16 or back while the axis
+// stays in one cell (127 * 16).
+#define FTS_HC_BIAS 2560
 #define FTS_HC_TOP  (4096 + FTS_HC_BIAS)
 #define FTS_HC_MAX_DD 31
 extern int8_t  fts_hc_dd[FTS_HC_AXES][32];
@@ -155,11 +161,19 @@ extern uint8_t fts_hc_idx[FTS_HC_AXES];
 // The axis must stand still with an empty pipeline; call with interrupts disabled. The
 // present position becomes index 0.
 void fts_hc_set(uint8_t axis, const int8_t *d);
+// The table is applied in quarters (fts_hc_gain 0, 4, 8, 12, 16) that follow the speed of the
+// axis, one quarter per tick: nothing below `from`, all of it from `full` on, nothing again
+// from `max` on (0 = no upper limit). Speeds in 1/256 step per tick. from = full = max = 0:
+// always all of it. Same conditions as fts_hc_set(); call it before fts_hc_set().
+// The producer works out the share for every time slice; the tick boundary only takes it
+// over, for one axis per tick, so its time with interrupts off stays bounded.
+void fts_hc_gate(uint8_t axis, uint16_t from, uint16_t full, uint16_t max);
+extern int8_t fts_hc_gain[FTS_HC_AXES];
 // Steps made outside the DDA (the stock interrupt) move fts_hc_idx only. Before the DDA runs
 // again from standstill, this puts the sub-step phase of X and Y back in line with the index.
 // Call with interrupts disabled and an empty pipeline.
 void fts_hc_rest(void);
-#define FTS_HC_STEP(a, j) ((int16_t)fts_hc_dd[a][j] * 16)
+#define FTS_HC_STEP(a, j) ((int16_t)fts_hc_dd[a][j] * (int16_t)fts_hc_gain[a]) // one 8 x 8 bit multiply
 
 #define FTS_DDA_AXIS_HC(a) do { \
         uint16_t m_ = fts_dda.mag[a]; \

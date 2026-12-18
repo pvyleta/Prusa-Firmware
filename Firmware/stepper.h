@@ -40,7 +40,9 @@ bool st_fts_busy();
 void st_fts_set_enabled(bool on);
 bool st_fts_enabled();
 // Harmonic compensation table of X or Y: 32 shifts in 1/256 step, see fts_core.h.
-bool st_fts_set_harmonics(uint8_t axis, const int8_t *d); // false = too large
+// from/full/max: speeds in 1/256 step per ms between which the table fades in, and from which
+// it is off again (see fts_hc_gate). False = table too large.
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t full, uint16_t max);
 // Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
 // Returns false when a shaper does not fit (frequency too low); shaping is then off.
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
