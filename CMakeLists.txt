@@ -51,6 +51,13 @@ if(FTS_STEPPER)
   add_compile_definitions(FTS_STEPPER)
 endif()
 
+# For test builds only: do not show the "first layer calibration not done" notice at start-up,
+# which otherwise blocks the printer (and its serial line) until the knob is pressed.
+option(SKIP_LIVE_Z_NOTICE "Skip the first layer calibration notice at start-up (test builds)" OFF)
+if(SKIP_LIVE_Z_NOTICE)
+  add_compile_definitions(SKIP_LIVE_Z_NOTICE)
+endif()
+
 #set(FN_VERSION_SUFFIX "FW${PROJECT_VERSION}+${PROJECT_VERSION_HASH}")
 set(FN_VERSION_SUFFIX "FW_${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_REV}")
 if(PROJECT_VERSION_FLV AND PROJECT_VERSION_FLV_VER)

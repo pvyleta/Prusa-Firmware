@@ -1563,8 +1563,10 @@ void setup()
           lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_Z_CALIBRATION_FLOW));
       } else {
           // warn about other important steps individually
+#ifndef SKIP_LIVE_Z_NOTICE // test builds: do not block start-up (and the serial line) on this notice
           if (!calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
               lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+#endif //SKIP_LIVE_Z_NOTICE
 #ifdef THERMAL_MODEL
           if (!calibration_status_get(CALIBRATION_STATUS_THERMAL_MODEL) && thermal_model_enabled())
               lcd_show_fullscreen_message_and_wait_P(_T(MSG_TM_NOT_CAL));
