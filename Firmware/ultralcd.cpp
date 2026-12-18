@@ -6039,11 +6039,13 @@ void lcd_sdcard_menu()
 	{
 		case _uninitialized: //Initialize menu data
 		{
-			if (card.presort_flag == true) //used to force resorting if sorting type is changed.
+			if (card.presort_flag || !card.presort_valid()) //resort if sorting type is changed, a sort is pending or the sort table was overwritten.
 			{
+				// Rebuilding an overwritten table (after a print or a move) skips the "too many files" screen already shown.
+				const bool quiet = !card.presort_flag;
 				card.presort_flag = false;
 				lcd_update_enabled = false;
-				card.presort();
+				card.presort(quiet);
 				lcd_update_enabled = true;
 			}
 			_md->fileCnt = card.getnrfilenames();
