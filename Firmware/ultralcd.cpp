@@ -2664,7 +2664,6 @@ void lcd_e_stepper_set()
 {
     _lcd_stepper_set(E_AXIS);
 }
-#endif // TMC2130
 
 typedef struct
 {	// 12bytes + 5bytes = 17bytes total
@@ -2724,7 +2723,6 @@ static void lcd_e_chopper_config_set() {
     _lcd_chopper_config_set(E_AXIS);
 }
 
-#ifdef TMC2130
 static const char * stepper_type_to_str(uint8_t stepper_type) {
     // Keeping message strings in PROGMEM since that is where MENU_ITEM_TOGGLE_P expects them
     static const char MSG_PRUSA[] PROGMEM_N1 = "Prusa";
