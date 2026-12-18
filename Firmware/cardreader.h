@@ -61,7 +61,7 @@ public:
   void cdroot(bool doPresort);
 
   #ifdef SDCARD_SORT_ALPHA
-     void presort();
+     void presort(bool quiet = false); // quiet: rebuild an overwritten table without the "too many files" screen
      void getfilename_sorted(const uint16_t nr, uint8_t sdSort);
      void getfilename_afterMaxSorting(uint16_t entry, const char * const match = NULL);
      bool presort_valid();

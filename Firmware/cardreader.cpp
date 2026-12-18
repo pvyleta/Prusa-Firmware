@@ -812,7 +812,7 @@ void CardReader::getfilename_afterMaxSorting(uint16_t entry, const char * const 
 *  - Some RAM: Buffer the directory just for this sort
 *  - Most RAM: Buffer the directory and return filenames from RAM
 */
-void CardReader::presort() {
+void CardReader::presort(bool quiet) {
 	// Throw away old sort index
 	flush_presort();
 
@@ -820,7 +820,10 @@ void CardReader::presort() {
 
 	// The sort table borrows the planner block_buffer. Sort only while the planner is idle and
 	// no command is being processed, else the files are listed unsorted until the next presort().
-	if (blocks_queued() || buflen) return;
+	if (blocks_queued() || buflen) {
+		presort_flag = true; // sort (with the full warnings) when the SD menu opens next
+		return;
+	}
 	uint8_t sdSort = eeprom_read_byte((uint8_t*)EEPROM_SD_SORT);
 
 	KEEPALIVE_STATE(IN_HANDLER);
@@ -831,7 +834,7 @@ void CardReader::presort() {
 		// Never sort more than the max allowed
 		// If you use folders to organize, 20 may be enough
 		if (fileCnt > SDSORT_LIMIT) {
-			if ((sdSort != SD_SORT_NONE) && !farm_mode) {
+			if ((sdSort != SD_SORT_NONE) && !farm_mode && !quiet) {
 				lcd_show_fullscreen_message_and_wait_P(_T(MSG_FILE_CNT));
 			}
 			fileCnt = SDSORT_LIMIT;
