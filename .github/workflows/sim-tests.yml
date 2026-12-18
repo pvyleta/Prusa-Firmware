@@ -33,11 +33,16 @@ jobs:
         sudo apt-get install -y gcc-avr avr-libc binutils-avr libsimavr-dev libelf-dev python3-numpy
     - name: Host model and AVR harness
       # Only branches that carry the input shaping core (Firmware/fts_core.c) have something to test here.
+      # Only MK3 (and MK3_*) may lack it; anywhere else a missing core fails rather than passing untested.
+      env:
+        TARGET: ${{ github.base_ref || github.ref_name }}
       run: |
         if [ -f Firmware/fts_core.c ]; then
           prototype/input_shaping/ci/proto_tests.sh
+        elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
+          echo "No Firmware/fts_core.c on $TARGET: input shaping core tests skipped." | tee -a "$GITHUB_STEP_SUMMARY"
         else
-          echo "No Firmware/fts_core.c on this branch: input shaping core tests skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error::Firmware/fts_core.c is missing, but $TARGET must have the input shaping core."; exit 1
         fi
     - name: Tests of the Claude review script
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
@@ -67,10 +72,19 @@ jobs:
     - name: Bootstrap
       run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
     - name: Build stock and FTS_STEPPER
-      # Branches without the FTS_STEPPER option (MK3) build and test the stock firmware only.
+      # Only MK3 (and MK3_*) may lack the FTS_STEPPER option and then build and test the stock firmware only;
+      # anywhere else a missing option fails rather than passing with the FTS checks silently left out.
+      env:
+        TARGET: ${{ github.base_ref || github.ref_name }}
       run: |
         builds=stock:OFF
-        grep -q FTS_STEPPER CMakeLists.txt && builds="$builds fts:ON"
+        if grep -q FTS_STEPPER CMakeLists.txt; then
+          builds="$builds fts:ON"
+        elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
+          echo "No FTS_STEPPER option on $TARGET: FTS build and its simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::error::No FTS_STEPPER option in CMakeLists.txt, but $TARGET must build it."; exit 1
+        fi
         for v in $builds; do
           cmake -S . -B build_${v%:*} -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
             -DCMAKE_BUILD_TYPE=Release -DFTS_STEPPER=${v#*:}
