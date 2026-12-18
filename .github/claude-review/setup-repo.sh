@@ -11,9 +11,9 @@ R=${REPO:-pvyleta/Prusa-Firmware}
 # squash (and merge commits for upstream merges), auto-merge, delete merged branches
 gh api -X PATCH "repos/$R" -F allow_squash_merge=true -F allow_merge_commit=true -F allow_rebase_merge=false \
   -F allow_auto_merge=true -F delete_branch_on_merge=true --jq '"auto-merge: \(.allow_auto_merge)"'
-# the Claude review approves as github-actions[bot]
-gh api -X PUT "repos/$R/actions/permissions/workflow" -f default_workflow_permissions=read \
-  -F can_approve_pull_request_reviews=true
+# the Claude review approves as github-actions[bot]; the default token permission is left as it is (ci-build's
+# release step relies on it)
+gh api -X PUT "repos/$R/actions/permissions/workflow" -F can_approve_pull_request_reviews=true
 
 ruleset=$(cat <<'JSON'
 {
