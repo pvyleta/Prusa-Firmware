@@ -123,6 +123,17 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
 				if (!filenameIsDir && (p.name[8] != 'G' || p.name[9] == '~')) continue;
+				crmodDate = p.lastWriteDate;
+				crmodTime = p.lastWriteTime;
+				// There are scenarios when simple modification time is not enough (on MS Windows)
+				// For example - extract an old g-code from an archive onto the SD card.
+				// In such case the creation time is current time (which is correct), but the modification time
+				// stays the same - i.e. old.
+				// Therefore let's pick the most recent timestamp from both creation and modification timestamps
+				if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
+					crmodDate = p.creationDate;
+					crmodTime = p.creationTime;
+				}
 				switch (lsAction) {
 					case LS_Count:
 						nrFiles++;
@@ -138,12 +149,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 
 						if (lsParams.timestamp)
 						{
-							crmodDate = p.lastWriteDate;
-							crmodTime = p.lastWriteTime;
-							if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-								crmodDate = p.creationDate;
-								crmodTime = p.creationTime;
-							}
 							printf_P(PSTR(" %#lx"), ((uint32_t)crmodDate << 16) | crmodTime);
 						}
 
@@ -169,17 +174,6 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 						SERIAL_ECHOPGM("Access date: ");
 						MYSERIAL.println(p.lastAccessDate);
 						SERIAL_ECHOLNPGM("");*/
-						crmodDate = p.lastWriteDate;
-						crmodTime = p.lastWriteTime;
-						// There are scenarios when simple modification time is not enough (on MS Windows)
-						// For example - extract an old g-code from an archive onto the SD card.
-						// In such case the creation time is current time (which is correct), but the modification time
-						// stays the same - i.e. old.
-						// Therefore let's pick the most recent timestamp from both creation and modification timestamps
-						if( crmodDate < p.creationDate || ( crmodDate == p.creationDate && crmodTime < p.creationTime ) ){
-							crmodDate = p.creationDate;
-							crmodTime = p.creationTime;
-						}
 						//writeDate = p.lastAccessDate;
 						if (match != NULL) {
 							if (strcasecmp(match, filename) == 0) return;
@@ -772,7 +766,8 @@ static_assert(sizeof(uint16_t[SDSORT_LIMIT]) <= sizeof(block_buffer), "SD sort t
 // While sorting, the same buffer holds one key per file: the directory position (bit 15 marks
 // a folder) and either the timestamp or the first characters of the name in lower case.
 #define SORT_DIR_FLAG 0x8000
-#define SORT_POS_MASK 0x7FFF
+#define SORT_TIE_FLAG 0x4000 // set while sorting: same group as the key before
+#define SORT_POS_MASK 0x3FFF
 #define SORT_KEY_SIZE (sizeof(block_buffer) / SDSORT_LIMIT)
 struct SortKey {
     uint16_t pos;
@@ -786,19 +781,15 @@ static_assert(sizeof(SortKey) >= 2 * sizeof(uint16_t) + 4, "SD sort keys too sho
 static SortKey* const sort_keys = (SortKey*)block_buffer;
 static_assert(FOLDER_SORTING == -1, "sort_key_cmp() only puts folders first");
 
-void CardReader::sort_key_fill(SortKey &k, uint8_t sdSort) {
-    k.pos = (uint16_t)(position >> 5) | (filenameIsDir ? SORT_DIR_FLAG : 0);
-    if (sdSort == SD_SORT_TIME) {
-        k.t.date = crmodDate;
-        k.t.time = crmodTime;
-    } else {
-        const char *n = LONGEST_FILENAME;
-        uint8_t i = 0;
+static void sort_key_fill_name(SortKey &k, const char *n, uint8_t offset) {
+    uint8_t i = 0;
+    if (strlen(n) > offset) {
+        n += offset;
         for (; i < sizeof(k.name) && n[i]; ++i)
             k.name[i] = tolower(n[i]);
-        if (i < sizeof(k.name))
-            k.name[i] = 0;
     }
+    if (i < sizeof(k.name))
+        k.name[i] = 0;
 }
 
 // > 0: a stays after b; < 0: a goes before b; 0: the names agree as far as the keys go.
@@ -817,6 +808,33 @@ static int8_t sort_key_cmp(const SortKey &a, const SortKey &b, uint8_t sdSort) {
         if (!a.name[i]) return 1; // identical names keep their directory order
     }
     return 0;
+}
+
+// Stable insertion sort of sort_keys[s, e). Keys that compare equal keep their order.
+static void sort_keys_range(uint16_t s, uint16_t e, uint8_t sdSort) {
+    for (uint16_t i = s + 1; i < e; ++i) {
+        manage_heater();
+        SortKey k1;
+        memcpy(&k1, &sort_keys[i], sizeof(k1));
+        uint16_t j = i;
+        for (; j > s && sort_key_cmp(k1, sort_keys[j - 1], sdSort) < 0; --j)
+            memcpy(&sort_keys[j], &sort_keys[j - 1], sizeof(k1));
+        memcpy(&sort_keys[j], &k1, sizeof(k1));
+    }
+}
+
+// Keeps SORT_TIE_FLAG only on the keys that still compare equal to the key before them (which
+// is in the same group). Returns whether any key keeps it.
+static bool sort_keys_mark_ties(uint16_t count, uint8_t sdSort) {
+    bool any = false;
+    for (uint16_t i = count; --i > 0; ) {
+        SortKey &k = sort_keys[i];
+        const bool tie = (k.pos & SORT_TIE_FLAG) && sort_key_cmp(k, sort_keys[i - 1], sdSort) == 0;
+        k.pos = tie ? (k.pos | SORT_TIE_FLAG) : (k.pos & ~SORT_TIE_FLAG);
+        any |= tie;
+    }
+    sort_keys[0].pos &= ~SORT_TIE_FLAG;
+    return any;
 }
 
 static uint16_t sort_table_crc(uint16_t count) {
@@ -893,64 +911,58 @@ void CardReader::presort(bool quiet) {
 		// Read the directory once, in order, and keep a sort key for every file next to its
 		// position. Comparing these keys in RAM avoids re-reading a name from the card for every
 		// comparison, which made sorting 100 files take about 11 s.
+		// Sort by the keys. Names that agree in all the characters of their keys form groups:
+		// SORT_TIE_FLAG marks a key that is in the same group as the key before it. At first all
+		// keys are one group; each further pass reads the directory once more, loads the next
+		// characters of the names in a group and sorts inside each group only.
 		const bool doSort = (fileCnt > 1) && (sdSort != SD_SORT_NONE) && !farm_mode;
-		for (uint16_t i = 0; i < fileCnt; i++) {
-			if (!IS_SD_INSERTED || blocks_queued()) return;
-			manage_heater();
-			if (i == 0)
-				getfilename(0);
-			else
-				getfilename_next(position);
-			sort_key_fill(sort_keys[i], sdSort);
-		}
-
-		if (doSort) {
-#ifdef SORTING_SPEEDTEST
-			LongTimer sortingSpeedtestTimer;
-			sortingSpeedtestTimer.start();
-#endif //SORTING_SPEEDTEST
-			lastSortedFilePosition = position >> 5;
-
-			// Insertion sort, stable. Keys are moved whole; the card is read only to break a tie
-			// between two names that agree in all the characters kept in the key.
-			char name1[LONG_FILENAME_LENGTH];
-			uint16_t counter = 0;
-			menu_progressbar_init(fileCnt * fileCnt / 2, _T(MSG_SORTING_FILES));
-			for (uint16_t i = 1; i < fileCnt; ++i) {
+		if (doSort)
+			menu_progressbar_init(LONG_FILENAME_LENGTH, _T(MSG_SORTING_FILES));
+		for (uint8_t offset = 0; ; ) {
+			for (uint16_t i = 0; i < fileCnt; i++) {
 				if (!IS_SD_INSERTED || blocks_queued()) return;
 				manage_heater();
-				menu_progressbar_update(counter);
-				counter += i;
-				SortKey k1;
-				memcpy(&k1, &sort_keys[i], sizeof(k1));
-				bool name1_read = false;
-				uint16_t j = i;
-				for (; j > 0; --j) {
-					const SortKey &k2 = sort_keys[j - 1];
-					int8_t c = sort_key_cmp(k1, k2, sdSort);
-					if (c == 0) {
-						// Same name as far as the keys go: compare the full names.
-						if (!IS_SD_INSERTED || blocks_queued()) return;
-						if (!name1_read) {
-							getfilename_simple(k1.pos & SORT_POS_MASK);
-							strcpy(name1, LONGEST_FILENAME);
-							name1_read = true;
-						}
-						getfilename_simple(k2.pos & SORT_POS_MASK);
-						c = (strcasecmp(name1, LONGEST_FILENAME) < 0) ? -1 : 1;
+				if (i == 0)
+					getfilename(0);
+				else
+					getfilename_next(position);
+				const uint16_t pos = position >> 5;
+				SortKey *k = sort_keys + i;
+				if (offset == 0) {
+					if (pos > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
+					k->pos = pos | (filenameIsDir ? SORT_DIR_FLAG : 0) | (i ? SORT_TIE_FLAG : 0);
+					if (sdSort == SD_SORT_TIME) {
+						k->t.date = crmodDate;
+						k->t.time = crmodTime;
+						continue;
 					}
-					// c > 0: k1 stays after k2 (same conditions as the old per-name compare)
-					if (c > 0) break;
-					memcpy(&sort_keys[j], &k2, sizeof(k1));
+				} else {
+					k = sort_keys;
+					while ((k->pos & SORT_POS_MASK) != pos) ++k;
+					if (!(k->pos & SORT_TIE_FLAG) && (k + 1 == sort_keys + fileCnt || !(k[1].pos & SORT_TIE_FLAG)))
+						continue; // not in a group
 				}
-				memcpy(&sort_keys[j], &k1, sizeof(k1));
+				sort_key_fill_name(*k, LONGEST_FILENAME, offset);
 			}
-
-#ifdef SORTING_SPEEDTEST
-			printf_P(PSTR("sortingSpeedtestTimer:%lu\n"), sortingSpeedtestTimer.elapsed());
-#endif //SORTING_SPEEDTEST
-			menu_progressbar_finish();
+			if (!doSort)
+				break;
+			lastSortedFilePosition = position >> 5;
+			for (uint16_t s = 0; s < fileCnt; ) {
+				uint16_t e = s + 1;
+				while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
+				sort_keys_range(s, e, sdSort);
+				// The flags moved with the keys: mark the group again by position.
+				sort_keys[s].pos &= ~SORT_TIE_FLAG;
+				while (++s < e)
+					sort_keys[s].pos |= SORT_TIE_FLAG;
+			}
+			offset += sizeof(sort_keys[0].name);
+			menu_progressbar_update(offset);
+			if (offset >= LONG_FILENAME_LENGTH - 1 || !sort_keys_mark_ties(fileCnt, sdSort))
+				break;
 		}
+		if (doSort)
+			menu_progressbar_finish();
 
 		// Compact the keys into the table of positions. Entry i is written over bytes that
 		// belong to key i or an earlier one, which have already been read.
