@@ -1,6 +1,10 @@
 /// @file
 #pragma once
 
+#ifdef MMU_SUPPORT_DISABLED
+#include "mmu2_stub.h"
+#else
+
 #include "mmu2_state.h"
 #include "mmu2_marlin.h"
 
@@ -378,3 +382,5 @@ private:
 extern MMU2 mmu2;
 
 } // namespace MMU2
+
+#endif // MMU_SUPPORT_DISABLED

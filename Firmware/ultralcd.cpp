@@ -10,6 +10,9 @@
 #include "cardreader.h"
 #include "fancheck.h"
 #include "stepper.h"
+#ifdef FTS_STEPPER
+#include "fts_shapers.h"
+#endif
 #include "ConfigurationStore.h"
 #include "printers.h"
 #include <string.h>
@@ -73,7 +76,7 @@ uint8_t custom_message_state = 0;
 static ShortTimer display_time; //just timer for showing pid finished message on lcd;
 static uint16_t pid_temp = DEFAULT_PID_TEMP;
 
-static float manual_feedrate[] = MANUAL_FEEDRATE;
+static const float manual_feedrate[] PROGMEM = MANUAL_FEEDRATE;
 
 /* LCD message status */
 static LongTimer lcd_status_message_timeout;
@@ -114,9 +117,11 @@ static void lcd_menu_toolchange_stats_mmu_total();
 static void lcd_v2_calibration();
 //static void lcd_menu_show_sensors_state();      // NOT static due to using inside "Marlin_main" module ("manage_inactivity()")
 
+#ifndef MMU_SUPPORT_DISABLED
 static void mmu_fil_eject_menu();
 static void mmu_load_to_nozzle_menu();
 static void mmu_loading_test_menu();
+#endif //MMU_SUPPORT_DISABLED
 static void lcd_mmuLoadingTest();
 static void lcd_mmuCutFilament();
 static void lcd_mmuLoadFilament();
@@ -124,9 +129,9 @@ static void lcd_mmuUnloadFilament();
 static void lcd_mmuEjectFilament();
 static void preheat_or_continue(FilamentAction action);
 
-#ifdef MMU_HAS_CUTTER
+#if defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
 static void mmu_cut_filament_menu();
-#endif //MMU_HAS_CUTTER
+#endif //defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
 
 #if defined(TMC2130) || defined(FILAMENT_SENSOR)
 static void lcd_menu_fails_stats();
@@ -1924,10 +1929,14 @@ void mFilamentItem(uint16_t nTemp, uint16_t nTempBed)
             }
             break;
         case FilamentAction::MmuLoad:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_load_to_nozzle_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuLoadingTest:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_loading_test_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuUnLoad:
             mFilamentResetMenuStack();
@@ -1939,12 +1948,14 @@ void mFilamentItem(uint16_t nTemp, uint16_t nTempBed)
             clearFilamentAction();
             break;
         case FilamentAction::MmuEject:
+#ifndef MMU_SUPPORT_DISABLED
             filamentActionMenu = mmu_fil_eject_menu;
+#endif //MMU_SUPPORT_DISABLED
             break;
         case FilamentAction::MmuCut:
-#ifdef MMU_HAS_CUTTER
+#if defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
             filamentActionMenu = mmu_cut_filament_menu;
-#endif //MMU_HAS_CUTTER
+#endif //defined(MMU_HAS_CUTTER) && !defined(MMU_SUPPORT_DISABLED)
             break;
         case FilamentAction::None:
         case FilamentAction::Preheat:
@@ -2435,7 +2446,7 @@ static void _lcd_move(const char *name, uint8_t axis, int min, int max)
 			if (max_software_endstops && current_position[axis] > max) current_position[axis] = max;
 			lcd_encoder = 0;
 			world2machine_clamp(current_position[X_AXIS], current_position[Y_AXIS]);
-			plan_buffer_line_curposXYZE(get_feedrate_mm_s(manual_feedrate[axis]));
+			plan_buffer_line_curposXYZE(get_feedrate_mm_s(pgm_read_float(&manual_feedrate[axis])));
 			lcd_draw_update = 1;
 		}
 	}
@@ -2460,7 +2471,7 @@ void lcd_move_e()
 			{
 				current_position[E_AXIS] += lcd_encoder;
 				lcd_encoder = 0;
-				plan_buffer_line_curposXYZE(manual_feedrate[E_AXIS] / 60);
+				plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[E_AXIS]) / 60);
 				lcd_draw_update = 1;
 			}
 		}
@@ -2622,16 +2633,16 @@ static void _lcd_stepper_set(AxisEnum axis) {
     case STEPPER_0_9_MOONS:
     case STEPPER_0_9_OMC:
         cs.axis_ustep_resolution[axis] = (axis == E_AXIS) ? TMC2130_USTEPS_E_0_9 : TMC2130_USTEPS_XYZ_0_9;
-        tmc2130_chopper_config[axis] = tmc2130_chopper_config_0_9;
+        memcpy_P(&tmc2130_chopper_config[axis], &tmc2130_chopper_config_0_9, sizeof(tmc2130_chopper_config[0]));
         eeprom_write_block_notify(&tmc2130_chopper_config[axis], eeprom_chopper_config, sizeof(tmc2130_chopper_config[0]));
         break;
     case STEPPER_DEFAULT:
     default:
         cs.axis_ustep_resolution[axis] = (axis == E_AXIS) ? TMC2130_USTEPS_E : TMC2130_USTEPS_XY;
 #ifdef TMC2130_CNSTOFF_E
-        tmc2130_chopper_config[axis] = (axis == E_AXIS) ? tmc2130_chopper_config_1_8_cnstoff : tmc2130_chopper_config_1_8;
+        memcpy_P(&tmc2130_chopper_config[axis], (axis == E_AXIS) ? &tmc2130_chopper_config_1_8_cnstoff : &tmc2130_chopper_config_1_8, sizeof(tmc2130_chopper_config[0]));
 #else // !TMC2130_CNSTOFF_E
-        tmc2130_chopper_config[axis] = tmc2130_chopper_config_1_8;
+        memcpy_P(&tmc2130_chopper_config[axis], &tmc2130_chopper_config_1_8, sizeof(tmc2130_chopper_config[0]));
 #endif // !TMC2130_CNSTOFF_E
         eeprom_write_word_notify((uint16_t*)eeprom_chopper_config, EEPROM_EMPTY_VALUE16); // Clear custom EEPROM chopper config
         break;
@@ -2664,7 +2675,6 @@ void lcd_e_stepper_set()
 {
     _lcd_stepper_set(E_AXIS);
 }
-#endif // TMC2130
 
 typedef struct
 {	// 12bytes + 5bytes = 17bytes total
@@ -2724,7 +2734,6 @@ static void lcd_e_chopper_config_set() {
     _lcd_chopper_config_set(E_AXIS);
 }
 
-#ifdef TMC2130
 static const char * stepper_type_to_str(uint8_t stepper_type) {
     // Keeping message strings in PROGMEM since that is where MENU_ITEM_TOGGLE_P expects them
     static const char MSG_PRUSA[] PROGMEM_N1 = "Prusa";
@@ -2751,8 +2760,7 @@ void lcd_custom_steppers()
     static const char MSG_Z_STEPPER[] PROGMEM_N1 = "Z stepper";
     static const char MSG_E_STEPPER[] PROGMEM_N1 = "E stepper";
 
-    // Keeping the array in data memory for a straightforward access
-    static const char * const stepper_axis[] = {MSG_X_STEPPER, MSG_Y_STEPPER, MSG_Z_STEPPER, MSG_E_STEPPER};
+    static const char * const stepper_axis[] PROGMEM = {MSG_X_STEPPER, MSG_Y_STEPPER, MSG_Z_STEPPER, MSG_E_STEPPER};
 
     menu_func_t const stepper_func[] = {lcd_x_stepper_set, lcd_y_stepper_set, lcd_z_stepper_set, lcd_e_stepper_set};
 
@@ -2760,7 +2768,7 @@ void lcd_custom_steppers()
 	MENU_ITEM_BACK_P(_T(MSG_BACK));
 
 	for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
-        MENU_ITEM_TOGGLE_P(stepper_axis[axis], stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
+        MENU_ITEM_TOGGLE_P((const char*)pgm_read_ptr(&stepper_axis[axis]), stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
     }
 
 	MENU_ITEM_SUBMENU_P(_T(MSG_X_CHOPPER_CFG), lcd_x_chopper_config_set);
@@ -3031,7 +3039,7 @@ bool lcd_calibrate_z_end_stop_manual(bool only_z)
                     // Only move up, whatever direction the user rotates the encoder.
                     current_position[Z_AXIS] += abs(lcd_encoder);
                     lcd_encoder = 0;
-                    plan_buffer_line_curposXYZE(manual_feedrate[Z_AXIS] / 60);
+                    plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[Z_AXIS]) / 60);
                 }
             }
             if (lcd_clicked()) {
@@ -4332,6 +4340,7 @@ static void menuitems_MMU_settings_common()
 #endif // MMU_FORCE_STEALTH_MODE
 }
 
+#ifndef MMU_SUPPORT_DISABLED
 static void mmu_enable_switch()
 {
     uint8_t current_state = eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED);
@@ -4348,6 +4357,7 @@ static void mmu_enable_switch()
     eeprom_toggle((uint8_t *)EEPROM_MMU_ENABLED);
     MMU2::mmu2.Status();
 }
+#endif //MMU_SUPPORT_DISABLED
 
 static void SETTINGS_SILENT_MODE()
 {
@@ -4628,6 +4638,61 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
     MENU_END();
 }
 
+#ifdef FTS_STEPPER
+// Input shaper settings: changes are applied and stored right away.
+static int16_t fts_menu_hz[2]; // whole Hz while the menu is open
+static void lcd_fts_shaper_menu();
+
+static void lcd_fts_shaper_enter() {
+    fts_menu_hz[X_AXIS] = (int16_t)lroundf(fts_shaper_freq[X_AXIS]);
+    fts_menu_hz[Y_AXIS] = (int16_t)lroundf(fts_shaper_freq[Y_AXIS]);
+    menu_submenu(lcd_fts_shaper_menu);
+}
+
+static void lcd_fts_shaper_on_toggle() {
+    st_fts_set_enabled(!st_fts_enabled());
+    fts_shaper_store();
+}
+
+static void lcd_fts_shaper_type_toggle() {
+    fts_shaper_type = (fts_shaper_type >= FTS_SHAPER_3HUMP_EI) ? FTS_SHAPER_ZV : fts_shaper_type + 1;
+    fts_shaper_apply();
+    fts_shaper_store();
+}
+
+static void lcd_fts_shaper_menu_save() {
+    bool changed = false;
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        // a frequency with decimals set by M593 is kept unless the whole Hz was edited here
+        if (fts_menu_hz[axis] != (int16_t)lroundf(fts_shaper_freq[axis])) {
+            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < 5) fts_menu_hz[axis] = 5; // lowest frequency that can be stored
+            fts_shaper_freq[axis] = fts_menu_hz[axis];
+            changed = true;
+        }
+    }
+    if (changed) {
+        fts_shaper_apply();
+        fts_shaper_store();
+    }
+}
+
+static void lcd_fts_shaper_menu() {
+    static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
+    const char *name = type_names;
+    for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_3HUMP_EI; ++i) name += strlen_P(name) + 1;
+    MENU_BEGIN();
+    ON_MENU_LEAVE(
+        lcd_fts_shaper_menu_save();
+    );
+    MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
+    MENU_ITEM_TOGGLE_P(PSTR("Shaper"), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
+    MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
+    MENU_ITEM_EDIT_int3_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 200);
+    MENU_ITEM_EDIT_int3_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 200);
+    MENU_END();
+}
+#endif //FTS_STEPPER
+
 static void lcd_settings_menu()
 {
 	SilentModeMenu = eeprom_read_byte((uint8_t*) EEPROM_SILENT);
@@ -4646,11 +4711,13 @@ static void lcd_settings_menu()
     MENU_ITEM_SUBMENU_P(_T(MSG_FSENSOR), lcd_fsensor_settings_menu);
 #endif //FILAMENT_SENSOR
 
+#ifndef MMU_SUPPORT_DISABLED
     MENU_ITEM_TOGGLE_P(PSTR("MMU"), eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED) ? _T(MSG_ON) : _T(MSG_OFF), mmu_enable_switch);
     if (eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED))
     { // Communication with MMU not required to reset MMU
         MENU_ITEM_FUNCTION_P(PSTR("Reset MMU"), []() { MMU2::mmu2.Reset(MMU2::MMU2::ResetForm::Software); });
     }
+#endif //MMU_SUPPORT_DISABLED
 
     if (MMU2::mmu2.Enabled())
     { // Only show menus when communicating with MMU
@@ -4660,6 +4727,9 @@ static void lcd_settings_menu()
 
     SETTINGS_FANS_CHECK();
     SETTINGS_SILENT_MODE();
+#ifdef FTS_STEPPER
+    MENU_ITEM_FUNCTION_P(PSTR("Input shaping"), lcd_fts_shaper_enter);
+#endif //FTS_STEPPER
 
     if(!farm_mode)
     {
@@ -4986,6 +5056,7 @@ static void mmu_preload_filament_menu() {
     MENU_END();
 }
 
+#ifndef MMU_SUPPORT_DISABLED
 static inline void lcd_mmu_load_to_nozzle_wrapper(uint8_t index){
     MMU2::mmu2.load_filament_to_nozzle(index);
 
@@ -5071,6 +5142,7 @@ static void mmu_loading_test_menu() {
         MENU_ITEM_FUNCTION_NR_P(_T(MSG_LOAD_FILAMENT), i + '1', loading_test_wrapper, i);
     MENU_END();
 }
+#endif //MMU_SUPPORT_DISABLED
 
 static void lcd_mmuLoadingTest() {
     preheat_or_continue(FilamentAction::MmuLoadingTest);
@@ -5894,7 +5966,7 @@ void lcd_print_stop_finish()
     if (axis_known_position[X_AXIS] && axis_known_position[Y_AXIS]) {
         current_position[X_AXIS] = X_CANCEL_POS;
         current_position[Y_AXIS] = Y_CANCEL_POS;
-        plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+        plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
         st_synchronize();
     }
 
@@ -6028,11 +6100,13 @@ void lcd_sdcard_menu()
 	{
 		case _uninitialized: //Initialize menu data
 		{
-			if (card.presort_flag == true) //used to force resorting if sorting type is changed.
+			if (card.presort_flag || !card.presort_valid()) //resort if sorting type is changed, a sort is pending or the sort table was overwritten.
 			{
+				// Rebuilding an overwritten table (after a print or a move) skips the "too many files" screen already shown.
+				const bool quiet = !card.presort_flag;
 				card.presort_flag = false;
 				lcd_update_enabled = false;
-				card.presort();
+				card.presort(quiet);
 				lcd_update_enabled = true;
 			}
 			_md->fileCnt = card.getnrfilenames();
@@ -6507,7 +6581,7 @@ bool lcd_selftest()
 
 static void reset_crash_det(uint8_t axis) {
 	current_position[axis] += 10;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 	crashdet_use_eeprom_setting();
 }
@@ -6535,7 +6609,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 // first axis length measurement begin
 
 	current_position[axis] -= (axis_length + margin);
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 
 	st_synchronize();
@@ -6545,11 +6619,11 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 	current_position_init = st_get_position_mm(axis);
 
 	current_position[axis] += 2 * margin;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	current_position[axis] += axis_length;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 	st_synchronize();
 
@@ -6565,11 +6639,11 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 
 
 	current_position[axis] -= margin;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	current_position[axis] -= (axis_length + margin);
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 
 	st_synchronize();
 
@@ -6640,13 +6714,13 @@ static bool lcd_selfcheck_axis(int _axis, int _travel)
 
 	if (_axis == X_AXIS) {
 		current_position[Z_AXIS] += 17;
-		plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+		plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	}
 
 	do {
 		current_position[_axis] = current_position[_axis] - 1;
 
-		plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+		plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 		st_synchronize();
 		if ((READ(X_MIN_PIN) ^ (bool)X_MIN_ENDSTOP_INVERTING) ||
 			(READ(Y_MIN_PIN) ^ (bool)Y_MIN_ENDSTOP_INVERTING) ||
@@ -6737,7 +6811,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 	current_position_init = current_position[axis];
 
 	current_position[axis] += 2;
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	for (i = 0; i < 5; i++) {
 		refresh_cmd_timeout();
 		current_position[axis] = current_position[axis] + move;
@@ -6764,7 +6838,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 			endstop_triggered = true;
 			if (current_position_init - 1 <= current_position[axis] && current_position_init + 1 >= current_position[axis]) {
 				current_position[axis] += 10;
-				plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+				plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 				st_synchronize();
 				return(true);
 			}
@@ -6775,7 +6849,7 @@ static bool lcd_selfcheck_pulleys(int axis)
 		}
 		else {
 			current_position[axis] -= 1;
-			plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+			plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 			st_synchronize();
 			if (_millis() > timeout_counter) {
 				lcd_selftest_error(TestError::Pulley, (axis == 0) ? "X" : "Y", "");
@@ -6805,7 +6879,7 @@ static bool lcd_selfcheck_endstops()
 	#endif //!TMC2130
 		if ((READ(Z_MIN_PIN) ^ Z_MIN_ENDSTOP_INVERTING) == 1) current_position[2] += 10;
 	}
-	plan_buffer_line_curposXYZE(manual_feedrate[0] / 60);
+	plan_buffer_line_curposXYZE(pgm_read_float(&manual_feedrate[0]) / 60);
 	st_synchronize();
 
 	if (

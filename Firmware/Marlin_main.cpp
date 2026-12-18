@@ -63,6 +63,9 @@
 #include "planner.h"
 #include "host.h"
 #include "stepper.h"
+#ifdef FTS_STEPPER
+#include "fts_shapers.h"
+#endif
 #include "temperature.h"
 #include "fancheck.h"
 #include "motion_control.h"
@@ -1632,6 +1635,9 @@ void setup()
 #endif //UVLO_SUPPORT
 
   fCheckModeInit();
+#ifdef FTS_STEPPER
+  fts_shaper_load();
+#endif //FTS_STEPPER
   KEEPALIVE_STATE(NOT_BUSY);
 #ifdef WATCHDOG
   wdt_enable(WDTO_4S);
@@ -1915,22 +1921,63 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
 }
 
 #ifdef FTS_STEPPER
-static uint8_t fts_shaper_type = 0;
-static float fts_shaper_freq[2] = { 0, 0 };
+uint8_t fts_shaper_type = 0;
+float fts_shaper_freq[2] = { 0, 0 };
+
+// Sends the shaper settings to the stepper.
+void fts_shaper_apply() {
+    if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
+                           fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
+        SERIAL_ERROR_START;
+        SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
+    }
+}
+
+// Stored settings (M500, Settings menu): enable 0/1, type, X and Y in 0.1 Hz (0 = none, else 5 to 500 Hz).
+// Blank (0xFF) or out of range values mean no shaper and the default S.
+void fts_shaper_store() {
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, st_fts_enabled() ? 1 : 0);
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_TYPE, fts_shaper_type);
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
+                                  (uint16_t)constrain(lroundf(fts_shaper_freq[axis] * 10), 0, 5000));
+}
+
+void fts_shaper_load() {
+    // Each field is checked on its own, so one bad value does not discard the others.
+    const uint8_t en = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_ENABLE);
+    const uint8_t type = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_TYPE);
+    const bool had_shaper = fts_shaper_freq[X_AXIS] > 0 || fts_shaper_freq[Y_AXIS] > 0;
+    bool stored = en <= 1;
+    fts_shaper_type = type <= FTS_SHAPER_3HUMP_EI ? type : 0;
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const uint16_t f = eeprom_read_word((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y));
+        const bool ok = f >= 50 && f <= 5000;
+        fts_shaper_freq[axis] = ok ? f * 0.1f : 0;
+        stored |= ok;
+    }
+    // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
+    if (en <= 1) st_fts_set_enabled(en == 1);
+    // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
+    if (stored || had_shaper) fts_shaper_apply();
+}
+
+void fts_shaper_print() {
+    printf_P(PSTR("%SInput shaping:\n%S  M593 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+             fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
+}
 
 inline void gcode_M593() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
-    if (code_seen('T')) { fts_shaper_type = code_value_uint8(); changed = true; }
-    if (code_seen('X')) { fts_shaper_freq[X_AXIS] = code_value(); changed = true; }
-    if (code_seen('Y')) { fts_shaper_freq[Y_AXIS] = code_value(); changed = true; }
-    if (changed) {
-        if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
-                               fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
-            SERIAL_ERROR_START;
-            SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
+    // Values that could not be stored are refused: type 0 to 6, frequency 0 (none) or 5 to 500 Hz
+    if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_3HUMP_EI) { fts_shaper_type = t; changed = true; } }
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        if (code_seen(axis_codes[axis])) {
+            const float f = code_value();
+            if (f == 0 || (f >= 5 && f <= 500)) { fts_shaper_freq[axis] = f; changed = true; }
         }
-    }
+    if (changed) fts_shaper_apply();
     SERIAL_ECHO_START;
     printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
@@ -2745,7 +2792,7 @@ static void gcode_G80()
     const float area_max_y = code_seen('H') ? area_min_y + code_value() + 2 * y_mesh_density : INFINITY;
 
     mbl.reset(); //reset mesh bed leveling
-    mbl.z_values[0][0] = min_pos[Z_AXIS];
+    mbl.set_z(0, 0, min_pos[Z_AXIS]);
 
     // Reset baby stepping to zero, if the babystepping has already been loaded before.
     babystep_undo();
@@ -2760,7 +2807,7 @@ static void gcode_G80()
                 if (has_z && (row || col)) {
                     // Reconstruct the mesh saved in eeprom
                     uint16_t z_offset_u = eeprom_read_word((uint16_t*)(EEPROM_BED_CALIBRATION_Z_JITTER + 2 * ((col/3) + row - 1)));
-                    const float z0 = mbl.z_values[0][0] + *reinterpret_cast<int16_t*>(&z_offset_u) * 0.01;
+                    const float z0 = mbl.get_point(0, 0) + *reinterpret_cast<int16_t*>(&z_offset_u) * 0.01;
                     mbl.set_z(col, row, z0);
                 }
             } else {
@@ -2820,7 +2867,7 @@ static void gcode_G80()
         }
 
         // Move Z up to the probe height of the current Z point.
-        const float z0 = mbl.z_values[iy][ix];
+        const float z0 = mbl.get_point(ix, iy);
         const float init_z_bckp = !has_z ? MESH_HOME_Z_SEARCH : z0 + MESH_HOME_Z_SEARCH_FAST;
         if (init_z_bckp > current_position[Z_AXIS]) {
             current_position[Z_AXIS] = init_z_bckp;
@@ -2957,11 +3004,11 @@ static void gcode_G80()
         for (uint8_t row = 0; row < MESH_NUM_Y_POINTS; row++) {
             for (uint8_t col = 0; col < MESH_NUM_X_POINTS; col++) {
                 constexpr float scaler = 0.001f / (MESH_NUM_X_POINTS - 1);
-                mbl.z_values[row][col] += scaler * (
+                mbl.set_z(col, row, mbl.get_point(col, row) + scaler * (
                 + correction[0] * (MESH_NUM_X_POINTS - 1 - col)
                 + correction[1] * col
                 + correction[2] * (MESH_NUM_Y_POINTS - 1 - row)
-                + correction[3] * row);
+                + correction[3] * row));
             }
         }
     }
@@ -7044,6 +7091,9 @@ void process_commands()
     case 500:
     {
         Config_StoreSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_store();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -7058,6 +7108,9 @@ void process_commands()
     case 501:
     {
         Config_RetrieveSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_load();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -7072,6 +7125,12 @@ void process_commands()
     case 502:
     {
         Config_ResetDefault();
+#ifdef FTS_STEPPER
+        st_fts_set_enabled(true);
+        fts_shaper_type = 0;
+        fts_shaper_freq[X_AXIS] = fts_shaper_freq[Y_AXIS] = 0;
+        fts_shaper_apply();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -7086,6 +7145,9 @@ void process_commands()
     case 503:
     {
         Config_PrintSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_print();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -8334,6 +8396,7 @@ void process_commands()
     */
     case 709:
     {
+#ifndef MMU_SUPPORT_DISABLED
         if (code_seen('S'))
         {
             switch (code_value_uint8())
@@ -8350,6 +8413,7 @@ void process_commands()
                 break;
             }
         }
+#endif // MMU_SUPPORT_DISABLED
         if (MMU2::mmu2.Enabled() && code_seen('X'))
         {
             switch (code_value_uint8())
@@ -10446,7 +10510,7 @@ void print_mesh_bed_leveling_table()
   SERIAL_ECHOPGM("mesh bed leveling: ");
   for (int8_t y = 0; y < MESH_NUM_Y_POINTS; ++ y)
     for (int8_t x = 0; x < MESH_NUM_X_POINTS; ++ x) {
-      MYSERIAL.print(mbl.z_values[y][x], 3);
+      MYSERIAL.print(mbl.get_point(x, y), 3);
       SERIAL_ECHO(' ');
     }
   SERIAL_ECHOLN();

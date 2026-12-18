@@ -61,9 +61,10 @@ public:
   void cdroot(bool doPresort);
 
   #ifdef SDCARD_SORT_ALPHA
-     void presort();
+     void presort(bool quiet = false); // quiet: rebuild an overwritten table without the "too many files" screen
      void getfilename_sorted(const uint16_t nr, uint8_t sdSort);
      void getfilename_afterMaxSorting(uint16_t entry, const char * const match = NULL);
+     bool presort_valid();
   #endif
 
   FORCE_INLINE bool isFileOpen() { return file.isOpen(); }
@@ -110,7 +111,7 @@ private:
   // Sort files and folders alphabetically.
 #ifdef SDCARD_SORT_ALPHA
   uint16_t sort_count;        // Count of sorted items in the current directory
-  uint16_t sort_entries[SDSORT_LIMIT];
+  uint16_t sort_checksum;     // CRC of the sort table, which lives in the idle planner block_buffer
   uint16_t lastSortedFilePosition;
 
 #endif // SDCARD_SORT_ALPHA

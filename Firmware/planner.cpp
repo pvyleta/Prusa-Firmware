@@ -290,8 +290,9 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
   if (! block->busy) { // Don't update variables if block is busy.
     block->accelerate_until = accelerate_steps;
     block->decelerate_after = accelerate_steps+plateau_steps;
-    block->initial_rate = initial_rate;
-    block->final_rate = final_rate;
+    // The stepper reads only 16 bits of the rates (it caps them at MAX_STEP_FREQUENCY): saturate instead of wrapping.
+    block->initial_rate = (initial_rate > UINT16_MAX) ? UINT16_MAX : uint16_t(initial_rate);
+    block->final_rate = (final_rate > UINT16_MAX) ? UINT16_MAX : uint16_t(final_rate);
 #ifdef LIN_ADVANCE
     block->final_adv_steps = final_adv_steps;
     block->max_adv_steps = max_adv_steps;
@@ -306,6 +307,14 @@ FORCE_INLINE float max_allowable_entry_speed(float decceleration, float target_v
 {
     // assert(decceleration < 0);
     return  sqrt(target_velocity*target_velocity-2*decceleration*distance);
+}
+
+// The same for a block, from its stored product acceleration * millimeters.
+// Bit for bit equal to max_allowable_entry_speed(-acceleration, target_velocity, millimeters):
+// 2*(-a)*mm rounds once, at a*mm (scaling by 2 and negating are exact), and v*v - (-x) == v*v + x.
+FORCE_INLINE float max_allowable_entry_speed_block(const block_t *block, float target_velocity)
+{
+    return  sqrt(target_velocity*target_velocity+2*block->acceleration_mm);
 }
 
 // Recalculates the motion plan according to the following algorithm:
@@ -387,13 +396,13 @@ void planner_recalculate(const float &safe_final_speed)
                 // segment and the maximum acceleration allowed for this segment.
                 // If nominal length true, max junction speed is guaranteed to be reached even if decelerating to a jerk-from-zero velocity.
                 // Only compute for max allowable speed if block is decelerating and nominal length is false.
-                // entry_speed is uint16_t, 24 bits would be sufficient for block->acceleration and block->millimiteres, if scaled to um.
+                // entry_speed is uint16_t, 24 bits would be sufficient for acceleration and millimeters, if scaled to um.
                 // therefore an optimized assembly 24bit x 24bit -> 32bit multiply would be more than sufficient
                 // together with an assembly 32bit->16bit sqrt function.
                 current->entry_speed = ((current->flag & BLOCK_FLAG_NOMINAL_LENGTH) || current->max_entry_speed <= next->entry_speed) ?
                     current->max_entry_speed :
-                    // min(current->max_entry_speed, sqrt(next->entry_speed*next->entry_speed+2*current->acceleration*current->millimeters));
-                    min(current->max_entry_speed, max_allowable_entry_speed(-current->acceleration,next->entry_speed,current->millimeters));
+                    // min(current->max_entry_speed, sqrt(next->entry_speed*next->entry_speed+2*current->acceleration_mm));
+                    min(current->max_entry_speed, max_allowable_entry_speed_block(current,next->entry_speed));
                 current->flag |= BLOCK_FLAG_RECALCULATE;
             }
             next = current;
@@ -415,7 +424,7 @@ void planner_recalculate(const float &safe_final_speed)
             // speeds have already been reset, maximized, and reverse planned by reverse planner.
             // If nominal length is true, max junction speed is guaranteed to be reached. No need to recheck.
             if (! (prev->flag & BLOCK_FLAG_NOMINAL_LENGTH) && prev->entry_speed < current->entry_speed) {
-                float entry_speed = min(current->entry_speed, max_allowable_entry_speed(-prev->acceleration,prev->entry_speed,prev->millimeters));
+                float entry_speed = min(current->entry_speed, max_allowable_entry_speed_block(prev,prev->entry_speed));
                 // Check for junction speed change
                 if (current->entry_speed != entry_speed) {
                     current->entry_speed = entry_speed;
@@ -886,19 +895,22 @@ Having the real displacement of the head, we can calculate the total movement le
   #endif
   delta_mm[Z_AXIS] = dz / cs.axis_steps_per_mm[Z_AXIS];
   delta_mm[E_AXIS] = de / cs.axis_steps_per_mm[E_AXIS];
+  // The total travel of this block in mm. Only plan_buffer_line() needs it on its own; the block keeps
+  // the product acceleration * millimeters (see block_t::acceleration_mm).
+  float millimeters;
   if ( block->steps[X_AXIS].wide <=dropsegments && block->steps[Y_AXIS].wide <=dropsegments && block->steps[Z_AXIS].wide <=dropsegments )
   {
-    block->millimeters = fabs(delta_mm[E_AXIS]);
+    millimeters = fabs(delta_mm[E_AXIS]);
   }
   else
   {
     #ifndef COREXY
-      block->millimeters = sqrt(square(delta_mm[X_AXIS]) + square(delta_mm[Y_AXIS]) + square(delta_mm[Z_AXIS]));
+      millimeters = sqrt(square(delta_mm[X_AXIS]) + square(delta_mm[Y_AXIS]) + square(delta_mm[Z_AXIS]));
 	#else
-	  block->millimeters = sqrt(square(delta_mm[X_HEAD]) + square(delta_mm[Y_HEAD]) + square(delta_mm[Z_AXIS]));
+	  millimeters = sqrt(square(delta_mm[X_HEAD]) + square(delta_mm[Y_HEAD]) + square(delta_mm[Z_AXIS]));
     #endif
   }
-  float inverse_millimeters = 1.0/block->millimeters;  // Inverse millimeters to remove multiple divides
+  float inverse_millimeters = 1.0/millimeters;  // Inverse millimeters to remove multiple divides
 
     // Calculate speed in mm/second for each axis. No divide by zero due to previous checks.
   float inverse_second = feed_rate * inverse_millimeters;
@@ -918,7 +930,9 @@ Having the real displacement of the head, we can calculate the total movement le
   }
 #endif // SLOWDOWN
 
-  block->nominal_speed = block->millimeters * inverse_second; // (mm/sec) Always > 0
+  // The nominal speed for this block in mm/sec.
+  // This speed may or may not be reached due to the jerk and acceleration limits.
+  float nominal_speed = millimeters * inverse_second; // (mm/sec) Always > 0
   block->nominal_rate = ceil(block->step_event_count.wide * inverse_second); // (step/sec) Always > 0
 
   // Calculate and limit speed in mm/sec for each axis
@@ -940,7 +954,7 @@ Having the real displacement of the head, we can calculate the total movement le
     {
       current_speed[i] *= speed_factor;
     }
-    block->nominal_speed *= speed_factor;
+    nominal_speed *= speed_factor;
     block->nominal_rate *= speed_factor;
   }
 
@@ -949,8 +963,8 @@ Having the real displacement of the head, we can calculate the total movement le
 #endif
   // Compute and limit the acceleration rate for the trapezoid generator.
   // block->step_event_count ... event count of the fastest axis
-  // block->millimeters ... Euclidian length of the XYZ movement or the E length, if no XYZ movement.
-  float steps_per_mm = block->step_event_count.wide/block->millimeters;
+  // millimeters ... Euclidian length of the XYZ movement or the E length, if no XYZ movement.
+  float steps_per_mm = block->step_event_count.wide/millimeters;
   uint32_t accel;
   if(block->steps[X_AXIS].wide == 0 && block->steps[Y_AXIS].wide == 0 && block->steps[Z_AXIS].wide == 0)
   {
@@ -1020,12 +1034,18 @@ Having the real displacement of the head, we can calculate the total movement le
   }
   // Acceleration of the segment, in mm/sec^2
   block->acceleration_steps_per_s2 = accel;
-  block->acceleration = accel / steps_per_mm;
-  block->acceleration_rate = (uint32_t)(accel * (float(1UL << 24) / ((F_CPU) / 8.0f)));
+  float acceleration = accel / steps_per_mm;
+  // The planner passes need acceleration and millimeters only as this product (see planner_recalculate()).
+  block->acceleration_mm = acceleration * millimeters;
+  {
+      // The stepper's MUL24x24R24() reads only the low 24 bits; saturate instead of wrapping.
+      uint32_t acceleration_rate = (uint32_t)(accel * (float(1UL << 24) / ((F_CPU) / 8.0f)));
+      block->acceleration_rate = (acceleration_rate > 0xFFFFFFUL) ? __uint24(0xFFFFFFUL) : __uint24(acceleration_rate);
+  }
 
   // Start with a safe speed.
   // Safe speed is the speed, from which the machine may halt to stop immediately.
-  float safe_speed = block->nominal_speed;
+  float safe_speed = nominal_speed;
   bool  limited = false;
   for (uint8_t axis = 0; axis < 4; ++ axis) {
       float jerk = fabs(current_speed[axis]);
@@ -1033,10 +1053,10 @@ Having the real displacement of the head, we can calculate the total movement le
           // The actual jerk is lower, if it has been limited by the XY jerk.
           if (limited) {
               // Spare one division by a following gymnastics:
-              // Instead of jerk *= safe_speed / block->nominal_speed,
+              // Instead of jerk *= safe_speed / nominal_speed,
               // multiply max_jerk[axis] by the divisor.
               jerk *= safe_speed;
-              float mjerk = cs.max_jerk[axis] * block->nominal_speed;
+              float mjerk = cs.max_jerk[axis] * nominal_speed;
               if (jerk > mjerk) {
                   safe_speed *= mjerk / jerk;
                   limited = true;
@@ -1074,10 +1094,10 @@ Having the real displacement of the head, we can calculate the total movement le
       // then the machine is not coasting anymore and the safe entry / exit velocities shall be used.
 
       // The junction velocity will be shared between successive segments. Limit the junction velocity to their minimum.
-      bool prev_speed_larger = previous_nominal_speed > block->nominal_speed;
-      float smaller_speed_factor = prev_speed_larger ? (block->nominal_speed / previous_nominal_speed) : (previous_nominal_speed / block->nominal_speed);
+      bool prev_speed_larger = previous_nominal_speed > nominal_speed;
+      float smaller_speed_factor = prev_speed_larger ? (nominal_speed / previous_nominal_speed) : (previous_nominal_speed / nominal_speed);
       // Pick the smaller of the nominal speeds. Higher speed shall not be achieved at the junction during coasting.
-      vmax_junction = prev_speed_larger ? block->nominal_speed : previous_nominal_speed;
+      vmax_junction = prev_speed_larger ? nominal_speed : previous_nominal_speed;
       // Factor to multiply the previous / current nominal velocities to get componentwise limited velocities.
       float v_factor = 1.f;
       limited = false;
@@ -1131,7 +1151,7 @@ Having the real displacement of the head, we can calculate the total movement le
   block->max_entry_speed = vmax_junction;
 
   // Initialize block entry speed. Compute based on deceleration to safe_speed.
-  double v_allowable = max_allowable_entry_speed(-block->acceleration,safe_speed,block->millimeters);
+  double v_allowable = max_allowable_entry_speed(-acceleration,safe_speed,millimeters);
   block->entry_speed = min(vmax_junction, v_allowable);
 
   // Initialize planner efficiency flags
@@ -1143,15 +1163,18 @@ Having the real displacement of the head, we can calculate the total movement le
   // the reverse and forward planners, the corresponding block junction speed will always be at the
   // the maximum junction speed and may always be ignored for any speed reduction checks.
   // Always calculate trapezoid for new block
-  block->flag |= (block->nominal_speed <= v_allowable) ? (BLOCK_FLAG_NOMINAL_LENGTH | BLOCK_FLAG_RECALCULATE) : BLOCK_FLAG_RECALCULATE;
+  block->flag |= (nominal_speed <= v_allowable) ? (BLOCK_FLAG_NOMINAL_LENGTH | BLOCK_FLAG_RECALCULATE) : BLOCK_FLAG_RECALCULATE;
 
   // Update previous path unit_vector and nominal speed
   memcpy(previous_speed, current_speed, sizeof(previous_speed)); // previous_speed[] = current_speed[]
-  previous_nominal_speed = block->nominal_speed;
+  previous_nominal_speed = nominal_speed;
   previous_safe_speed = safe_speed;
+#ifdef AUTOTEMP
+  block->nominal_speed = nominal_speed;
+#endif
 
   // Precalculate the division, so when all the trapezoids in the planner queue get recalculated, the division is not repeated.
-  block->speed_factor = block->nominal_rate / block->nominal_speed;
+  block->speed_factor = block->nominal_rate / nominal_speed;
 
 #ifdef LIN_ADVANCE
   if (block->use_advance_lead) {
@@ -1162,7 +1185,7 @@ Having the real displacement of the head, we can calculate the total movement le
 
       float advance_speed;
       if (e_D_ratio > 0)
-          advance_speed = (extruder_advance_K * e_D_ratio * block->acceleration * cs.axis_steps_per_mm[E_AXIS]);
+          advance_speed = (extruder_advance_K * e_D_ratio * acceleration * cs.axis_steps_per_mm[E_AXIS]);
       else
           advance_speed = cs.max_jerk[E_AXIS] * cs.axis_steps_per_mm[E_AXIS];
 

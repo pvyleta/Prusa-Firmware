@@ -7,6 +7,7 @@ resolve_version_variables()
 
 OPTION(ENFORCE_VERSION_MATCH "Enforce checking that configuration.h matches any parsed git tags" OFF)
 OPTION(NO_TAG_IS_FATAL "If tag parsing fails, issue a fatal error" OFF)
+OPTION(MMU_SUPPORT "Include support for the MMU (turn off to save flash and RAM on printers without an MMU)" ON)
 
 set(PROJECT_VERSION_HASH
     "<auto>"
@@ -223,6 +224,11 @@ add_compile_options(-Wall -Wextra -Wno-expansion-to-defined -Wsign-compare)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
+# build without MMU support
+if(NOT MMU_SUPPORT)
+  add_compile_definitions(MMU_SUPPORT_DISABLED)
+endif()
+
 # support _DEBUG macro (some code uses to recognize debug builds)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   add_compile_definitions(_DEBUG)
@@ -307,6 +313,10 @@ set(FW_SOURCES
     xflash_dump.cpp
     xyzcal.cpp
     )
+if(NOT MMU_SUPPORT)
+  list(FILTER FW_SOURCES EXCLUDE REGEX "^mmu2.*\\.cpp$")
+  list(REMOVE_ITEM FW_SOURCES uart2.cpp)
+endif()
 list(TRANSFORM FW_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/Firmware/)
 
 set(AVR_SOURCES

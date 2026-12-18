@@ -157,7 +157,7 @@ void uvlo_() {
         uint8_t ix = mesh_point % MESH_NUM_X_POINTS; // from 0 to MESH_NUM_X_POINTS - 1
         uint8_t iy = mesh_point / MESH_NUM_X_POINTS;
         // Scale the z value to 1u resolution.
-        int16_t v = mbl_was_active ? int16_t(floor(mbl.z_values[iy][ix] * 1000.f + 0.5f)) : 0;
+        int16_t v = mbl_was_active ? mbl.z_values[iy][ix] : 0;
         eeprom_update_word_notify((uint16_t*)(EEPROM_UVLO_MESH_BED_LEVELING_FULL +2*mesh_point), *reinterpret_cast<uint16_t*>(&v));
     }
 
@@ -388,7 +388,7 @@ bool recover_machine_state_after_power_panic() {
         eeprom_read_block(&v, (void*)(EEPROM_UVLO_MESH_BED_LEVELING_FULL+2*mesh_point), 2);
         if (v != 0)
             mbl_was_active = true;
-        mbl.z_values[iy][ix] = float(v) * 0.001f;
+        mbl.z_values[iy][ix] = v;
     }
 
     // Recover the physical coordinate of the Z axis at the time of the power panic.
