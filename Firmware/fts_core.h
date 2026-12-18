@@ -137,11 +137,13 @@ extern fts_dda_t fts_dda;
         } \
     } while (0)
 
-// Harmonic compensation for X and Y: the position at which step k is made is shifted by a
+#ifdef FTS_HARMONICS
+// Harmonic compensation for X and Y (build option FTS_HARMONICS): the position at which step k is made is shifted by a
 // small amount that depends on k modulo 32, i.e. on the electrical angle of the motor (32
 // steps of 1/8 are one electrical period). fts_hc_dd[a][j] is the difference of the shift
 // between boundary j and boundary j + 1 in 1/256 step. With all zeros the steps are made
-// exactly where they were made before. The sub-step phase of these axes carries a bias so
+// exactly where they were made before, but the step interrupt is 3 to 5 us slower per event
+// than without the option. The sub-step phase of these axes carries a bias so
 // that it stays positive.
 #define FTS_HC_AXES 2
 #define FTS_HC_BIAS 512
@@ -175,6 +177,7 @@ void fts_hc_set(uint8_t axis, const int8_t *d);
             fts_dda.cnt[a] = c_; \
         } \
     } while (0)
+#endif //FTS_HARMONICS
 
 // The body of the step ISR: one DDA event. Call FTS_SUB times per tick (16 kHz). Returns 1
 // when the tick is used up (or nothing is loaded): then call fts_tick_boundary().
@@ -182,8 +185,13 @@ static inline __attribute__((always_inline)) uint8_t fts_dda_event(void)
 {
     uint8_t s = fts_dda.sub;
     if (!s) return 1;
+#ifdef FTS_HARMONICS
     FTS_DDA_AXIS_HC(FTS_X);
     FTS_DDA_AXIS_HC(FTS_Y);
+#else
+    FTS_DDA_AXIS(FTS_X);
+    FTS_DDA_AXIS(FTS_Y);
+#endif
     FTS_DDA_AXIS(FTS_Z);
     FTS_DDA_AXIS(FTS_E);
     fts_dda.sub = --s;

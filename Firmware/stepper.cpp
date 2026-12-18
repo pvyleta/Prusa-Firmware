@@ -108,11 +108,13 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define FTS_STEP(a) FTS_STEP_I(a)
 #include "fts_core.h"
 #include "fts_shapers.h"
+#endif //FTS_STEPPER
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 // The stock interrupt keeps the electrical index of the harmonic compensation in step.
 #define FTS_HC_TRACK(axis) fts_hc_idx[axis] = (fts_hc_idx[axis] + count_direction[axis]) & 31
-#else //FTS_STEPPER
+#else
 #define FTS_HC_TRACK(axis)
-#endif //FTS_STEPPER
+#endif
 
 //===========================================================================
 //=============================public variables  ============================
@@ -1459,6 +1461,7 @@ bool st_fts_busy()
   return fts_mode && fts_busy();
 }
 
+#ifdef FTS_HARMONICS
 bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
 {
   for (uint8_t j = 0; j < 32; ++j) {
@@ -1471,6 +1474,7 @@ bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
   CRITICAL_SECTION_END;
   return true;
 }
+#endif //FTS_HARMONICS
 
 void st_fts_set_enabled(bool on) { fts_on = on; }
 bool st_fts_enabled() { return fts_on; }

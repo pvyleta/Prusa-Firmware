@@ -30,5 +30,9 @@ for p in $PATHS; do
   prod=$(echo "$avr_out" | sed -n 's/^TIMER1_COMPB:.*max \([0-9.]* us\).*/\1/p')
   echo "| $p | $host | $cmp | $cpu | $prod |" >> "$sum"
 done
+# 3. harmonic compensation (build option FTS_HARMONICS): every step in its shifted cell
+hc=$(make -s hc_test 2>&1 | tail -1); echo "== harmonic compensation"; echo "$hc"
+case "$hc" in *" 0 violations") ;; *) echo "FAIL harmonic compensation"; fail=1;; esac
+echo "" >> "$sum"; echo "Harmonic compensation host test: $hc" >> "$sum"
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

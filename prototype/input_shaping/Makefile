@@ -12,7 +12,7 @@ out/sim_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $
 # harmonic compensation in the DDA: random speeds and reversals, every step in its cell
 out/hc_test: host/hc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	@mkdir -p out
-	$(CC) $(CFLAGS) -o $@ host/hc_test.c -lm
+	$(CC) $(CFLAGS) -DFTS_HARMONICS -o $@ host/hc_test.c -lm
 hc_test: out/hc_test
 	./out/hc_test
 clean:

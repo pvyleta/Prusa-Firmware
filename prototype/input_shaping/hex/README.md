@@ -9,7 +9,7 @@ option. They applied without conflicts.
 | file | what it is |
 |---|---|
 | `mk3s_358040f_restore.hex` | commit 358040f16 unchanged, to flash back |
-| `mk3s_358040f_fts_test8.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DSKIP_LIVE_Z_NOTICE=ON` |
+| `mk3s_358040f_fts_test8.hex` | 358040f16 plus the port, built with `-DFTS_STEPPER=ON -DFTS_HARMONICS=ON -DSKIP_LIVE_Z_NOTICE=ON` |
 
 Sizes: restore 234,720 B flash and 5,801 B RAM, test build 246,280 B flash and 6,615 B RAM.
 

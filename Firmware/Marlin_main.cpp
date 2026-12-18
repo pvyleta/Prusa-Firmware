@@ -1936,6 +1936,7 @@ inline void gcode_M593() {
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 }
 
+#ifdef FTS_HARMONICS
 // M594: harmonic compensation of the motor's torque ripple (experimental, not stored).
 //   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
@@ -1971,6 +1972,7 @@ inline void gcode_M594() {
                  fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, mscnt);
     }
 }
+#endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 
 #ifdef LIN_ADVANCE
@@ -7679,9 +7681,11 @@ void process_commands()
     case 593:
         gcode_M593();
     break;
+#ifdef FTS_HARMONICS
     case 594:
         gcode_M594();
     break;
+#endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 
     /*!

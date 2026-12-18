@@ -1,7 +1,7 @@
 // Host test of the harmonic compensation in the fixed-rate DDA (fts_core.h).
 // Random speeds and reversals on X: after every DDA event the step position must be the
 // cell that holds the ideal position, with the cell boundaries shifted by the table.
-// Build: cc -O2 -DFTS_STANDALONE -I../../Firmware -o out/hc_test host/hc_test.c -lm
+// Build and run: make hc_test (needs -DFTS_HARMONICS)
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
