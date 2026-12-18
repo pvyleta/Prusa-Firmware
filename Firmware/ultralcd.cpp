@@ -4665,6 +4665,7 @@ static void lcd_fts_shaper_menu_save() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         // a frequency with decimals set by M593 is kept unless the whole Hz was edited here
         if (fts_menu_hz[axis] != (int16_t)lroundf(fts_shaper_freq[axis])) {
+            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < 5) fts_menu_hz[axis] = 5; // lowest frequency that can be stored
             fts_shaper_freq[axis] = fts_menu_hz[axis];
             changed = true;
         }

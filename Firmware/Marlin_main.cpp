@@ -1944,21 +1944,22 @@ void fts_shaper_store() {
 }
 
 void fts_shaper_load() {
-    uint16_t f[2];
-    f[X_AXIS] = eeprom_read_word((uint16_t*)EEPROM_FTS_SHAPER_X);
-    f[Y_AXIS] = eeprom_read_word((uint16_t*)EEPROM_FTS_SHAPER_Y);
+    // Each field is checked on its own, so one bad value does not discard the others.
+    const uint8_t en = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_ENABLE);
     const uint8_t type = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_TYPE);
-    const bool valid = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_ENABLE) <= 1 && type <= FTS_SHAPER_3HUMP_EI
-        && (f[X_AXIS] == 0 || (f[X_AXIS] >= 50 && f[X_AXIS] <= 5000))
-        && (f[Y_AXIS] == 0 || (f[Y_AXIS] >= 50 && f[Y_AXIS] <= 5000));
     const bool had_shaper = fts_shaper_freq[X_AXIS] > 0 || fts_shaper_freq[Y_AXIS] > 0;
-    fts_shaper_type = valid ? type : 0;
-    fts_shaper_freq[X_AXIS] = valid ? f[X_AXIS] * 0.1f : 0;
-    fts_shaper_freq[Y_AXIS] = valid ? f[Y_AXIS] * 0.1f : 0;
+    bool stored = en <= 1;
+    fts_shaper_type = type <= FTS_SHAPER_3HUMP_EI ? type : 0;
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const uint16_t f = eeprom_read_word((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y));
+        const bool ok = f >= 50 && f <= 5000;
+        fts_shaper_freq[axis] = ok ? f * 0.1f : 0;
+        stored |= ok;
+    }
     // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
-    if (valid) st_fts_set_enabled(eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_ENABLE) == 1);
+    if (en <= 1) st_fts_set_enabled(en == 1);
     // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
-    if (valid || had_shaper) fts_shaper_apply();
+    if (stored || had_shaper) fts_shaper_apply();
 }
 
 void fts_shaper_print() {
@@ -1969,9 +1970,13 @@ void fts_shaper_print() {
 inline void gcode_M593() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
-    if (code_seen('T')) { fts_shaper_type = code_value_uint8(); changed = true; }
-    if (code_seen('X')) { fts_shaper_freq[X_AXIS] = code_value(); changed = true; }
-    if (code_seen('Y')) { fts_shaper_freq[Y_AXIS] = code_value(); changed = true; }
+    // Values that could not be stored are refused: type 0 to 6, frequency 0 (none) or 5 to 500 Hz
+    if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_3HUMP_EI) { fts_shaper_type = t; changed = true; } }
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        if (code_seen(axis_codes[axis])) {
+            const float f = code_value();
+            if (f == 0 || (f >= 5 && f <= 500)) { fts_shaper_freq[axis] = f; changed = true; }
+        }
     if (changed) fts_shaper_apply();
     SERIAL_ECHO_START;
     printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
