@@ -36,6 +36,14 @@ set(CUSTOM_COMPILE_OPTIONS
     CACHE STRING "Allows adding custom C/C++ flags"
     )
 
+# Extra size optimizations. Measured on MK3S with avr-gcc 7.3: 1 frees about 7.5 KB of flash
+# (linker relaxation and shared function prologues), 2 about 10 KB (also gives up a few
+# speed optimizations in the main loop code). 0 keeps the stock flags.
+set(FW_SIZE_OPT
+    "0"
+    CACHE STRING "Extra size optimizations: 0 (stock), 1 or 2"
+    )
+
 #set(FN_VERSION_SUFFIX "FW${PROJECT_VERSION}+${PROJECT_VERSION_HASH}")
 set(FN_VERSION_SUFFIX "FW_${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_REV}")
 if(PROJECT_VERSION_FLV AND PROJECT_VERSION_FLV_VER)
@@ -338,6 +346,18 @@ if(CMAKE_CROSSCOMPILING)
   # LTO (with custom options)
   add_compile_options(-flto -fno-fat-lto-objects)
   add_link_options(-flto)
+
+  # optional extra size optimizations, see FW_SIZE_OPT above
+  if(FW_SIZE_OPT GREATER 0)
+    add_compile_options(-mcall-prologues)
+    add_link_options(-mrelax)
+  endif()
+  if(FW_SIZE_OPT GREATER 1)
+    add_compile_options(
+      -fno-move-loop-invariants -fno-split-wide-types -fno-partial-inlining -fno-jump-tables
+      -mstrict-X
+      )
+  endif()
 
   # Create this target before we apply the GC options
   add_library(avr_core STATIC ${AVR_SOURCES})

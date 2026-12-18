@@ -3,9 +3,12 @@
 (classic jerk junctions, reverse/forward pass, integer trapezoid maths), and writes them as a C
 table for the host and AVR harnesses. Only used to feed the stepper prototype with realistic
 input."""
-import math, sys
+import math, os, sys
 
-SPM = [100.0, 100.0, 400.0, 280.0]      # steps/mm X Y Z E (MK3S, 0.9 deg motors at 8 usteps)
+# steps/mm X Y Z E. MK3S default: 100 for XY (1.8 deg at 16 usteps or 0.9 deg at 8 usteps).
+# SPM_XY=200 in the environment models 0.9 deg motors at 16 usteps.
+_xy = float(os.environ.get('SPM_XY', '100'))
+SPM = [_xy, _xy, 400.0, 280.0]
 MAX_JERK = [10.0, 10.0, 0.4, 4.5]
 MINIMAL_STEP_RATE = 120
 

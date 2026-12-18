@@ -20,3 +20,16 @@ out/simrun: avr/simrun.c
 out/avr_%.elf: out/blocks_%.h out/dump_taps avr/main.c fts_core.c fts_core.h
 	./out/dump_taps $(SHAPER) > out/taps.h
 	avr-gcc $(AVRFLAGS) $(AVREXTRA) -Iout -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ avr/main.c fts_core.c
+
+# ---- stock firmware ISR as a reference, same blocks, same runner ----
+FWDIR = ../../Firmware
+out/stock_%.elf: out/blocks_%.h avr/stock_ref/main.cpp avr/stock_ref/Marlin.h avr/stock_ref/stock_harness.h avr/stock_ref/make_stock_ref.sh $(FWDIR)/stepper.cpp
+	./avr/stock_ref/make_stock_ref.sh $(FWDIR)/stepper.cpp $(FWDIR)/planner.h out
+	cp $(FWDIR)/speed_lookuptable.h $(FWDIR)/speed_lookuptable.cpp out/
+	avr-g++ -mmcu=atmega2560 -DF_CPU=16000000UL -Os -flto -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	  -ffunction-sections -fdata-sections -Wl,--gc-sections -w \
+	  -Iavr/stock_ref -Iout -I. -DBLOCKS_H='"blocks_$*.h"' -o $@ avr/stock_ref/main.cpp out/speed_lookuptable.cpp
+
+report: out/sim_ring
+	python3 host/report.py
+.PHONY: all clean report
