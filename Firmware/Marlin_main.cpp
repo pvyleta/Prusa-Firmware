@@ -1935,6 +1935,42 @@ inline void gcode_M593() {
     printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 }
+
+// M594: harmonic compensation of the motor's torque ripple (experimental, not stored).
+//   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>]
+// The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
+// angle of the motor read from the driver. R1 = the angle falls with rising position.
+// Without X or Y it only reports. Send it again after homing: homing with the driver's own
+// step commands is not tracked.
+static int16_t fts_hc_par[2][4];
+static uint8_t fts_hc_rev;
+
+inline void gcode_M594() {
+    st_synchronize();
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
+        if (code_seen(axis_codes[axis])) {
+            int16_t *par = fts_hc_par[axis];
+            if (code_seen('A')) par[0] = code_value_short();
+            if (code_seen('B')) par[1] = code_value_short();
+            if (code_seen('C')) par[2] = code_value_short();
+            if (code_seen('D')) par[3] = code_value_short();
+            if (code_seen('R')) { if (code_value_uint8()) fts_hc_rev |= _BV(axis); else fts_hc_rev &= ~_BV(axis); }
+            int8_t d[32];
+            for (uint8_t j = 0; j < 32; ++j) {
+                int16_t m = 32 * j + 16;
+                if (fts_hc_rev & _BV(axis)) m = -m;
+                const float t = (float)(int16_t)(mscnt + m) * (2 * M_PI / 1024);
+                const float v = par[0] * sin(t + par[1] * (M_PI / 180)) + par[2] * sin(2 * t + par[3] * (M_PI / 180));
+                d[j] = (int8_t)lround(constrain(v, -400, 400) * 0.256f);
+            }
+            if (!st_fts_set_harmonics(axis, d)) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("Harmonic compensation too large"); }
+        }
+        SERIAL_ECHO_START;
+        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d MSCNT %u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
+                 fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, mscnt);
+    }
+}
 #endif //FTS_STEPPER
 
 #ifdef LIN_ADVANCE
@@ -7642,6 +7678,9 @@ void process_commands()
     */
     case 593:
         gcode_M593();
+    break;
+    case 594:
+        gcode_M594();
     break;
 #endif //FTS_STEPPER
 

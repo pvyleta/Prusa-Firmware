@@ -108,6 +108,10 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define FTS_STEP(a) FTS_STEP_I(a)
 #include "fts_core.h"
 #include "fts_shapers.h"
+// The stock interrupt keeps the electrical index of the harmonic compensation in step.
+#define FTS_HC_TRACK(axis) fts_hc_idx[axis] = (fts_hc_idx[axis] + count_direction[axis]) & 31
+#else //FTS_STEPPER
+#define FTS_HC_TRACK(axis)
 #endif //FTS_STEPPER
 
 //===========================================================================
@@ -677,6 +681,7 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].lo -= current_block->step_event_count.lo;
       count_position[X_AXIS]+=count_direction[X_AXIS];
+      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -691,6 +696,7 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].lo -= current_block->step_event_count.lo;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
+      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -739,6 +745,7 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].wide -= current_block->step_event_count.wide;
       count_position[X_AXIS]+=count_direction[X_AXIS];
+      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -753,6 +760,7 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
+      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -1449,6 +1457,19 @@ bool st_fts_block_allowed()
 bool st_fts_busy()
 {
   return fts_mode && fts_busy();
+}
+
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d)
+{
+  for (uint8_t j = 0; j < 32; ++j) {
+    const int8_t dd = d[j] - d[(j + 1) & 31];
+    if (dd > FTS_HC_MAX_DD || dd < -FTS_HC_MAX_DD) return false;
+  }
+  st_synchronize();
+  CRITICAL_SECTION_START;
+  fts_hc_set(axis, d);
+  CRITICAL_SECTION_END;
+  return true;
 }
 
 void st_fts_set_enabled(bool on) { fts_on = on; }

@@ -310,6 +310,19 @@ uint8_t fts_produce(void)
 // the once-per-tick part.
 // ------------------------------------------------------------------------------------------
 fts_dda_t fts_dda;
+int8_t  fts_hc_dd[FTS_HC_AXES][32];
+uint8_t fts_hc_idx[FTS_HC_AXES];
+
+void fts_hc_set(uint8_t a, const int8_t *d)
+{
+    for (uint8_t j = 0; j < 32; ++j)
+        fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
+    fts_hc_idx[a] = 0;
+    // At rest the axis is half a step away from both boundaries of its cell. Boundary 0 is
+    // above index 0, boundary 31 below it.
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)d[31] * 16;
+    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)d[0] * 16;
+}
 
 static void dda_fold_position(void)
 {
@@ -337,7 +350,12 @@ uint8_t fts_tick_boundary(void)
             uint8_t bit = (uint8_t)(1 << a);
             if ((ndir ^ fts_dda.dir) & bit) {
                 fts_dda.dir ^= bit;
-                fts_dda.cnt[a] = 4095 - fts_dda.cnt[a]; // mirror the sub-step phase: exact reversal
+                // mirror the sub-step phase: exact reversal
+                if (a < FTS_HC_AXES)
+                    fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a]
+                                     + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
+                else
+                    fts_dda.cnt[a] = 4095 - fts_dda.cnt[a];
                 fts_hook_set_dir(a, ndir & bit);
             }
         }
@@ -392,10 +410,11 @@ void fts_init(void)
     memset(&fts_dda, 0, sizeof(fts_dda));
     memset(hist, 0, sizeof(hist));
     memset(fir_rem, 0, sizeof(fir_rem));
+    memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
-        fts_dda.cnt[a] = 2048;
+        fts_dda.cnt[a] = a < FTS_HC_AXES ? 2048 + FTS_HC_BIAS : 2048;
         // pass-through: weight 256 at zero delay (stored as 2 x 128)
         taps[a].ntaps = 2;
         taps[a].tap[0].delay = taps[a].tap[1].delay = 0;
