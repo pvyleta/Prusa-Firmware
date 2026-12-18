@@ -772,7 +772,8 @@ static_assert(sizeof(uint16_t[SDSORT_LIMIT]) <= sizeof(block_buffer), "SD sort t
 // While sorting, the same buffer holds one key per file: the directory position (bit 15 marks
 // a folder) and either the timestamp or the first characters of the name in lower case.
 #define SORT_DIR_FLAG 0x8000
-#define SORT_POS_MASK 0x7FFF
+#define SORT_TIE_FLAG 0x4000 // set while sorting: same group as the key before
+#define SORT_POS_MASK 0x3FFF
 #define SORT_KEY_SIZE (sizeof(block_buffer) / SDSORT_LIMIT)
 struct SortKey {
     uint16_t pos;
@@ -786,18 +787,24 @@ static_assert(sizeof(SortKey) >= 2 * sizeof(uint16_t) + 4, "SD sort keys too sho
 static SortKey* const sort_keys = (SortKey*)block_buffer;
 static_assert(FOLDER_SORTING == -1, "sort_key_cmp() only puts folders first");
 
+static void sort_key_fill_name(SortKey &k, const char *n, uint8_t offset) {
+    uint8_t i = 0;
+    if (strlen(n) > offset) {
+        n += offset;
+        for (; i < sizeof(k.name) && n[i]; ++i)
+            k.name[i] = tolower(n[i]);
+    }
+    if (i < sizeof(k.name))
+        k.name[i] = 0;
+}
+
 void CardReader::sort_key_fill(SortKey &k, uint8_t sdSort) {
     k.pos = (uint16_t)(position >> 5) | (filenameIsDir ? SORT_DIR_FLAG : 0);
     if (sdSort == SD_SORT_TIME) {
         k.t.date = crmodDate;
         k.t.time = crmodTime;
     } else {
-        const char *n = LONGEST_FILENAME;
-        uint8_t i = 0;
-        for (; i < sizeof(k.name) && n[i]; ++i)
-            k.name[i] = tolower(n[i]);
-        if (i < sizeof(k.name))
-            k.name[i] = 0;
+        sort_key_fill_name(k, LONGEST_FILENAME, 0);
     }
 }
 
@@ -817,6 +824,34 @@ static int8_t sort_key_cmp(const SortKey &a, const SortKey &b, uint8_t sdSort) {
         if (!a.name[i]) return 1; // identical names keep their directory order
     }
     return 0;
+}
+
+// Stable insertion sort of sort_keys[s, e). Keys that compare equal keep their order.
+static void sort_keys_range(uint16_t s, uint16_t e, uint8_t sdSort) {
+    for (uint16_t i = s + 1; i < e; ++i) {
+        manage_heater();
+        SortKey k1;
+        memcpy(&k1, &sort_keys[i], sizeof(k1));
+        uint16_t j = i;
+        for (; j > s && sort_key_cmp(k1, sort_keys[j - 1], sdSort) < 0; --j)
+            memcpy(&sort_keys[j], &sort_keys[j - 1], sizeof(k1));
+        memcpy(&sort_keys[j], &k1, sizeof(k1));
+    }
+}
+
+// Sets SORT_TIE_FLAG on every key that is in the same group as the key before it and still
+// compares equal to it. Before the first pass all keys are one group; after that a key is in the
+// group of the key before it when it had the flag. Returns whether any key has the flag.
+static bool sort_keys_mark_ties(uint16_t count, uint8_t sdSort, bool first) {
+    bool any = false;
+    for (uint16_t i = count; --i > 0; ) {
+        SortKey &k = sort_keys[i];
+        const bool tie = (first || (k.pos & SORT_TIE_FLAG)) && sort_key_cmp(k, sort_keys[i - 1], sdSort) == 0;
+        k.pos = tie ? (k.pos | SORT_TIE_FLAG) : (k.pos & ~SORT_TIE_FLAG);
+        any |= tie;
+    }
+    sort_keys[0].pos &= ~SORT_TIE_FLAG;
+    return any;
 }
 
 static uint16_t sort_table_crc(uint16_t count) {
@@ -901,6 +936,7 @@ void CardReader::presort(bool quiet) {
 				getfilename(0);
 			else
 				getfilename_next(position);
+			if ((position >> 5) > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
 			sort_key_fill(sort_keys[i], sdSort);
 		}
 
@@ -911,39 +947,39 @@ void CardReader::presort(bool quiet) {
 #endif //SORTING_SPEEDTEST
 			lastSortedFilePosition = position >> 5;
 
-			// Insertion sort, stable. Keys are moved whole; the card is read only to break a tie
-			// between two names that agree in all the characters kept in the key.
-			char name1[LONG_FILENAME_LENGTH];
-			uint16_t counter = 0;
-			menu_progressbar_init(fileCnt * fileCnt / 2, _T(MSG_SORTING_FILES));
-			for (uint16_t i = 1; i < fileCnt; ++i) {
-				if (!IS_SD_INSERTED || blocks_queued()) return;
-				manage_heater();
-				menu_progressbar_update(counter);
-				counter += i;
-				SortKey k1;
-				memcpy(&k1, &sort_keys[i], sizeof(k1));
-				bool name1_read = false;
-				uint16_t j = i;
-				for (; j > 0; --j) {
-					const SortKey &k2 = sort_keys[j - 1];
-					int8_t c = sort_key_cmp(k1, k2, sdSort);
-					if (c == 0) {
-						// Same name as far as the keys go: compare the full names.
-						if (!IS_SD_INSERTED || blocks_queued()) return;
-						if (!name1_read) {
-							getfilename_simple(k1.pos & SORT_POS_MASK);
-							strcpy(name1, LONGEST_FILENAME);
-							name1_read = true;
-						}
-						getfilename_simple(k2.pos & SORT_POS_MASK);
-						c = (strcasecmp(name1, LONGEST_FILENAME) < 0) ? -1 : 1;
+			// Sort by the keys. Names that agree in all the characters of their keys form groups
+			// (marked with SORT_TIE_FLAG); each further pass reads the directory once more, loads
+			// the next characters of the names in a group and sorts inside the group only.
+			menu_progressbar_init(4, _T(MSG_SORTING_FILES));
+			sort_keys_range(0, fileCnt, sdSort);
+			for (uint8_t offset = sizeof(sort_keys[0].name); ; offset += sizeof(sort_keys[0].name)) {
+				menu_progressbar_update(offset / sizeof(sort_keys[0].name));
+				if (!sort_keys_mark_ties(fileCnt, sdSort, offset == sizeof(sort_keys[0].name)) || offset >= LONG_FILENAME_LENGTH - 1)
+					break;
+				for (uint16_t i = 0; i < fileCnt; i++) {
+					if (!IS_SD_INSERTED || blocks_queued()) return;
+					manage_heater();
+					if (i == 0)
+						getfilename(0);
+					else
+						getfilename_next(position);
+					const uint16_t pos = position >> 5;
+					for (uint16_t j = 0; j < fileCnt; j++) {
+						SortKey &k = sort_keys[j];
+						if ((k.pos & SORT_POS_MASK) != pos) continue;
+						if ((k.pos & SORT_TIE_FLAG) || (j + 1 < fileCnt && (sort_keys[j + 1].pos & SORT_TIE_FLAG)))
+							sort_key_fill_name(k, LONGEST_FILENAME, offset);
+						break;
 					}
-					// c > 0: k1 stays after k2 (same conditions as the old per-name compare)
-					if (c > 0) break;
-					memcpy(&sort_keys[j], &k2, sizeof(k1));
 				}
-				memcpy(&sort_keys[j], &k1, sizeof(k1));
+				// Sort each group [s, e) on its own: a group starts at an entry without the flag
+				// and goes on while the following entries have it.
+				for (uint16_t s = 0; s < fileCnt; ) {
+					uint16_t e = s + 1;
+					while (e < fileCnt && (sort_keys[e].pos & SORT_TIE_FLAG)) ++e;
+					if (e - s > 1) sort_keys_range(s, e, sdSort);
+					s = e;
+				}
 			}
 
 #ifdef SORTING_SPEEDTEST
