@@ -1929,8 +1929,8 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
 }
 
 #ifdef ACCEL_ADXL345
-// M955 [S<samples>]: checks the ADXL345 on P3 (wiring test) and prints S samples (1 to 50,
-// default 10) at 100 Hz in mg, then their mean. Gravity shows as about 1000 mg on the vertical axis.
+// M955: checks the ADXL345 on P3 (wiring test): prints one sample in 1/256 g (gravity about 256 on
+// the vertical axis) and the result code.
 static void gcode_M955() {
     uint8_t id = 0, e = 0;
     int16_t a[3] = {0, 0, 0};
@@ -1946,6 +1946,7 @@ static void gcode_M955() {
 // carriage (EEPROM, M74 M or M957 W), m what is printed on it so far (M74 W, from the slicer).
 static uint16_t fts_carriage_g = FTS_CARRIAGE_G_DEF;
 static uint16_t fts_bed_g;
+static float fts_y_now; // the Y frequency the stepper uses (within 0.5 Hz of fts_freq_y())
 static float fts_freq_y() {
     return fts_shaper_freq[Y_AXIS] * sqrtf((float)fts_carriage_g / (fts_carriage_g + fts_bed_g));
 }
@@ -1954,24 +1955,29 @@ void fts_bed_clear() {
     if (fts_bed_g) { fts_bed_g = 0; fts_shaper_apply(); }
 }
 
-// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (while moving, without a stop)
-// once Y moves 0.5 Hz.
+// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (while moving, never with a
+// stop) once Y moves 0.5 Hz.
 static void gcode_M74() {
+    const float was = fts_freq_y();
     if (code_seen('M')) {
         const uint16_t m = code_value_long();
         if (m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX) fts_carriage_g = m;
     }
-    const float was = fts_freq_y();
     const uint16_t bed = fts_bed_g;
     if (code_seen('W')) fts_bed_g = constrain(code_value_long(), 0, 20000);
-    // changed while moving; if the shaper is still busy with the last change, the next M74 does it
-    const float fy = fts_freq_y();
+    // Changed while moving; if the shaper is still busy with the last change, the next M74 does it.
+    // Below ~16 Hz (MZV) the shaper's centre would pass the delay Z and E have, which only a stop
+    // could change: the frequency then stays at the lowest one that keeps it (5 kg on the bed).
+    float fy = fts_freq_y();
     uint8_t r = 0;
-    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f)
-        r = st_fts_set_shaper_live(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS], fts_shaper_type, fy);
-    if (r == 2) fts_shaper_apply(); // only with a stop (Y below ~17 Hz moves the common delay)
-    else if (!r) fts_bed_g = bed;
-    if (!code_seen('W')) printf_P(PSTR("M74 W%u M%u: Y %.1f Hz\n"), fts_bed_g, fts_carriage_g, (double)fts_freq_y());
+    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f) {
+        const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0;
+        while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], fts_shaper_type, fy)) == 2 && fy + 0.5f < fts_y_now)
+            fy += 0.5f;
+    }
+    if (r == 1) fts_y_now = fy;
+    else fts_bed_g = bed;
+    if (!code_seen('W')) printf_P(PSTR("M74 W%u M%u: Y %.1f Hz\n"), fts_bed_g, fts_carriage_g, (double)fts_y_now);
 }
 
 // M957 [W<g>]: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
@@ -2043,7 +2049,7 @@ float fts_shaper_freq[2] = { 0, 0 };
 // Sends the shaper settings to the stepper.
 void fts_shaper_apply() {
 #ifdef FTS_EXCITE
-    const float fy = fts_freq_y(); // lower with the print's weight (M74)
+    const float fy = fts_y_now = fts_freq_y(); // lower with the print's weight (M74)
 #else
     const float fy = fts_shaper_freq[Y_AXIS];
 #endif
@@ -8096,11 +8102,14 @@ void process_commands()
     ### M957 - Input shaper calibration
     Build options ACCEL_ADXL345 and FTS_STEPPER, also Settings > Input shaper > Calibrate. LCD
     wizard: homes X and Y, moves to the bed centre, measures X (sensor on the extruder) and Y
-    (sensor on the bed), picks one shaper type for both and the frequency per axis with Klipper's
-    method, shows it and saves it if confirmed (as M593 + M500 would).
+    (sensor on the bed), picks the MZV frequency per axis with Klipper's method, flags results
+    outside 35-70 Hz, shows them and saves them if confirmed (as M593 T2 + M500 would).
     #### Usage
 
-        M957
+        M957 [ W ]
+
+    #### Parameters
+    - `W` - grams laid on the bed: measures Y only and works out the bed carriage's mass for M74
     */
     case 957:
         gcode_M957();

@@ -277,15 +277,21 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 #     staircase is within 5 % of the amplitude made (host/exc_test.c); the sweep (Firmware/resonance.cpp) against a simulated
 #     resonator, sensor clock off by 0.8 %, gravity, noise: every point within 3 % or one sensor
 #     count; the MZV frequency (Firmware/res_fit.c) on six simulated responses scores within 10 %
-#     of Klipper's own fit (computed in double) (prototype/adxl345/host/res_run.sh); a Y shaper
+#     of Klipper's own fit (computed in double), and a sensor that stops sampling ends the sweep
+#     with the axis at rest (prototype/adxl345/host/res_run.sh); a Y shaper
 #     change while moving (M74) loses and doubles no step and stays between the two shapers'
-#     paths, where a plain tap swap loses steps (host/swap_test.c).
-ex=$(make -s exc_test 2>&1 | tail -1) || fail=1
-sw=$(make -s swap_test 2>&1 | tail -2) || fail=1
+#     paths, where a plain tap swap loses steps (host/swap_test.c); on the AVR (simavr) the change
+#     costs the producer at most 50 us a tick more and exc_tick() at most 25 us (avr/bench_exc.c).
+ex=$(make -s exc_test 2>&1) || fail=1
+ex=$(echo "$ex" | tail -1)
+sw=$(make -s swap_test 2>&1) || fail=1
+sw=$(echo "$sw" | tail -2)
+bx=$(make -s bench_exc 2>&1) || fail=1
+bx=$(echo "$bx" | grep -v Loaded)
 rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1
-rs=$(echo "$rs" | grep -E '^(sweep|resonance sweep|pick|shaper choice|FAIL)')
-echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"
-echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"
+rs=$(echo "$rs" | grep -E '^(sweep|sensor stops|resonance sweep|shaper choice|FAIL)')
+echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"; echo "$bx"
+echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Producer with FTS_EXCITE: $(echo "$bx" | tr '\n' ' ')" >> "$sum"
 
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

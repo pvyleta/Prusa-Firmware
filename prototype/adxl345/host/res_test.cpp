@@ -31,8 +31,10 @@ bool st_fts_set_shaper(uint8_t tx, float, uint8_t ty, float) { if (!tx && !ty) +
 void fts_shaper_apply() { ++shaper_back; }
 uint8_t adxl345_init(uint8_t, uint8_t *id) { *id = 0xE5; taken = (long)(t_ms * ODR / 1000); return 0; }
 void adxl345_stop() {}
+static double stall_at = 1e30; // from then on the sensor answers but sends no samples
 uint8_t adxl345_available()
 {
+    if (t_ms > stall_at) return 0;
     const long due = (long)(t_ms * ODR / 1000) - taken;
     if (due > 32) { taken += due - 32; return 32; } // the FIFO keeps the newest 32
     return (uint8_t)due;
@@ -79,7 +81,22 @@ int main()
         printf("sweep %c, %d mm/s2 per Hz: %d points within %.1f %% (worst at %d Hz), peak %u mm/s2 at 52 Hz\n",
                'X' + axis, (int)accel_cmd, RES_POINTS, 100 * worst, wf, out[52 - RES_F_MIN]);
     }
-    if (shaper_off != 2 || shaper_back != 2) { printf("FAIL shaper off %d times, set back %d times (2 sweeps)\n", shaper_off, shaper_back); fail = 1; }
+    // a sensor that stops sampling (brown-out) mid-sweep, and one that never samples: the sweep
+    // ends with RES_ERR_DATA and the axis no longer shakes
+    {
+        uint16_t out[RES_POINTS];
+        uint8_t detail;
+        const double starts[2] = {20000, 0};
+        for (int k = 0; k < 2; ++k) {
+            stall_at = t_ms + starts[k];
+            const double t0 = t_ms;
+            const uint8_t r = res_sweep(1, 75, out, false, &detail);
+            printf("sensor stops %s: sweep returned %d after %.1f s, shaking %s\n", k ? "at once" : "after 20 s", r, (t_ms - t0) / 1000, on ? "ON" : "off");
+            if (r != RES_ERR_DATA || on) { printf("FAIL sweep with a stalled sensor\n"); fail = 1; }
+            stall_at = 1e30;
+        }
+    }
+    if (shaper_off != 3 || shaper_back != 3) { printf("FAIL shaper off %d times, set back %d times (3 sweeps that started)\n", shaper_off, shaper_back); fail = 1; }
     printf("resonance sweep: %s, simulated time %.0f s\n", fail ? "FAILED" : "ok", t_ms / 1000);
     return fail;
 }

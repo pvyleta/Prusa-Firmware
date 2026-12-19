@@ -313,25 +313,32 @@ static inline __attribute__((always_inline)) int16_t fts_mulsu(int8_t x, uint8_t
 }
 
 #ifdef FTS_EXCITE
-// fir_axis() during a change: sample h - d was entered after the change if d <= age
+// One tap set's part of fir_swap(): the taps with (delay <= age) == newer, low and high part as in
+// fir_axis() (one set weighs 256 at most, so the low part fits 16 bit)
+static __attribute__((noinline)) int16_t fir_part(const fts_taps_t *t, const int16_t *hb, uint8_t h, uint8_t age, uint8_t newer, uint16_t *lo_out)
+{
+    const fts_tap_t *tp = t->tap;
+    uint16_t lo = 0;
+    int16_t  hi = 0;
+    for (uint8_t n = t->ntaps; n; --n, ++tp) {
+        if ((tp->delay <= age) != newer) continue;
+        const int16_t v = hb[(uint8_t)(h - tp->delay) & (FTS_HIST - 1)];
+        lo += (uint16_t)(uint8_t)v * (uint16_t)tp->weight;
+        hi += fts_mulsu((int8_t)(v >> 8), tp->weight);
+    }
+    *lo_out = lo;
+    return hi;
+}
+
+// fir_axis() during a change: sample h - d was entered after the change if d <= age; those get
+// the new taps, the older ones the old taps, so each sample is handed on exactly once
 static __attribute__((noinline)) int16_t fir_swap(uint8_t a, uint8_t h)
 {
     const uint8_t age = swap_age[a];
-    const int16_t *hb = hist_xy[a];
-    // as in fir_axis(), but the taps counted in one tick can weigh up to 512 together (new ones
-    // near the front, old ones further back), so the low part needs 32 bit
-    uint32_t lo = fir_rem[a];
-    int16_t  hi = 0;
-    for (uint8_t k = 0; k < 2; ++k) {
-        const fts_taps_t *t = k ? &taps_old[a] : &taps[a];
-        const fts_tap_t *tp = t->tap;
-        for (uint8_t n = t->ntaps; n; --n, ++tp) {
-            if ((tp->delay <= age) != !k) continue;
-            const int16_t v = hb[(uint8_t)(h - tp->delay) & (FTS_HIST - 1)];
-            lo += (uint16_t)(uint8_t)v * (uint16_t)tp->weight;
-            hi += fts_mulsu((int8_t)(v >> 8), tp->weight);
-        }
-    }
+    uint16_t lo_new, lo_old;
+    int16_t hi = fir_part(&taps[a], hist_xy[a], h, age, 1, &lo_new);
+    hi += fir_part(&taps_old[a], hist_xy[a], h, age, 0, &lo_old);
+    const uint32_t lo = (uint32_t)lo_new + lo_old + fir_rem[a];
     swap_age[a] = age >= swap_end[a] ? 0xFF : age + 1;
     fir_rem[a] = (uint8_t)lo;
     return hi + (int16_t)(lo >> 8);

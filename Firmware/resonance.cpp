@@ -40,17 +40,24 @@ static int8_t res_ref(uint16_t p)
 }
 
 // Correlates n samples with a sine that advances by dph / 2^32 of a cycle per sample.
-// Returns false if samples were lost (FIFO overflow, bus error).
+// Returns false if samples were lost (FIFO overflow, bus error) or stopped coming: the sensor
+// gets 4 ms per sample (2.5 ms at 400 Hz), so a sensor that answers but no longer samples (a
+// brown-out puts it back into standby) can't keep the axis shaking.
 static bool res_lockin(uint16_t n, uint32_t dph)
 {
     uint8_t over = 0;
     res_drop(0, &over); // start fresh
+    const unsigned long t0 = _millis();
     uint32_t ph = 0;
     for (uint8_t j = 0; j < 3; ++j) r_si[j] = r_co[j] = 0;
     for (uint16_t i = 0; i < n; ) {
         uint8_t k = adxl345_available();
         if (k >= 32) return false; // overflow or bus error
-        if (!k) { manage_heater(); continue; }
+        if (!k) {
+            if (_millis() - t0 > 4UL * n) return false;
+            manage_heater();
+            continue;
+        }
         for (; k && i < n; --k, ++i, ph += dph) {
             int16_t a[3];
             if (adxl345_read_xyz(a)) return false;
@@ -77,6 +84,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     uint8_t lost = 0;
     res_drop(0, &lost);
     const uint16_t n2 = res_drop(2000, &lost);
+    if (n2 < 600 || n2 > 1000) { *detail = n2 > 255 ? 255 : n2; adxl345_stop(); return RES_ERR_DATA; } // 800 expected
     const uint32_t q = (131072000UL + n2 / 2) / n2; // per sample, 2^32 / 65.536 per dph of a tick
     if (echo) printf_P(PSTR("Resonance %c: %u samples in 2 s\n"), 'X' + axis, n2);
     if (axis == X_AXIS) enable_x(); else enable_y();

@@ -1,0 +1,57 @@
+// Cycle counts of the producer (fts_produce) with the FTS_EXCITE additions, on the AVR (simavr):
+// the resonance sweep (excitation on, no shaper) and a live Y shaper change (fts_set_taps_live,
+// M74) against the same motion without a change. Results in bench[] (cycles), read by bench_run.
+// Build and run: make bench_exc
+#include <avr/io.h>
+#include <avr/sleep.h>
+#include <avr/interrupt.h>
+#include "fts_core.c"
+#include "bench_taps.h"
+
+const fts_block_t *fts_hook_next_block(void) { return 0; }
+void fts_hook_block_done(void) {}
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
+void fts_hook_step(uint8_t axis) { (void)axis; }
+
+// 0: sweep (no shaper, excitation), 1: MZV 50/40 with the excitation as motion, 2: the same
+// during a live change to 35 Hz; max and mean cycles of one fts_produce() that made a tick
+volatile uint16_t bench[9]; // [6]: result of fts_set_taps_live, [7]: ticks of the change, [8]: exc_tick() max
+
+static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
+{
+    uint32_t sum = 0; uint16_t mx = 0, n = 0;
+    for (uint16_t i = 0; i < ticks; ++i) {
+        if (i == swap_at) bench[6] = fts_set_taps_live(taps35);
+        TCNT1 = 0;
+        const uint8_t r = fts_produce();
+        const uint16_t c = TCNT1;
+        if (r) { if (c > mx) mx = c; sum += c; ++n; }
+        fts_tick_boundary();
+        if (slot == 2 && swap_age[1] == 0xFF && i > swap_at) break; // the change is over
+    }
+    if (slot == 2) bench[7] = n;
+    bench[slot * 2] = mx; bench[slot * 2 + 1] = n ? (uint16_t)(sum / n) : 0;
+}
+
+int main(void)
+{
+    TCCR1A = 0; TCCR1B = _BV(CS10); // 16 MHz, cycles
+    fts_init();
+    // sweep at 50 Hz with Klipper's 75 mm/s^2 per Hz, no shaper
+    fts_set_taps(taps0);
+    fts_excite(1, 50 * 65.536 + 24, 972);
+    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); fts_tick_boundary(); } // ramp
+    measure(0, 300, 0xFFFF);
+    for (uint16_t i = 0; i < 300; ++i) { // exc_tick() alone
+        TCNT1 = 0; exc_tick(); const uint16_t c = TCNT1;
+        if (c > bench[8]) bench[8] = c;
+    }
+    fts_flush();
+    // the excitation as motion through MZV 50/40, then a live change to 35 Hz
+    fts_set_taps(taps40);
+    fts_excite(1, 30 * 65.536 + 24, 2000);
+    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); fts_tick_boundary(); }
+    measure(1, 300, 0xFFFF);
+    measure(2, 300, 0);
+    cli(); sleep_cpu();
+}

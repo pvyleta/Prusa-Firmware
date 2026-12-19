@@ -13,7 +13,10 @@ typedef struct {
 } res_fit_t;
 
 // amp[i]: response at RES_F_MIN + i Hz (+ RES_F_OFS_HZ, res_sweep()), np of them; overwritten (power
-// normalised to 65535 at the peak). Takes ~2 s and ~350 B of stack.
+// normalised to 65535 at the peak). Takes ~2 s. Stack (gcc 15, daily build, frames from the
+// prologues incl. saved registers and return address): res_fit 283 B (the 262 B log table),
+// fit_mzv_freq 35 B, fit_vibr 37 B, on top of gcode_M957 110 B and process_commands 88 B:
+// ~550 B below the main loop, while 1,372 B are left above the static RAM (6,820 B).
 void res_fit(uint16_t *amp, uint8_t np, res_fit_t *fit);
 
 #ifdef __cplusplus
