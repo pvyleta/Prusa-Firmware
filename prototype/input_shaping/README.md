@@ -305,9 +305,10 @@ behind the axis is made at once.
   (M594 ... H) at or below about 150 mm/s.
 - MK404, Y with `M594 Y C150 D11 R1` (`mk404/tone.py`, biggest extra tone in 1/1000 step at
   2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
-  shift comes out at 149.6-149.9 of 150. All 28 checks of `ci/sim_tests.py` pass.
-- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,294 B flash (342 B left in the English build),
-  +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,005 B of stack never touched in
+  shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
+  (power panic and pressure advance included).
+- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,286 B flash (374 B left in the English build),
+  +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
   MK404. The other builds are byte-identical. Not tried on the printer.
 
 ## Continuous integration
