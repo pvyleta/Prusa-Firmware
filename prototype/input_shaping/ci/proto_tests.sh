@@ -276,9 +276,12 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 #     the generator ends exactly where it started and the firmware's estimate of the amplitude made
 #     is within 2 % (host/exc_test.c); the sweep (Firmware/resonance.cpp) against a simulated
 #     resonator, sensor clock off by 0.8 %, gravity, noise: every point within 3 % or one sensor
-#     count (prototype/adxl345/host/res_run.sh).
+#     count; the shaper choice (Firmware/res_fit.c) on six simulated responses: every shaper type's
+#     frequency scores within 10 % of Klipper's own (computed in double) and the pick for both axes
+#     is Klipper's (prototype/adxl345/host/res_run.sh).
 ex=$(make -s exc_test 2>&1 | tail -1) || fail=1
-rs=$(../adxl345/host/res_run.sh 2>&1 | tail -3) || fail=1
+rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1
+rs=$(echo "$rs" | grep -E '^(sweep|resonance sweep|pick|shaper choice|FAIL)')
 echo "== resonance test"; echo "$ex"; echo "$rs"
 echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"
 

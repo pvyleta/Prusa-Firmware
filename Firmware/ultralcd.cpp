@@ -4746,6 +4746,9 @@ static void lcd_fts_shaper_menu() {
     MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
     MENU_ITEM_EDIT_int3_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 200);
     MENU_ITEM_EDIT_int3_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 200);
+#ifdef FTS_EXCITE
+    if (!printer_active()) MENU_ITEM_GCODE_P(PSTR("Calibrate"), PSTR("M957"));
+#endif
     MENU_END();
 }
 #endif //FTS_STEPPER

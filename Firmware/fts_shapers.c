@@ -52,6 +52,16 @@ static void make_pulses(uint8_t type, float freq, float zeta, pulses_t *p)
     for (uint8_t i = 0; i < p->n; ++i) p->a[i] /= sum;
 }
 
+#if defined(FTS_EXCITE) || defined(FTS_STANDALONE)
+uint8_t fts_shaper_pulses(uint8_t type, float freq, float zeta, float a[5], float t[5])
+{
+    pulses_t p;
+    make_pulses(type, freq, zeta, &p);
+    for (uint8_t i = 0; i < p.n; ++i) { a[i] = p.a[i]; t[i] = p.t[i]; }
+    return p.n;
+}
+#endif
+
 static float centroid(const pulses_t *p)
 {
     float c = 0;

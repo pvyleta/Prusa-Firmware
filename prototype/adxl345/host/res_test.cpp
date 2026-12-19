@@ -26,6 +26,9 @@ int printf_P(const char *fmt, ...) { va_list a; va_start(a, fmt); int r = vprint
 void enable_x() {}
 void enable_y() {}
 void st_synchronize() {}
+static int shaper_off, shaper_back;
+bool st_fts_set_shaper(uint8_t tx, float, uint8_t ty, float) { if (!tx && !ty) ++shaper_off; return true; }
+void fts_shaper_apply() { ++shaper_back; }
 uint8_t adxl345_init(uint8_t, uint8_t *id) { *id = 0xE5; taken = (long)(t_ms * ODR / 1000); return 0; }
 void adxl345_stop() {}
 uint8_t adxl345_available()
@@ -84,6 +87,7 @@ int main()
         printf("sweep %c, %d mm/s2 per Hz: %d points within %.1f %% (worst at %d Hz), peak %u mm/s2 at 52 Hz\n",
                'X' + axis, (int)accel_cmd, RES_POINTS, 100 * worst, wf, out[52 - RES_F_MIN]);
     }
+    if (shaper_off != 2 || shaper_back != 2) { printf("FAIL shaper off %d times, set back %d times (2 sweeps)\n", shaper_off, shaper_back); fail = 1; }
     printf("resonance sweep: %s, simulated time %.0f s\n", fail ? "FAILED" : "ok", t_ms / 1000);
     return fail;
 }

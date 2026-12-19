@@ -11,3 +11,4 @@ void enable_x();
 void enable_y();
 struct ConfigurationStore { float axis_steps_per_mm[4]; };
 extern ConfigurationStore cs;
+void fts_shaper_apply();

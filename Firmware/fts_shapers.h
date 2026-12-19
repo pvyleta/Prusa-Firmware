@@ -28,6 +28,12 @@ enum {
 uint8_t fts_compute_taps(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y, float zeta,
                          fts_taps_t out[FTS_NUM_AXIS]);
 
+#if defined(FTS_EXCITE) || defined(FTS_STANDALONE)
+// The shaper's pulses (as Klipper's shaper_defs.py): amplitudes a[] (sum 1) at times t[] in ticks
+// (ms) from the first. Returns their number (1..5; 1 for no shaper).
+uint8_t fts_shaper_pulses(uint8_t type, float freq, float zeta, float a[5], float t[5]);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

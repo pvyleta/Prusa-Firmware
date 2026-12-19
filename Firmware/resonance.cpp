@@ -80,6 +80,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     const uint32_t q = (131072000UL + n2 / 2) / n2; // per sample, 2^32 / 65.536 per dph of a tick
     if (echo) printf_P(PSTR("Resonance %c: %u samples in 2 s\n"), 'X' + axis, n2);
     if (axis == X_AXIS) enable_x(); else enable_y();
+    st_fts_set_shaper(0, 0, 0, 0); // the sine must reach the motor unfiltered
     // a = accel_per_hz * f = amp * (2 pi f)^2  ->  amp = ka / f (amp in 1/256 step)
     const uint32_t ka = (uint32_t)(accel_per_hz * cs.axis_steps_per_mm[axis] * (256.f / (4 * (float)M_PI * (float)M_PI)));
     uint16_t dph = 0;
@@ -124,6 +125,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     const unsigned long t0 = _millis();
     while (st_fts_exciting() && _millis() - t0 < 1000) manage_heater();
     st_synchronize();
+    fts_shaper_apply(); // the shaper as set before
     adxl345_stop();
     return res;
 }

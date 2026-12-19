@@ -336,7 +336,7 @@ if(ACCEL_ADXL345)
   list(APPEND FW_SOURCES adxl345.c) # only then, so that other builds stay byte-identical
   if(FTS_STEPPER)
     # resonance test: the time-sliced stepper shakes an axis, the sensor measures (M956)
-    list(APPEND FW_SOURCES resonance.cpp)
+    list(APPEND FW_SOURCES resonance.cpp res_fit.c)
     add_compile_definitions(FTS_EXCITE)
   endif()
 endif()

@@ -4,6 +4,7 @@
 // measured (lock-in: correlation with a sine and a cosine), all three sensor axes together.
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 
 #define RES_F_MIN 5    // Hz, as Klipper's TEST_RESONANCES
 #define RES_F_MAX 135
