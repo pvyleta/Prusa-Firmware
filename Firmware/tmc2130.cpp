@@ -361,7 +361,9 @@ void pwmconf_load_settings(uint8_t axis)
 	tmc2130_wr(axis, TMC2130_REG_PWMCONF, pwmconf[axis].dw);
 };
 
-// Set Stallguard Threshold based on stepper_type
+uint16_t __tcoolthrs(uint8_t axis, bool crash = false);
+
+// Set Stallguard Threshold based on stepper_type, with the speed from which it is used on X and Y
 void sg_thr_load_settings(uint8_t axis) {
 	if (cs.stepper_type[axis] != STEPPER_DEFAULT) {
 		tmc2130_sg_thr[axis] = pgm_read_byte(&tmc2130_sg_thr_0_9[axis]);
@@ -373,11 +375,12 @@ void sg_thr_load_settings(uint8_t axis) {
 	
 	// Ensure immediate write in case this function is called as menu item change
 	tmc2130_wr_COOLCONF(axis);
+	if (axis <= Y_AXIS) tmc2130_wr(axis, TMC2130_REG_TCOOLTHRS, (tmc2130_mode == TMC2130_MODE_SILENT) ? 0 : __tcoolthrs(axis, true));
 }
 
 // Convert velocity in mm/s to TCOOLTHRS register value
 // crash: the threshold for crash detection on X and Y, otherwise the one for homing and Z.
-uint16_t __tcoolthrs(uint8_t axis, bool crash = false)
+uint16_t __tcoolthrs(uint8_t axis, bool crash)
 {
     // Define speeds in mm/s for each axis
     static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] PROGMEM = {
