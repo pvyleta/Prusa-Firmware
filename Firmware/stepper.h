@@ -36,6 +36,9 @@ void st_isr_disable();
 bool st_fts_block_allowed();
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
+// For the power panic handler, which runs from INT4 and may have interrupted the producer:
+// that producer never resumes, so let the next tick start a new one.
+void st_fts_after_isr_abort();
 // Switch the time-sliced path on or off for the blocks planned from now on.
 void st_fts_set_enabled(bool on);
 bool st_fts_enabled();

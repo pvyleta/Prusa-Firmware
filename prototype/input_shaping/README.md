@@ -156,6 +156,7 @@ Results, stock firmware against the `FTS_STEPPER` build:
 | same with MZV (57 / 40.4 Hz) and with 3HUMP_EI | same final position on all axes, corners rounded by up to 40 um and 90 um |
 | `home_between.gcode` (print moves, `G28`, print moves, `G28`), with and without shaper | same step counts, same positions, both hand-overs work |
 | `crash.txt` (X stall in the middle of a move) | crash detection, re-homing and recovery run as on stock |
+| `power_panic.txt` (SD print of `power_panic.sd.gcode` at 80-100 mm/s, power cut, reset, automatic recovery), with MZV | saved X/Y/E = where the motors stopped, to the step, on stock, FTS and FTS_FINE; the print recovers and ends where it should; the handler takes 164 ms as on stock |
 | `ring_x.gcode` (60 mm at 150 mm/s, 2500 mm/s^2), ringing left at 57 Hz | stock 45 um, new path without shaper 27 um, ZV 1.2, MZV 0.6, ZVD 1.4, EI 3.1, 2HUMP_EI 1.5, 3HUMP_EI 3.9 um |
 | `ring_y.gcode`, ringing left at 40.4 Hz | stock 76 um, without shaper 54 um, MZV 0.3 um |
 
@@ -261,7 +262,8 @@ also run locally:
   with the official toolchain and runs 12 MK404 runs in parallel, then checks
   flash size, FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends
   where stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, crash detection on a stalled X
-  motor (detected, recovered, final position right), and at least `MIN_FREE` (256) bytes of RAM
+  motor (detected, recovered, final position right), power panic in an SD print (saved position =
+  motor position from the step trace, automatic recovery finishes the print), and at least `MIN_FREE` (256) bytes of RAM
   never touched by the stack in any run.
 - MK404 is pinned to one commit and built with `ci/mk404-stack.patch`, which prints the lowest
   stack pointer seen (`STACK_MIN_SP`) when it exits.
