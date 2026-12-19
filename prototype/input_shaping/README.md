@@ -161,6 +161,21 @@ travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from
 | stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
 | FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
 
+Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
+Z and E only need a delay to the centre of the X/Y shapers, so their delay lines are 32 ticks
+instead of 64 and they keep two taps instead of ten. `M593` rounds the tap weights without a
+64-entry float table on the stack, which was the deepest point of the whole run:
+
+| FTS_STEPPER build | static RAM | deepest stack | RAM never touched |
+|---|---|---|---|
+| before | 5,996 B | 951 B (in `M593`) | 1,244 B |
+| after | 5,834 B | 767 B (while printing, same as stock: 766 B) | 1,590 B |
+
+Taps and step traces are identical: `fts_compute_taps` gives the same taps for 7,497 shaper
+configurations (all types, 5 to 500 Hz), and the host model gives identical step traces on all
+5 paths for all shapers, also with FTS_FINE and FTS_HARMONICS. Flash +520 B, producer +1.5 to
+1.8 us per tick in the simavr harness (about 1 %).
+
 avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2.26 and avr-libc 2.0.0):
 
 - needs the one-line change in `mmu2_reporting.cpp` (a `constexpr` pointer made from a cast),
