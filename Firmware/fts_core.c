@@ -477,6 +477,12 @@ static uint16_t hc_th[FTS_HC_AXES][4]; // speed from which 1, 2, 3, 4 quarters a
 static uint16_t hc_max[FTS_HC_AXES];   // speed from which nothing applies, 0 = no limit
 #define HC_HYST 16                     // speed band in which the gain keeps its value
 static uint8_t hc_gated;               // bit per axis: its gain depends on the speed
+#ifdef FTS_EVENT
+static uint8_t hc_any;                 // bit per axis: the table is not all zero
+#define HC_ANY(x) x
+#else
+#define HC_ANY(x)
+#endif
 
 // The axis stands on a whole step: half a step away from both boundaries of the cell of its
 // present index. Boundary i is above index i, boundary i - 1 below it.
@@ -542,9 +548,11 @@ void fts_hc_gate(uint8_t a, uint16_t from, uint16_t full, uint16_t max)
 
 void fts_hc_set(uint8_t a, const int8_t *d)
 {
+    HC_ANY(hc_any &= (uint8_t)~(1 << a);)
     for (uint8_t j = 0; j < 32; ++j) {
         hc_d[a][j] = d[j];
         fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
+        HC_ANY(if (d[j]) hc_any |= (uint8_t)(1 << a);)
     }
     fts_hc_idx[a] = 0;
     hc_gain_rest(a);
@@ -696,6 +704,73 @@ static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
     *t1 = (uint32_t)lo + h0 + ((uint32_t)h1 << 8);
 }
 
+#ifdef FTS_HARMONICS
+// how far back the first step of a tick may lie, in 1/256 count: 1000 counts (500 us)
+#define EV_HC_T1_MIN (1000UL << 8)
+
+// X or Y with the harmonic compensation, one tick: what the DDA (FTS_DDA_AXIS_HC) would do in
+// its 16 periods, worked out at once. The phase c carries the bias. Before step k of the tick
+// (k = 1, 2, ...) the phase is c + 16 m - 4096 (k - 1) + S(k - 1), S being the sum of the table
+// steps made so far, which telescopes to a difference of two shifts: g (d[e] - d[e + k - 1])
+// moving up (e = i), g (d[e - k + 1] - d[e]) moving down (e = i - 1). Step k is made when that
+// reaches the top: R - 4096 (k - 1) >= s g d[e + s (k - 1)], with R = c + 16 m + s g d[e] - top
+// and s = +1 / -1. |g d| <= 16 * 127 < 2048, so all steps but one are clear from R alone.
+// Times: the phase grows by m per DDA period, so step k is at (top + 4096 (k - 1) - S(k - 1) - c)
+// / m periods: the even spacing dt, less S dt / 4096. Returns the number of steps.
+static uint8_t ev_hc_axis(uint8_t a, uint16_t m, fts_ev_out_t *o)
+{
+    const uint8_t down = fts_dda.dir & (uint8_t)(1 << a);
+    const int8_t g = fts_hc_gain[a];
+    const int8_t *d = hc_d[a];
+    const uint8_t i = fts_hc_idx[a];
+    const uint8_t e = down ? (uint8_t)((i - 1) & 31) : i;
+    const uint16_t c = fts_dda.cnt[a];
+    int16_t ge = (int16_t)d[e] * g;
+    if (down) ge = -ge;
+    const int32_t r = (int32_t)c + ((int32_t)m << 4) + ge - FTS_HC_TOP;
+    uint8_t n = 0;
+    if (r >= 2032) n = (uint8_t)((uint32_t)(r - 2032) >> 12) + 1;
+    int16_t gk = (int16_t)d[down ? (uint8_t)((e - n) & 31) : (uint8_t)((e + n) & 31)] * g;
+    if (down) gk = -gk;
+    if (r - ((int32_t)n << 12) >= gk) {
+        ++n;
+        gk = (int16_t)d[down ? (uint8_t)((e - n) & 31) : (uint8_t)((e + n) & 31)] * g;
+        if (down) gk = -gk;
+    }
+    fts_dda.cnt[a] = (uint16_t)(r + FTS_HC_TOP - ((int32_t)n << 12) - gk);
+    fts_hc_idx[a] = down ? (uint8_t)((i - n) & 31) : (uint8_t)((i + n) & 31);
+    o->q[a] = 0;
+    if (!n) return 0;
+    // c may lie above the top (after a reversal or a change of the gain): then the first step
+    // is due before the tick starts (t1 negative, modulo 2^32); the step interrupt makes it at
+    // once, and the others keep their times. At a small m that time lies far back (up to
+    // 4096 / m periods), past what the 24 bit time and the 16 bit compare in the step interrupt
+    // can hold: it is limited to EV_HC_T1_MIN (only its order matters for a step already due).
+    const int16_t c0 = (int16_t)c - FTS_HC_BIAS;
+    ev_times(m, (uint16_t)c0, &o->t1[a], &o->dt[a]);
+    if (c0 > 4096) {
+        uint32_t x;
+        ev_times(m, (uint16_t)(8192 - c0), &o->t1[a], &x);
+        if (o->t1[a] > EV_HC_T1_MIN) o->t1[a] = EV_HC_T1_MIN;
+        o->t1[a] = (uint32_t)-(int32_t)o->t1[a];
+    }
+    if (n < 2 || !g || !(hc_any & (uint8_t)(1 << a))) return n;
+    const uint8_t j = down ? (uint8_t)((i - 2) & 31) : i;
+    if (n == 2) {
+        // one spacing: exactly, (4096 - S(1)) / m periods (dt may not even fit 24 bits here)
+        uint32_t x;
+        ev_times(m, (uint16_t)((int16_t)fts_hc_dd[a][j] * g), &o->dt[a], &x);
+        return n;
+    }
+    // the step interrupt: dd * q with q = g dt / 4096 (n >= 3 needs m >= 258: dt < 2^19)
+    const uint16_t q = (uint16_t)(((uint32_t)(uint8_t)g * o->dt[a] + 2048) >> 12);
+    o->q[a] = q;
+    o->j[a] = j;
+    o->dt[a] += (uint32_t)q << 5;
+    return n;
+}
+#endif
+
 uint8_t fts_event_boundary(fts_ev_out_t *o)
 {
     uint8_t tail = seg_tail;
@@ -706,6 +781,22 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a, bit <<= 1) {
         const uint16_t m = s->mag[a];
         o->n[a] = 0;
+#ifdef FTS_HARMONICS
+        if (a < FTS_HC_AXES) {
+            // as fts_tick_boundary: the mirror with the present gain, then the gain of this tick
+            // for one of the two axes
+            if (m && ((ndir ^ fts_dda.dir) & bit)) {
+                fts_dda.dir ^= bit;
+                fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a] + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
+            }
+            if ((tail & 1) == a) hc_gain_apply(a, s->hc[a]);
+            if (!m) continue;
+            const uint8_t n = ev_hc_axis(a, m, o);
+            o->n[a] = n;
+            if (fts_dda.dir & bit) fts_position[a] -= n; else fts_position[a] += n;
+            continue;
+        }
+#endif
         if (!m) continue;
         if ((ndir ^ fts_dda.dir) & bit) {
             fts_dda.dir ^= bit;
@@ -799,6 +890,7 @@ void fts_init(void)
     memset(hc_th, 0, sizeof(hc_th));
     memset(hc_max, 0, sizeof(hc_max));
     hc_gated = 0;
+    HC_ANY(hc_any = 0;)
     memset(fts_hc_gain, 16, sizeof(fts_hc_gain));
     memset(hc_tgt, 16, sizeof(hc_tgt));
 #endif

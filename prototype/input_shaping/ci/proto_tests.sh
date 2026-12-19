@@ -157,5 +157,39 @@ sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p"; fail
   rm -f out/avr_$p.elf
 done
 
+# 8. event-driven stepping with the harmonic compensation (FTS_EVENT + FTS_HARMONICS): the host test
+#    puts every step where the ideal position crosses its shifted cell boundary (random speeds,
+#    reversals, gain changes); the AVR harness makes the host model's steps at their times, with the
+#    speed band of hc_gate_setup.h and with the table on at every speed (FTS_HC_ALWAYS).
+evhc=$(make -s evhc_test 2>&1 | tail -1); echo "== event stepping with harmonic compensation"; echo "$evhc"
+case "$evhc" in *" 0 violations") ;; *) echo "FAIL event stepping with harmonic compensation"; fail=1;; esac
+echo "" >> "$sum"; echo "Event stepping with harmonic compensation, host test: $evhc" >> "$sum"
+echo "" >> "$sum"; echo "| path, event stepping + compensation (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for opt in "" "-DFTS_HC_ALWAYS"; do
+  for p in circle diag; do
+    rm -f out/simevhc_$p; make -s out/simevhc_$p HOSTEXTRA="$opt" >/dev/null || { echo "host build failed"; exit 1; }
+    host=ok
+    ./out/simevhc_$p 2 57 2 40.4 out/${p}_hostevhc.csv 2> out/${p}_hostevhc.err
+    grep -q "step counts exact" out/${p}_hostevhc.err || { echo "FAIL host $p event + compensation $opt"; host=FAIL; fail=1; }
+    rm -f out/avr_$p.elf
+    avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DFTS_HARMONICS -DFTS_HC_GATE_TEST $opt -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, event stepping + compensation $opt"; echo "$avr_out"
+    echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters $opt"; fail=1; }
+    cmp_out=$(python3 host/compare_fine.py out/${p}_hostevhc.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    echo "$cmp_out"
+    echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p $opt"; fail=1; }
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+    # limit 75 %: with the table on at every speed a 220 mm/s diagonal takes 73 % (about 3.3 us more per shifted step)
+    python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 75 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+    echo "| $p ${opt:+(at every speed)} | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+    rm -f out/avr_$p.elf
+  done
+done
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

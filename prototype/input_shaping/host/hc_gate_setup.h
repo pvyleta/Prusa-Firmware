@@ -8,7 +8,11 @@ static const int8_t hc_gate_tab[32] = {59, 75, 85, 88, 83, 70, 52, 31, 8, -13, -
 static inline void hc_gate_setup(void)
 {
     for (uint8_t a = 0; a < FTS_HC_AXES; ++a) {
+#ifdef FTS_HC_ALWAYS
+        fts_hc_gate(a, 0, 0, 0);    // at every speed
+#else
         fts_hc_gate(a, 600, 1200, 1700);
+#endif
         fts_hc_set(a, hc_gate_tab);
     }
 }

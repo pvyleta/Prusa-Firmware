@@ -31,7 +31,17 @@
 extern "C" {
 #endif
 
+#ifdef FTS_HARMONICS
+// with the harmonic compensation (M594): q, j and the step of j (+1, -1, or 0: evenly spaced),
+// see fts_ev_out_t
+typedef struct { __uint24 t, dt; uint8_t n, dir; uint16_t q; uint8_t j, jinc; } fts_evax_t; // 12 bytes
+#define EV_ASM_SZ "12"
+#define EV_ASM_HC "1"
+#else
 typedef struct { __uint24 t, dt; uint8_t n, dir; } fts_evax_t; // 8 bytes, see the assembler
+#define EV_ASM_SZ "8"
+#define EV_ASM_HC "0"
+#endif
 #define EV_Q 4                      // ticks queued per axis (power of 2)
 #define EV_AHEAD 2000               // a tick is planned this long (timer counts) before it starts
 #define EV_KICK 4                   // a compare this many counts ahead of the timer still matches
@@ -74,7 +84,8 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // to go at that read the match is still ahead for certain (a write also blocks a match in the
 // following timer clock), anything closer is waited for here.
 // Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
-// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt.
+// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt;
+// with FTS_HARMONICS 4 more per step, and about 53 more (3.3 us) for a step the M594 table shifts.
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else
@@ -83,6 +94,8 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 #ifdef FTS_EVENT_IMPLEMENTATION
 __asm__(R"(
 .equ EV_SPIN, 6
+.equ EV_SZ, )" EV_ASM_SZ R"(
+.equ EV_HC, )" EV_ASM_HC R"(
 .equ EV_QN, 4
 .equ EV_KICKN, 4
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
@@ -106,7 +119,7 @@ __asm__(R"(
     push  r25
     push  r22
     push  r23
-    lds   r24, ev_act + 8 * \k + 6
+    lds   r24, ev_act + EV_SZ * \k + 6
     tst   r24
     breq  .Lidle\k                  ; idle: a tick may have been queued since
     lds   r22, \ocrl                ; r23:r22 = step time (not through the timer's TEMP)
@@ -120,7 +133,11 @@ __asm__(R"(
     brmi  .Lstep\k
     rjmp  .Lcount\k
 .Lidle\k:
-    rjmp  .Lnext\k                  ; (in reach of the branch above)
+    rjmp  .Lnext\k                  ; (in reach of the branches here)
+.if EV_HC
+.Lhct\k:
+    rjmp  .Lhcgo\k
+.endif
 .Learly\k:
     adiw  r24, EV_SPIN
     brmi  .Lexit\k                  ; a stale match: the compare is at the step time already
@@ -133,17 +150,22 @@ __asm__(R"(
 .Lstep\k:
     ldi   r24, 1 << \k              ; the step edge (both edges step). Not sbi: simavr does
     out   0x06, r24                 ; that as read-modify-write and toggles other pins too
-    lds   r24, ev_act + 8 * \k + 6
+    lds   r24, ev_act + EV_SZ * \k + 6
     dec   r24
-    sts   ev_act + 8 * \k + 6, r24
-    breq  .Lnext\k                  ; tick done (its last t + dt is not needed)
-    lds   r24, ev_act + 8 * \k + 0  ; t += dt
-    lds   r25, ev_act + 8 * \k + 3
+    sts   ev_act + EV_SZ * \k + 6, r24
+    breq  .Lidle\k                  ; tick done (its last t + dt is not needed)
+.if EV_HC
+    lds   r24, ev_act + EV_SZ * \k + 11
+    tst   r24
+    brne  .Lhct\k                   ; the steps of this tick are not evenly spaced
+.endif
+    lds   r24, ev_act + EV_SZ * \k + 0  ; t += dt
+    lds   r25, ev_act + EV_SZ * \k + 3
     add   r24, r25
-    sts   ev_act + 8 * \k + 0, r24
-    lds   r24, ev_act + 8 * \k + 4
+    sts   ev_act + EV_SZ * \k + 0, r24
+    lds   r24, ev_act + EV_SZ * \k + 4
     adc   r22, r24
-    lds   r24, ev_act + 8 * \k + 5
+    lds   r24, ev_act + EV_SZ * \k + 5
     adc   r23, r24
 .Lset\k:
     sts   \ocrh, r23                ; the compare at the next step, then look at the timer:
@@ -175,29 +197,48 @@ __asm__(R"(
     push  r30
     push  r31
     mov   r30, r24
+.if EV_HC
+    lsl   r30                       ; qt * 12
+    add   r30, r24
     lsl   r30
     lsl   r30
+.else
+    lsl   r30                       ; qt * 8
     lsl   r30
+    lsl   r30
+.endif
     clr   r31
-    subi  r30, lo8(-(ev_q + 8 * EV_QN * \k))
-    sbci  r31, hi8(-(ev_q + 8 * EV_QN * \k))
+    subi  r30, lo8(-(ev_q + EV_SZ * EV_QN * \k))
+    sbci  r31, hi8(-(ev_q + EV_SZ * EV_QN * \k))
     inc   r24
     andi  r24, EV_QN - 1
     sts   ev_qt + \k, r24
     ld    r24, Z+
-    sts   ev_act + 8 * \k + 0, r24
+    sts   ev_act + EV_SZ * \k + 0, r24
     ld    r22, Z+                   ; t: to the compare register, at .Lset
     ld    r23, Z+
     ld    r24, Z+
-    sts   ev_act + 8 * \k + 3, r24
+    sts   ev_act + EV_SZ * \k + 3, r24
     ld    r24, Z+
-    sts   ev_act + 8 * \k + 4, r24
+    sts   ev_act + EV_SZ * \k + 4, r24
     ld    r24, Z+
-    sts   ev_act + 8 * \k + 5, r24
+    sts   ev_act + EV_SZ * \k + 5, r24
     ld    r24, Z+
-    sts   ev_act + 8 * \k + 6, r24
+    sts   ev_act + EV_SZ * \k + 6, r24
+.if EV_HC
+    ld    r25, Z+
+    ld    r24, Z+
+    sts   ev_act + EV_SZ * \k + 8, r24
+    ld    r24, Z+
+    sts   ev_act + EV_SZ * \k + 9, r24
+    ld    r24, Z+
+    sts   ev_act + EV_SZ * \k + 10, r24
+    ld    r24, Z
+    sts   ev_act + EV_SZ * \k + 11, r24
+.else
     ld    r25, Z
-    sts   ev_act + 8 * \k + 7, r25  ; (fts_ev_pending reads it)
+.endif
+    sts   ev_act + EV_SZ * \k + 7, r25 ; (fts_ev_pending reads it)
     pop   r31
     pop   r30
     lds   r24, 0x10b                ; direction of the new tick, before its first step
@@ -214,6 +255,50 @@ __asm__(R"(
     sts   fts_ev_late_steps + 1, r25
     sts   fts_ev_late_steps, r24
 1:  rjmp  .Lstep\k
+.if EV_HC
+    ; Harmonic compensation: the next step comes dt - dd[j] q after this one (fts_ev_out_t), as
+    ; dt + 32 q - (dd[j] + 32) q: the multiplication is unsigned, dd + 32 is 1..63. The product
+    ; P (17 bits) in r25:r1:r0. 41 cycles more than an evenly spaced step (2.6 us).
+.Lhcgo\k:
+    push  r0
+    push  r1
+    push  r30
+    push  r31
+    lds   r30, ev_act + EV_SZ * \k + 10   ; j, and the next one
+    add   r24, r30
+    andi  r24, 31
+    sts   ev_act + EV_SZ * \k + 10, r24
+    clr   r31
+    subi  r30, lo8(-(fts_hc_dd + 32 * \k))
+    sbci  r31, hi8(-(fts_hc_dd + 32 * \k))
+    ld    r31, Z
+    subi  r31, -32                  ; dd + 32
+    lds   r24, ev_act + EV_SZ * \k + 8    ; q
+    lds   r25, ev_act + EV_SZ * \k + 9
+    mul   r31, r25
+    mov   r30, r0
+    mov   r25, r1
+    mul   r31, r24
+    add   r1, r30
+    clr   r30                       ; (leaves the carry)
+    adc   r25, r30
+    lds   r24, ev_act + EV_SZ * \k + 0    ; t -= P
+    sub   r24, r0
+    sbc   r22, r1
+    sbc   r23, r25
+    lds   r25, ev_act + EV_SZ * \k + 3    ; t += dt (which holds dt + 32 q)
+    add   r24, r25
+    sts   ev_act + EV_SZ * \k + 0, r24
+    lds   r24, ev_act + EV_SZ * \k + 4
+    adc   r22, r24
+    lds   r24, ev_act + EV_SZ * \k + 5
+    adc   r23, r24
+    pop   r31
+    pop   r30
+    pop   r1
+    pop   r0
+    rjmp  .Lset\k
+.endif
 .endm
 
 EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(
@@ -360,6 +445,10 @@ EV_INLINE uint8_t ev_queue(uint8_t a, const fts_ev_out_t *o, uint16_t t0)
     fts_evax_t *e = &ev_q[a][h];
     e->t = ((__uint24)t0 << 8) + (__uint24)o->t1[a];
     e->dt = (__uint24)o->dt[a]; e->n = o->n[a];
+#ifdef FTS_HARMONICS
+    if (a < 2 && o->q[a]) { e->q = o->q[a]; e->j = o->j[a]; e->jinc = (o->dir & (1 << a)) ? 0xff : 1; }
+    else e->jinc = 0;
+#endif
     const uint8_t bit = ev_dirbit(a);
     // the pin level: EV_DIR_XOR for a positive move, the other one for a negative move
     e->dir = (uint8_t)((o->dir & (1 << a)) ? ~(EV_DIR_XOR) : (EV_DIR_XOR)) & bit;
@@ -427,9 +516,11 @@ static EV_NOINLINE void ev_produce(void)
 }
 
 // Compare B: the tick boundary (1 ms), Z and E steps, then the producer. Called with interrupts
-// on and compare B masked, and returns like that: X and Y steps are not held up, and compare B is
-// never entered more than twice (once from inside the producer). The frame (assembler) lets
-// compare B in again only together with its return from the interrupt.
+// on and compare B masked, and returns like that: X and Y steps are not held up. The frame
+// (assembler) lets compare B in again only together with its return from the interrupt. Nesting
+// is bounded at three: a crash stop from the hook switches compare B on again (st_isr_enable), so
+// one full nested compare B can run under it, and inside that one's producer a third that only
+// does the tick part (ev_producing is set).
 __attribute__((used)) void ev_compb(void)
 {
     uint8_t ticked = 0;
@@ -484,10 +575,18 @@ int16_t fts_ev_pending(uint8_t a)
 void fts_ev_flush(void)
 {
     for (uint8_t a = 0; a < 4; ++a) {
-        fts_position[a] -= fts_ev_pending(a);
+        const int16_t p = fts_ev_pending(a);
+        fts_position[a] -= p;
+#ifdef FTS_HARMONICS
+        // the electrical index went with the position; the phase goes back to rest below
+        if (a < FTS_HC_AXES) fts_hc_idx[a] = (uint8_t)(fts_hc_idx[a] - (uint8_t)p) & 31;
+#endif
         ev_act[a].n = 0;
         ev_qt[a] = ev_qh[a];
     }
+#ifdef FTS_HARMONICS
+    fts_hc_rest();
+#endif
     // A stop from an interrupt that came inside the producer and never returns to it (power
     // panic: it plans its retract and waits for it): the next ticks must produce again.
     ev_producing = 0;

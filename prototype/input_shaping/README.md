@@ -257,7 +257,7 @@ segment into n steps per axis, the first at t1 after the tick start, then every 
 count, a reciprocal table, no division), and queues them 1 ms ahead. X steps from compare A, Y from
 compare C, each a hand-written interrupt with one step per entry (5.5 us); Z and E from compare B,
 a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
-(`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; harmonic compensation (M594) is not supported yet.
+(`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; with `FTS_HARMONICS` it shifts every step (M594), see below.
 
 simavr, MZV, worst 10 ms of stepper CPU: ring 29 %, circle 45 %, fast 48 %, diag 50 %, fast circle
 54 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 58 %, E alone at the unload speed of 32.7 kHz
@@ -283,6 +283,33 @@ out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 pr
 `M593` reports, and then clears, how often this happened since its last report: X / Y steps made
 more than 20 us late, time line shifts (of them at a resync), ticks held back, and the latest tick
 boundary and resync. The harness checks that all of these stay 0 (`run_avr.sh` with `EV_REPORT=1`).
+
+### Tone cancelling (M594) with event stepping (`FTS_EVENT` + `FTS_HARMONICS`)
+
+Every X / Y step at the time the ideal position crosses its cell boundary shifted by the M594
+table, the same thing the DDA does in `FTS_DDA_AXIS_HC` but without the 62.5 us grid. Per tick
+(`ev_hc_axis` in `fts_core.c`): the shifts so far add up to a difference of two table values, so
+the number of steps follows from the phase with one table look-up, and the phase, the electrical
+index, the reversal and the speed band (F/S/H, one axis per tick) carry over exactly as in the DDA.
+The steps of a tick are no longer evenly spaced: step k + 1 comes `dt - dd[j] q` after step k
+(`q = gain dt / 4096`), which the step interrupt works out with two 8 x 8 bit multiplications. A
+tick with two steps gets its one spacing exactly; a step that a reversal or a change of the gain left
+behind the axis is made at once.
+
+- Host test `make evhc_test` (random speeds up to the fastest, reversals, gain changes, 79 M steps):
+  every step within 0.38 us of its ideal time (rms 0.06 us), steps exact at every stop.
+- simavr: the AVR makes the host model's steps at their times (`ci/proto_tests.sh` step 8). A
+  shifted step takes 8.9 us instead of 5.5. Worst 10 ms of stepper CPU with the table on at every
+  speed: circle 66 %, 220 mm/s diagonal 73 %, 200 mm/s diagonal with E (`diagmax`) 84 %, fast circle
+  76 %. With the speed band of `hc_gate_setup.h` (off from 1700/256 steps per ms): 62 %. So keep H
+  (M594 ... H) at or below about 150 mm/s.
+- MK404, Y with `M594 Y C150 D11 R1` (`mk404/tone.py`, biggest extra tone in 1/1000 step at
+  2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
+  shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
+  (power panic and pressure advance included).
+- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (458 B left in the English build),
+  +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
+  MK404. The other builds are byte-identical. Not tried on the printer.
 
 ## Continuous integration
 
