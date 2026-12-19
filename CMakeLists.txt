@@ -731,9 +731,11 @@ if(CMAKE_CROSSCOMPILING)
     # Generate a file in a subfolder so that we can organize things a little more neatly in VS code
     set(DIR_NAME ${THIS_VAR})
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build_gen/${DIR_NAME})
-    file(WRITE ${CMAKE_CURRENT_SOURCE_DIR}/build_gen/${DIR_NAME}/CMakeLists.txt
-         "project(${DIR_NAME} VERSION ${PROJECT_VERSION})\nfw_add_variant(${THIS_VAR})"
-         )
+    # file(CONFIGURE) leaves the file alone when its content is the same: other build directories
+    # configured from this source tree would otherwise see it as changed and re-run CMake.
+    file(CONFIGURE OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/build_gen/${DIR_NAME}/CMakeLists.txt
+         CONTENT "project(${DIR_NAME} VERSION ${PROJECT_VERSION})\nfw_add_variant(${THIS_VAR})\n"
+         @ONLY)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/build_gen/${DIR_NAME})
   endforeach(THIS_VAR IN LISTS FW_VARIANTS)
 endif()

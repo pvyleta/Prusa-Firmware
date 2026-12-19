@@ -107,6 +107,7 @@ RUNS = {
     'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
     'fts_settings': ('fts', 'm593_settings.txt', []),
     'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
+    'fts_menuedit': ('fts', 'm593_menu_edit.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
@@ -149,7 +150,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -638,6 +639,12 @@ def main():
     if 'fts_menuopen' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
         check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
+              rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
+    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 43: the M593 sent after
+    # the edit wins (the menu shows it and stores nothing over it)
+    if 'fts_menuedit' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuedit'))
+        check('eeprom', 'M593 after an Hz edit in the open menu is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
     if 'fts_garbage' in done and 'stock_print' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))

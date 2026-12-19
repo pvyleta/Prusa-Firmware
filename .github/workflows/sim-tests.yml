@@ -84,7 +84,9 @@ jobs:
       # Only MK3 (and MK3_*) may lack the FTS_STEPPER option and then build and test the stock firmware only;
       # anywhere else a missing option fails rather than passing with the FTS checks silently left out.
       # "lean" (FTS_STEPPER with the optional parts compiled out) is only built and checked for size, in part 1.
-      # The builds run side by side (each links alone with LTO); a failed one prints its log.
+      # The builds run side by side (each links alone with LTO); a failed one prints its log. They are
+      # configured one after another first: every configure rewrites build_gen/<variant>/CMakeLists.txt
+      # in the source tree, and two at once could read a half-written one (unknown target MK3S_ENGLISH).
       env:
         TARGET: ${{ github.base_ref || github.ref_name }}
         PART: ${{ matrix.part }}
@@ -104,11 +106,15 @@ jobs:
         else
           echo "::error::No FTS_STEPPER option in CMakeLists.txt, but $TARGET must build it."; exit 1
         fi
-        pids=()
         for v in $builds; do
           name=${v%%:*}; flags=${v#*:}
-          ( cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
-              -DCMAKE_BUILD_TYPE=Release ${flags//,/ } && ninja -C build_$name MK3S_ENGLISH ) > build_$name.log 2>&1 &
+          cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
+            -DCMAKE_BUILD_TYPE=Release ${flags//,/ } > build_$name.log 2>&1 || { cat build_$name.log; exit 1; }
+        done
+        pids=()
+        for v in $builds; do
+          name=${v%%:*}
+          ninja -C build_$name MK3S_ENGLISH >> build_$name.log 2>&1 &
           pids+=("$!:$name")
         done
         fail=0

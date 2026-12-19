@@ -4747,10 +4747,13 @@ static void lcd_fts_shaper_menu() {
     static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
     for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
-    // show what the calibration (M957) or M593 set while the menu is open, unless edited here
-    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
-        if (fts_menu_hz[axis] == fts_menu_hz0[axis])
-            fts_menu_hz[axis] = fts_menu_hz0[axis] = (int16_t)lroundf(fts_shaper_freq[axis]);
+    // show what the calibration (M957) or M593 set while the menu is open: it wins over an edit
+    // made here before it
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const int16_t hz = (int16_t)lroundf(fts_shaper_freq[axis]);
+        if (fts_menu_hz[axis] == fts_menu_hz0[axis] || hz != fts_menu_hz0[axis])
+            fts_menu_hz[axis] = fts_menu_hz0[axis] = hz;
+    }
     MENU_BEGIN();
     ON_MENU_LEAVE(
         lcd_fts_shaper_menu_save();
