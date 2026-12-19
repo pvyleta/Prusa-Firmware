@@ -99,6 +99,7 @@
 #endif
 
 #include "Filament_sensor.h"
+#include "temptable.h"
 
 //===========================================================================
 //=============================public variables============================
@@ -209,9 +210,6 @@ static int ambient_minttemp_raw = AMBIENT_RAW_LO_TEMP;
 #ifdef AMBIENT_MAXTEMP
 static int ambient_maxttemp_raw = AMBIENT_RAW_HI_TEMP;
 #endif
-
-static void *heater_ttbl_map[EXTRUDERS] = ARRAY_BY_EXTRUDERS( (void *)HEATER_0_TEMPTABLE );
-static uint8_t heater_ttbllen_map[EXTRUDERS] = ARRAY_BY_EXTRUDERS( HEATER_0_TEMPTABLE_LEN );
 
 static float analog2temp(int raw, uint8_t e);
 static float analog2tempBed(int raw);
@@ -573,33 +571,6 @@ void manage_heater()
 #endif
 }
 
-#define PGM_RD_W(x)   (short)pgm_read_word(&x)
-
-// Piecewise linear lookup in a thermistor table of {raw ADC value, temperature} pairs sorted by
-// rising raw value (shared by the hotend, bed and ambient conversions below). Below the second
-// entry it interpolates (or extrapolates) from the first two entries; at or past the last entry it
-// returns the last temperature.
-static float temptable_lookup(const short (*tt)[2], uint8_t len, int raw) {
-    float celsius = 0;
-    uint8_t i;
-
-    for (i=1; i<len; i++)
-    {
-      if (PGM_RD_W(tt[i][0]) > raw)
-      {
-        celsius = PGM_RD_W(tt[i-1][1]) +
-          (raw - PGM_RD_W(tt[i-1][0])) *
-          (float)(PGM_RD_W(tt[i][1]) - PGM_RD_W(tt[i-1][1])) /
-          (float)(PGM_RD_W(tt[i][0]) - PGM_RD_W(tt[i-1][0]));
-        break;
-      }
-    }
-
-    // Overflow: Set to last value in the table
-    if (i == len) celsius = PGM_RD_W(tt[i-1][1]);
-
-    return celsius;
-}
 // Derived from RepRap FiveD extruder::getTemperature()
 // For hot end temperature measurement.
 static float analog2temp(int raw, uint8_t e) {
@@ -618,18 +589,19 @@ static float analog2temp(int raw, uint8_t e) {
     }
   #endif
 
-  if(heater_ttbl_map[e] != NULL)
-  {
-    return temptable_lookup((const short (*)[2])heater_ttbl_map[e], heater_ttbllen_map[e], raw);
-  }
+#ifdef THERMISTORHEATER_0
+  static_assert(EXTRUDERS == 1, "only heater 0 has a thermistor table");
+  return tt_convert<HEATER_0_TEMPTABLE>(raw);
+#else
   return ((raw * ((5.0 * 100.0) / 1024.0) / OVERSAMPLENR) * TEMP_SENSOR_AD595_GAIN) + TEMP_SENSOR_AD595_OFFSET;
+#endif
 }
 
 // Derived from RepRap FiveD extruder::getTemperature()
 // For bed temperature measurement.
 static float analog2tempBed(int raw) {
   #ifdef BED_USES_THERMISTOR
-    float celsius = temptable_lookup(BEDTEMPTABLE, BEDTEMPTABLE_LEN, raw);
+    float celsius = tt_convert<BEDTEMPTABLE>(raw);
 
 
 	// temperature offset adjustment
@@ -667,7 +639,7 @@ static float analog2tempBed(int raw) {
 #ifdef AMBIENT_THERMISTOR
 static float analog2tempAmbient(int raw)
 {
-    return temptable_lookup(AMBIENTTEMPTABLE, AMBIENTTEMPTABLE_LEN, raw);
+    return tt_convert<AMBIENTTEMPTABLE>(raw);
 }
 #endif //AMBIENT_THERMISTOR
 
