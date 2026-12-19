@@ -3966,6 +3966,8 @@ void process_commands()
         - TMC_SET_WALG
         - TMC_SET_STEP
         - TMC_SET_CHOP
+        - TMC_SET_CUR
+        - TMC_SET_CRASH
     */
 	if (false) {} // allow chaining of optional next else if blocks
 #ifdef TMC2130
@@ -4046,6 +4048,46 @@ void process_commands()
 			if (axis < 3) tmc2130_set_sg_thr(axis, (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 13, NULL, 10));
 		}
 
+    // ### TMC_SET_CRASH 0|1
+    // Crash detection off / on until the next restart or crash recovery, without touching the
+    // EEPROM (the Settings menu toggle stores it). As in stock, stealth mode has none.
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_CRASH"), 9) == 0)
+		{
+			// without a number it only reports
+			char* str_end = 0;
+			const long on = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
+			if (str_end != CMDBUFFER_CURRENT_STRING + 13) tmc2130_sg_stop_on_crash = on != 0;
+			printf_P(PSTR("crashdet %d mode %d\n"), tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
+		}
+
+    // ### TMC_SET_CUR_<axis> run [hold]
+    // Run and hold current in driver units (run 1-31, hold 0-31, as in the chopper menu) until the
+    // next restart, without touching the EEPROM. Out of range values are refused.
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_CUR_"), 8) == 0)
+		{
+			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 12);
+			axis = (axis == 'E')?3:(axis - 'X');
+			if (axis < 4)
+			{
+				// A value counts only where digits were read: a trailing space or word leaves hold as it is.
+				char* str_end = 0;
+				const long irun = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
+				char* const hold_str = str_end;
+				long ihold = strtol(hold_str, &str_end, 10);
+				if (str_end == hold_str) ihold = -1; // no hold value given
+				else if (ihold < 0) ihold = 99;      // refused below
+				if (irun >= 1 && irun <= 31 && ihold <= 31)
+				{
+					currents[axis].setiRun((uint8_t)irun);
+					if (ihold >= 0) currents[axis].setiHold((uint8_t)ihold);
+					tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
+				}
+				printf_P(PSTR("%c run %u hold %u\n"), "XYZE"[axis], currents[axis].getOriginaliRun(), currents[axis].getOriginaliHold());
+			}
+		}
+
     // ### TMC_SET_STEP_
     //  ------------------
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_STEP_"), 9) == 0)
@@ -4072,6 +4114,7 @@ void process_commands()
 				uint8_t chop1 = tmc2130_chopper_config[axis].hstr;
 				uint8_t chop2 = tmc2130_chopper_config[axis].hend;
 				uint8_t chop3 = tmc2130_chopper_config[axis].tbl;
+				uint8_t chop4 = tmc2130_chopper_config[axis].sync;
 				char* str_end = 0;
 				if (CMDBUFFER_CURRENT_STRING[14])
 				{
@@ -4083,7 +4126,12 @@ void process_commands()
 						{
 							chop2 = (uint8_t)strtol(str_end, &str_end, 10) & 15;
 							if (str_end && *str_end)
+							{
 								chop3 = (uint8_t)strtol(str_end, &str_end, 10) & 3;
+								// optional fifth value: PWM sync (ChopSync2), 0-7
+								if (str_end && *str_end)
+									chop4 = (uint8_t)strtol(str_end, &str_end, 10) & 7;
+							}
 						}
 					}
 				}
@@ -4091,6 +4139,7 @@ void process_commands()
 				tmc2130_chopper_config[axis].hstr = chop1 & 7;
 				tmc2130_chopper_config[axis].hend = chop2 & 15;
 				tmc2130_chopper_config[axis].tbl = chop3 & 3;
+				tmc2130_chopper_config[axis].sync = chop4;
 				tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
 				//printf_P(_N("TMC_SET_CHOP_%c %d %d %d %d\n"), "xyze"[axis], chop0, chop1, chop2, chop3);
 			}
