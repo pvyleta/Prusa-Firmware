@@ -84,6 +84,9 @@ float* max_feedrate = cs.max_feedrate_normal;
 // Use M201 to override by software
 uint32_t* max_acceleration_mm_per_s2 = cs.max_acceleration_mm_per_s2_normal;
 uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
+#ifdef FTS_STEPPER
+float plan_travel_accel_override;
+#endif
 
 // The current position of the tool in absolute steps
 long position[NUM_AXIS];   //rescaled from extern when axis_steps_per_mm are changed by gcode
@@ -979,6 +982,11 @@ Having the real displacement of the head, we can calculate the total movement le
   else
   {
     accel = ceil((block->steps[E_AXIS].wide ? cs.acceleration : cs.travel_acceleration) * steps_per_mm); // convert to: acceleration steps/sec^2
+#ifdef FTS_STEPPER
+    const bool accel_override = plan_travel_accel_override > 0 && !block->steps[E_AXIS].wide;
+    if (accel_override)
+      accel = ceil(plan_travel_accel_override * steps_per_mm);
+#endif
 
     #ifdef LIN_ADVANCE
     /**
@@ -1028,6 +1036,9 @@ Having the real displacement of the head, we can calculate the total movement le
     // Limit acceleration per axis
     for (uint8_t axis = 0; axis < NUM_AXIS; axis++)
     {
+#ifdef FTS_STEPPER
+      if (accel_override && axis <= Y_AXIS) continue;
+#endif
       if(block->steps[axis].wide && max_acceleration_steps_per_s2[axis] < accel)
       {
         const float max_possible = float(max_acceleration_steps_per_s2[axis]) * float(block->step_event_count.wide) / float(block->steps[axis].wide);

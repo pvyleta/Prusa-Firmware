@@ -1926,9 +1926,13 @@ uint8_t fts_shaper_type = 0;
 float fts_shaper_freq[2] = { 0, 0 };
 
 // Sends the shaper settings to the stepper.
+static bool fts_shaping_xy; // a shaper runs on both X and Y
+
 void fts_shaper_apply() {
-    if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
-                           fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
+    const bool ok = st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
+                                      fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS]);
+    fts_shaping_xy = ok && fts_shaper_type && fts_shaper_freq[X_AXIS] > 0 && fts_shaper_freq[Y_AXIS] > 0;
+    if (!ok) {
         SERIAL_ERROR_START;
         SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
     }
@@ -2862,6 +2866,20 @@ static void gcode_G80()
 {
     float XY_AXIS_FEEDRATE = (homing_feedrate[X_AXIS] * 3) / 60;
     float Z_LIFT_FEEDRATE = homing_feedrate[Z_AXIS] / 60;
+#ifdef FTS_STEPPER
+    // With a shaper on X and Y (and not in silent mode) the travel between two probe points
+    // runs shaped, faster and with a higher acceleration: the shaper leaves no ringing for the
+    // probe. The probing itself (down to the PINDA) is the stock code on the stock interrupt.
+    constexpr float MBL_FAST_TRAVEL_FEEDRATE = 200; // mm/s, still capped by M203
+    constexpr float MBL_FAST_TRAVEL_ACCEL = 3000;   // mm/s^2, X and Y not capped by M201
+    const bool fast_travel = st_fts_enabled() && fts_shaping_xy
+#ifdef TMC2130
+        && tmc2130_mode == TMC2130_MODE_NORMAL
+#endif
+        ;
+    if (fast_travel)
+        XY_AXIS_FEEDRATE = MBL_FAST_TRAVEL_FEEDRATE;
+#endif //FTS_STEPPER
     constexpr float Z_CALIBRATION_THRESHOLD_TIGHT = 0.6f; // used for 7x7 MBL
     constexpr float Z_CALIBRATION_THRESHOLD_RELAXED = 1.f; // used for 3x3 MBL
     constexpr float MESH_HOME_Z_SEARCH_FAST = 0.35f;
@@ -2991,8 +3009,12 @@ static void gcode_G80()
         const float init_z_bckp = !has_z ? MESH_HOME_Z_SEARCH : z0 + MESH_HOME_Z_SEARCH_FAST;
         if (init_z_bckp > current_position[Z_AXIS]) {
             current_position[Z_AXIS] = init_z_bckp;
+#ifndef FTS_STEPPER
             plan_buffer_line_curposXYZE(Z_LIFT_FEEDRATE);
             st_synchronize();
+#endif
+            // FTS build: Z rises during the XY move below, linearly from the height where the
+            // PINDA triggered at the last point (the stock code travels 0.35 mm higher).
         }
 
         // Move to XY position of the sensor point.
@@ -3001,7 +3023,19 @@ static void gcode_G80()
 
         world2machine_clamp(current_position[X_AXIS], current_position[Y_AXIS]);
 
+#ifdef FTS_STEPPER
+        // The block takes its path and acceleration when it is planned: the switches need to
+        // be on only for this call.
+        if (fast_travel) {
+            st_fts_set_mbl_travel(true);
+            plan_travel_accel_override = MBL_FAST_TRAVEL_ACCEL;
+        }
+#endif
         plan_buffer_line_curposXYZE(XY_AXIS_FEEDRATE);
+#ifdef FTS_STEPPER
+        st_fts_set_mbl_travel(false);
+        plan_travel_accel_override = 0;
+#endif
         st_synchronize();
         if (planner_aborted)
         {
