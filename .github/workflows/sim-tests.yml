@@ -102,14 +102,14 @@ jobs:
           [ "$size" -le 253952 ]
         fi
 
-    # ---- MK404, patched to report the stack low-water mark at exit, and its simavr to keep
-    #      interrupt flags raised while masked (as the chip does) ----
+    # ---- MK404, patched to report the stack low-water mark at exit, to count the TMC2130's
+    #      MSCNT, and its simavr to keep interrupt flags raised while masked (as the chip does) ----
     - name: Cache MK404
       id: mk404-cache
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch') }}-ubuntu-24.04
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch') }}-ubuntu-24.04
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -118,6 +118,7 @@ jobs:
         git fetch -q --depth 1 origin "$MK404_REF" && git checkout -q FETCH_HEAD
         git submodule update -q --init --recursive --depth 1
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-mscnt.patch"
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-masked-irq.patch"
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
           -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"

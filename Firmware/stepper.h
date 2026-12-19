@@ -66,6 +66,10 @@ bool st_fts_enabled();
 // from/full/max: speeds in 1/256 step per ms between which the table fades in, and from which
 // it is off again (see fts_hc_gate). False = table too large.
 bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t full, uint16_t max);
+// The table index of X or Y (0..31, one per 1/8 step): read, or set after steps the stepper did
+// not make itself (homing). Set waits for the motors to stop.
+uint8_t st_fts_hc_get_index(uint8_t axis);
+void st_fts_hc_set_index(uint8_t axis, uint8_t idx);
 // Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
 // Returns false when a shaper does not fit (frequency too low); shaping is then off.
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);

@@ -446,8 +446,11 @@ call scripts in `ci/`, which also run locally:
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
-- MK404 is pinned to one commit and built with two patches. `ci/mk404-stack.patch` prints the
-  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/simavr-masked-irq.patch` (applied
+- MK404 is pinned to one commit and built with three patches. `ci/mk404-stack.patch` prints the
+  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/mk404-mscnt.patch` makes the
+  TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip
+  does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
+  needs `R0` on Y where the printer needs `R1`. `ci/simavr-masked-irq.patch` (applied
   to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
   is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
   it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and

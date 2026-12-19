@@ -1685,6 +1685,17 @@ bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t
   CRITICAL_SECTION_END;
   return true;
 }
+
+uint8_t st_fts_hc_get_index(uint8_t axis) { return fts_hc_idx[axis]; }
+
+void st_fts_hc_set_index(uint8_t axis, uint8_t idx)
+{
+  st_synchronize();
+  CRITICAL_SECTION_START;
+  fts_hc_idx[axis] = idx;
+  fts_hc_rest();
+  CRITICAL_SECTION_END;
+}
 #endif //FTS_HARMONICS
 
 #ifdef FTS_EXCITE
