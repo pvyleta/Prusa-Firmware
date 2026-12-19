@@ -162,8 +162,10 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define EV_DIR_XOR ((INVERT_X_DIR ? 0 : 0x01) | (INVERT_Y_DIR ? 0 : 0x02) | \
                     (INVERT_Z_DIR ? 0 : 0x04) | (INVERT_E0_DIR ? 0 : 0x40))
 // The tick boundary must not be held up by more than a fraction of its 1 ms lead.
-#define FTS_EVENT_HOLD() FTS_IRQ_HOLD()
-#define FTS_EVENT_RELEASE() FTS_IRQ_RELEASE()
+// The temperature manager and the soft PWM are masked by the frame of compare B, for as long as
+// compare B is (fts_event_avr.h); here only power panic.
+#define FTS_EVENT_HOLD() const uint8_t fts_int4 = EIMSK & _BV(INT4); EIMSK &= (uint8_t)~_BV(INT4)
+#define FTS_EVENT_RELEASE() EIMSK |= fts_int4
 static void st_fts_ev_after_produce();
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
@@ -1633,6 +1635,7 @@ void st_fts_after_isr_abort()
   fts_producing = 0;
 #ifdef FTS_EVENT
   ev_producing = 0; // (quickStop has done it already)
+  TIMSK2 |= _BV(OCIE2B); // the soft PWM, if compare B had it masked
 #endif
   // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
   // so the handler gets to its EEPROM writes as soon as stock does.

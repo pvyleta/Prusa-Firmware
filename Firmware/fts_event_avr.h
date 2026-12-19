@@ -59,7 +59,7 @@ extern volatile uint8_t ev_producing, ev_in_b;
 extern volatile uint8_t fts_ev_stat[4]; // [0] ticks held back (a queue full), [1] time line shifts, [2] of them at a resync
 extern uint16_t fts_ev_late_steps;     // X / Y steps made more than EV_LATE_STEP late (interrupts were off)
 extern uint16_t fts_ev_late_max[2];   // the latest a tick boundary [0] / a step at a resync [1] ran, timer counts
-void ev_compb(void);
+void ev_compb(uint8_t m5, uint8_t m2);
 uint8_t fts_ev_idle(void);          // no step left anywhere in the queues
 int16_t fts_ev_pending(uint8_t a);  // steps counted into the position but not made (interrupts off)
 void fts_ev_flush(void);            // drop them, position back to the pins (interrupts off)
@@ -335,7 +335,12 @@ EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
 EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
 
 ; Compare B (tick boundary, Z and E steps, producer): the frame around ev_compb(). Compare B is
-; masked at once, then everything runs with interrupts on, the saving and restoring of the
+; masked at once, and with it the two long interrupts that run with interrupts on: the temperature
+; manager (Timer5 A, about 1.4 ms) and the soft PWM (Timer2 B). Whenever one of them could start
+; while compare B is masked, it would hold up the next tick by its whole length: the motion then
+; pauses (ev_shift), which is heard as a click. They are let in together with compare B only: in
+; the producer and at the return. Their masks are kept on the stack, as a nested compare B may have
+; interrupted the temperature manager, which has switched itself off. Then everything runs with interrupts on, the saving and restoring of the
 ; registers too. It is let in again only in the last instructions before reti, with interrupts
 ; off: so it never nests on a frame that is about to be dropped, and X and Y steps wait about
 ; 2.5 us for this at most. If its compare time has passed while it was masked, the compare is
@@ -350,6 +355,14 @@ __vector_18:
     lds   r24, 0x6f
     andi  r24, 0xfb                 ; ~(1 << OCIE1B)
     sts   0x6f, r24
+    lds   r24, 0x73
+    push  r24
+    andi  r24, 0xfd                 ; ~(1 << OCIE5A)
+    sts   0x73, r24
+    lds   r24, 0x70
+    push  r24
+    andi  r24, 0xfb                 ; ~(1 << OCIE2B)
+    sts   0x70, r24
     sei
     push  r25
     push  r18
@@ -367,6 +380,10 @@ __vector_18:
     push  r27
     push  r30
     push  r31
+    in    r30, 0x3d
+    in    r31, 0x3e
+    ldd   r24, Z+16                 ; TIMSK5 and TIMSK2 as they were, below the 14 registers
+    ldd   r22, Z+15
     call  ev_compb
     pop   r31
     pop   r30
@@ -402,6 +419,10 @@ __vector_18:
 1:  pop   r19
     pop   r18
     pop   r25
+    pop   r24
+    sts   0x70, r24
+    pop   r24
+    sts   0x73, r24
     pop   r24
     out   0x3f, r24
     pop   r24
@@ -528,7 +549,7 @@ static EV_NOINLINE void ev_plan_tick(void)
 
 // The producer, below everything else: compare B is let in again meanwhile (the next tick
 // boundaries, Z and E steps), and masked again before this returns.
-static EV_NOINLINE void ev_produce(void)
+static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
 {
     ev_producing = 1;
     cli();
@@ -536,10 +557,12 @@ static EV_NOINLINE void ev_produce(void)
         TIMSK1 |= _BV(OCIE1B);
         if ((int16_t)(OCR1B - TCNT1) < EV_KICK) OCR1B = TCNT1 + EV_KICK;
     }
+    TIMSK5 = m5; TIMSK2 = m2;
     sei();
     while (fts_produce()) {}
     cli();
     TIMSK1 &= (uint8_t)~_BV(OCIE1B);
+    TIMSK5 = m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = m2 & (uint8_t)~_BV(OCIE2B);
     ev_producing = 0;
     FTS_EVENT_AFTER_PRODUCE();
     sei();
@@ -551,7 +574,8 @@ static EV_NOINLINE void ev_produce(void)
 // is bounded at three: a crash stop from the hook switches compare B on again (st_isr_enable), so
 // one full nested compare B can run under it, and inside that one's producer a third that only
 // does the tick part (ev_producing is set).
-__attribute__((used)) void ev_compb(void)
+// m5, m2: TIMSK5 and TIMSK2 before the frame masked the temperature manager and the soft PWM.
+__attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
 {
     uint8_t ticked = 0;
     ev_in_b = 1;
@@ -580,7 +604,7 @@ __attribute__((used)) void ev_compb(void)
     // crash detection may stop the print (quickStop): never while the producer is half-way
     // through a segment (this is then a nested compare B inside it)
     if (ticked && !ev_producing) FTS_EVENT_TICK_HOOK();
-    if (ticked && !ev_producing) ev_produce();
+    if (ticked && !ev_producing) ev_produce(m5, m2);
 }
 
 uint8_t fts_ev_idle(void)
