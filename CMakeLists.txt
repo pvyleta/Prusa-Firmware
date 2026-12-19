@@ -406,7 +406,7 @@ if(CMAKE_CROSSCOMPILING)
   add_link_options(-mrelax)
 
   # PSTR() strings in a mergeable section: the linker keeps one copy of identical strings and of
-  # strings that end another one (-~400 B flash on MK3S). See Firmware/pstr_merge.h.
+  # strings that end another one (about -340 B flash on MK3S). See Firmware/pstr_merge.h.
   add_compile_options(
     $<$<COMPILE_LANGUAGE:C,CXX>:-include> $<$<COMPILE_LANGUAGE:C,CXX>:${CMAKE_SOURCE_DIR}/Firmware/pstr_merge.h>
     )

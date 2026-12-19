@@ -5,7 +5,7 @@
 //!
 //! avr-libc's PSTR() puts every string literal in its own .progmem.data object. The linker
 //! cannot fold identical strings or strings that are the tail of a longer one ("ok\n" and
-//! " ok\n"), which costs about 400 B on MK3S. Here PSTR() uses a section with the "aMS" flags
+//! " ok\n"), which costs about 340 B on MK3S. Here PSTR() uses a section with the "aMS" flags
 //! (allocated, mergeable, strings of 1-byte chars), like .rodata.str1.1 on other targets.
 //! The section name keeps the .progmem prefix, so the linker script still places it in the
 //! low 64 KB of flash with the other PROGMEM data.
@@ -20,7 +20,7 @@
 //!
 //! A PSTR() inside a function with vague linkage (a non-static inline function, a template)
 //! loses the section under LTO and lands in .rodata, which the AVR linker script copies to RAM.
-//! Make such functions static. The build checks for it: see check_pstr_ram in CMakeLists.txt.
+//! Make such functions static. The build checks for it: see cmake/Check_pstr_ram.cmake.
 #pragma once
 #ifndef __ASSEMBLER__
 #include <avr/pgmspace.h>
