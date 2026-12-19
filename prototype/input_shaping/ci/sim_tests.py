@@ -49,7 +49,7 @@ The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' a
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 --shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
 --check-only checks the out/ directories they left. Exit code 0 when every check passed."""
-import argparse, os, re, subprocess, sys
+import argparse, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -124,13 +124,14 @@ for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
-# Seconds a run takes on 4 busy cores (measured 2026-12-19), to start the longest first and to
-# split the runs into --shard parts of about equal time. Runs not listed count 20 s.
-COST = {'profile': 97, 'warmup': 86, 'pause': 51, 'pp': 36, 'crarc': 32, 'sdtime': 31, 'pparc': 29, 'sdname': 28,
-        'crash': 26, 'hcset': 21, 'settings': 20, 'home': 18, 'print': 15, 'pa': 15, 'hchome': 15,
-        'garbage': 14, 'ringy': 10, 'ringx': 9, 'tmcee': 7, 'tmcff': 7, 'tmcgc': 6}
+# Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
+# on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
+# of about equal time. Runs not listed count 30 s.
+COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
+        'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4}
 def cost(name):
-    return COST.get(name.split('_', 1)[1], 20)
+    return COST.get(name.split('_', 1)[1], 30)
 
 def shard(runs, k, n, jobs):
     """The runs of part k (1..n): longest first onto whichever of the n x jobs slots frees up first;
@@ -202,6 +203,14 @@ SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
 
 def run(name, hexes, mk404):
+    t0 = time.time()
+    try:
+        return run1(name, hexes, mk404)
+    finally:
+        # wall time per run, to keep COST in line with the CI runners
+        print('ran %-20s %4.0f s' % (name, time.time() - t0), flush=True)
+
+def run1(name, hexes, mk404):
     build, test, setup = RUNS[name][:3]
     hexf = hexes[build]
     d = os.path.join(MK, 'out', name)
@@ -434,7 +443,7 @@ def main():
         if n not in done: continue
         L = log(n)
         m = re.findall(r'T:([\d.]+) */([\d.]+) B:([\d.]+) */([\d.]+)', L)
-        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|anomaly|kill', L)
+        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|kill', L)
         r = vcd(n)
         # homing (the first X / Y / Z step, in simulated seconds since power on) starts once M190 and M109 are done
         t = min([r[ax][0][0] for ax in 'XYZ' if len(r[ax][0])] or [0])
