@@ -1,5 +1,6 @@
-# Keeps open pull requests mergeable. GitHub sends no event when a push to a base branch makes a pull request conflict,
-# so this runs after every push, and when a pull request is opened, pushed to or retargeted.
+# Keeps open pull requests mergeable. GitHub sends no event when a push to a base branch makes a pull request
+# conflict, so this runs after every push, for the pull requests into and from the pushed branch. It has no pull request
+# trigger: the resolve job runs Claude on the pull request's code with secrets, which only a push may start.
 #
 # check: SCRIPT lists the pull requests that conflict with their base. One that merges cleanly again loses the
 # `conflict` label. A conflicted one from this repository's owner goes to resolve; any other gets the label and a
@@ -16,12 +17,10 @@ name: PR conflicts
 on:
   push:
     branches: ["**"]
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number (empty checks every open pull request into the branch it runs on)
+        description: Pull request number (empty checks every open pull request into or from the branch it runs on)
         required: false
 
 permissions: {}
@@ -36,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: pr-conflicts-check-${{ github.event.pull_request.number || github.ref }}
+      group: pr-conflicts-check-${{ inputs.pr || github.ref }}
     permissions:
       contents: read
       pull-requests: write
@@ -44,8 +43,6 @@ jobs:
     outputs:
       resolve: ${{ steps.check.outputs.resolve }}
     steps:
-      # The script comes from the pushed branch, or from the base for a pull_request_target event: never from the
-      # pull request.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: ${{ env.SCRIPT }}
@@ -55,8 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESOLVE: "1"
-          EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
           BRANCH: ${{ github.ref_name }}
         run: |
           if [[ -n "$PR" ]]; then
@@ -64,7 +60,7 @@ jobs:
           else
             # Wait a little: GitHub starts working out mergeability only after the push.
             sleep 10
-            bash "$SCRIPT" base "$BRANCH"
+            bash "$SCRIPT" branch "$BRANCH"
           fi
 
   resolve:

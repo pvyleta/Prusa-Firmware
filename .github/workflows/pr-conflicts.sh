@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Finds open pull requests that GitHub cannot merge into their base branch. GitHub sends no event when a pull request
-# becomes conflicted, so the workflow pr-conflicts.yml runs this after every push and on pull request events.
+# becomes conflicted, so the workflow pr-conflicts.yml runs this after every push.
 #
-#   pr_conflicts.sh base <branch>       every open pull request into <branch>
+#   pr_conflicts.sh branch <branch>     every open pull request into or from <branch>
 #   pr_conflicts.sh pr <number>         one pull request
 #   pr_conflicts.sh flag <number> TEXT  label <number> and comment TEXT, so that whoever owns it hears about it
 #
-# base and pr take the label off a pull request that merges cleanly again. A conflicted one that is not labelled yet
+# branch and pr take the label off a pull request that merges cleanly again. A conflicted one that is not labelled yet
 # goes to the resolve job when it comes from this repository and its owner (RESOLVE=1), and is flagged otherwise. A
 # labelled one is left to its owner: the resolve job already failed on it, or could not try.
 # GitHub computes mergeability in the background after a push, so an unknown state is asked again for a while.
@@ -74,20 +74,22 @@ check_pr() {
 }
 
 case ${1:-} in
-  base)
+  branch)
     branch=${2:?branch}
     prs=()
-    for ((page = 1; ; page++)); do
-      mapfile -t batch < <(gh api "repos/$repo/pulls?state=open&base=$branch&per_page=100&page=$page" --jq '.[].number')
-      ((${#batch[@]})) || break
-      prs+=("${batch[@]}")
+    for query in "base=$branch" "head=${repo%%/*}:$branch"; do
+      for ((page = 1; ; page++)); do
+        mapfile -t batch < <(gh api "repos/$repo/pulls?state=open&$query&per_page=100&page=$page" --jq '.[].number')
+        ((${#batch[@]})) || break
+        prs+=("${batch[@]}")
+      done
     done
-    echo "${#prs[@]} open pull request(s) into $branch"
+    echo "${#prs[@]} open pull request(s) into or from $branch"
     for pr in "${prs[@]}"; do check_pr "$pr"; done
     ;;
   pr) check_pr "${2:?number}" ;;
   flag) flag "${2:?number}" "${3:?text}"; exit ;;
-  *) echo "usage: $0 base <branch> | pr <number> | flag <number> <text>" >&2; exit 2 ;;
+  *) echo "usage: $0 branch <branch> | pr <number> | flag <number> <text>" >&2; exit 2 ;;
 esac
 
 list=$(printf '%s\n' "${to_resolve[@]}" | jq -Rsc 'split("\n") | map(select(. != "") | tonumber)')
