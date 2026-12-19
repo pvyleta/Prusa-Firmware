@@ -1707,14 +1707,6 @@ bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
   return ok;
 }
 
-void st_fts_excite_measure(bool on, int32_t lock[2], uint16_t *ticks)
-{
-  CRITICAL_SECTION_START;
-  if (!on) { lock[0] = fts_exc_lock[0]; lock[1] = fts_exc_lock[1]; *ticks = fts_exc_ticks; }
-  fts_excite_measure(on);
-  CRITICAL_SECTION_END;
-}
-
 bool st_fts_exciting() { return fts_exciting(); }
 #endif //FTS_EXCITE
 

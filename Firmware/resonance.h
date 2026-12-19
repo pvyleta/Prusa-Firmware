@@ -9,6 +9,8 @@
 #define RES_F_MIN 5    // Hz, as Klipper's TEST_RESONANCES
 #define RES_F_MAX 135
 #define RES_POINTS (RES_F_MAX - RES_F_MIN + 1)
+#define RES_F_OFS 24        // each point is at f + RES_F_OFS / 65.536 Hz (0.366 Hz), see res_sweep()
+#define RES_F_OFS_HZ 0.366f
 
 enum {
     RES_OK = 0,
@@ -22,6 +24,7 @@ enum {
 // excitation strength accel_per_hz (mm/s^2 per Hz; Klipper's default is 75). The axis must be
 // homed and stand where it may move by about 2 / f mm either way (0.4 mm at 5 Hz).
 // out[i] (may be NULL): response at RES_F_MIN + i Hz in mm/s^2, scaled to the excitation as
-// commanded (the steps made differ from the sine by a few %, see fts_exc_lock). echo: print
+// commanded (the whole steps made differ from the sine, see fts_core.h). Each point is measured
+// at 0.37 Hz above the whole Hz (see res_sweep()). echo: print
 // every point. Takes about a minute. Returns RES_OK or an error code.
 uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, uint8_t *detail);

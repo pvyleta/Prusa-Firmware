@@ -82,6 +82,7 @@ extern float fts_shaper_freq[2];
 void fts_shaper_apply();
 void fts_shaper_store();
 void fts_shaper_load();
+const char *fts_shaper_name(uint8_t type); // in PROGMEM: "None", "ZV", "MZV", ...
 void fts_shaper_print();
 #endif //FTS_STEPPER
 

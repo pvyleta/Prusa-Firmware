@@ -47,7 +47,7 @@ static double vibr(int type, double fs, const double *psd)
     for (int z = 0; z < 3; ++z) {
         double rem = 0, all = 0;
         for (int i = 0; i < RES_POINTS; ++i) {
-            const double w = 2 * M_PI * (RES_F_MIN + i), d = zs[z] * w, wd = w * sqrt(1 - zs[z] * zs[z]);
+            const double w = 2 * M_PI * (RES_F_MIN + RES_F_OFS_HZ + i), d = zs[z] * w, wd = w * sqrt(1 - zs[z] * zs[z]);
             double S = 0, C = 0;
             for (int j = 0; j < n; ++j) { const double W = A[j] * exp(-d * (T[n - 1] - T[j])); S += W * sin(wd * T[j]); C += W * cos(wd * T[j]); }
             const double v = sqrt(S * S + C * C) / s;
@@ -88,7 +88,7 @@ static void make(const resp_t *r, double *psd, uint16_t *amp, unsigned seed)
     srand(seed);
     double m = 0, x[RES_POINTS];
     for (int i = 0; i < RES_POINTS; ++i) {
-        const double f = RES_F_MIN + i;
+        const double f = RES_F_MIN + RES_F_OFS_HZ + i;
         double v = 0;
         const double fs[2] = {r->f1, r->f2}, zs[2] = {r->z1, r->z2}, as[2] = {r->a1, r->a2};
         // belt-driven mass: acceleration made / commanded = 1 / (1 - q^2 + 2 i z q) per mode

@@ -153,20 +153,15 @@ void    fts_set_pa(uint16_t k);
 // with a continuous phase. Once the amplitude has come back to 0 the offset is exactly 0 again
 // and the excitation ends by itself: the axis stands where it started.
 // Call with interrupts disabled. fts_flush() stops it at once.
-#define FTS_EXC_RAMP 64u
+#define FTS_EXC_RAMP 64u // fts_excite() shifts by 6
 void    fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp);
 uint8_t fts_exciting(void);
-// The steps are whole steps, so with a few steps of amplitude the motion made differs from the
-// sine by up to ~20 %. While on, the producer correlates the step position with the sine:
-// fts_exc_lock[0] += x * sin >> 8, [1] the same with cos, fts_exc_ticks counts the ticks (x in
-// steps from where the excitation started, sin/cos at 32767). Amplitude made, in steps:
-// 2 * hypot(lock[0], lock[1]) / ticks * 256 / 32767, over whole cycles. on = 1 clears them.
-// Call with interrupts disabled.
-void    fts_excite_measure(uint8_t on);
+// The steps are whole steps: with a few steps of amplitude A the motion made is a staircase
+// whose fundamental is (4 / pi) * sum over k >= 1 with k - 1/2 < A of sqrt(1 - ((k - 1/2) / A)^2),
+// not A (host/exc_test.c: within 5 % at the sweep's frequencies, which are kept off whole Hz so
+// that they do not lock to the 1 ms tick).
 // sin(ph * 2 pi / 65536) * 32767 (table of 256 steps per cycle)
 int16_t fts_sine(uint16_t ph);
-extern int32_t  fts_exc_lock[2];
-extern uint16_t fts_exc_ticks;
 #endif
 
 // Step position. Updated at tick boundaries, so it trails the pins by less than 1 ms.

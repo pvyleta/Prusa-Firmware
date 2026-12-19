@@ -50,22 +50,14 @@ uint8_t adxl345_read_xyz(int16_t a[3])
 bool st_fts_excite(uint8_t axis, uint16_t dph, uint16_t amp)
 {
     cur_axis = axis; fr = dph * 1000.0 / 65536; on = amp != 0;
-    // how much of the sine whole steps make: worse at a few steps of amplitude
-    made_ratio = amp / 256.0 < 3 ? 0.8 : 0.95;
+    // whole steps: the staircase's fundamental (fts_core.h), what the firmware corrects for
+    const double A = amp / 256.0;
+    double b1 = 0;
+    for (double x = 0.5; x < A; x += 1) b1 += sqrt(1 - (x / A) * (x / A));
+    made_ratio = amp ? b1 * 4 / M_PI / A : 1;
     return true;
 }
 bool st_fts_exciting() { return on; }
-static double meas_t0, meas_amp;
-void st_fts_excite_measure(bool start, int32_t lock[2], uint16_t *ticks)
-{
-    if (start) { meas_t0 = t_ms; return; }
-    *ticks = (uint16_t)(t_ms - meas_t0);
-    // made = |lock| * 512 * 256 / 32767 / ticks, in 1/256 step
-    const double amp = accel_cmd * cs.axis_steps_per_mm[cur_axis] * 256 / (4 * M_PI * M_PI * (fr));
-    meas_amp = (amp > 32000 ? 32000 : amp) * made_ratio;
-    const double l = meas_amp * *ticks * 32767 / (512.0 * 256);
-    lock[0] = (int32_t)lround(l * 0.6); lock[1] = (int32_t)lround(l * 0.8);
-}
 int16_t fts_sine(uint16_t ph) { return (int16_t)lround(32767 * sin(2 * M_PI * (ph >> 8) / 256)); }
 
 int main()
@@ -80,7 +72,7 @@ int main()
         double worst = 0; int wf = 0;
         for (int i = 0; i < RES_POINTS; ++i) {
             const int f = RES_F_MIN + i;
-            const double e = expect(round(f * 65.536) / 65.536), err = fabs(out[i] / e - 1);
+            const double e = expect((round(f * 65.536) + RES_F_OFS) / 65.536), err = fabs(out[i] / e - 1);
             if (err > worst) { worst = err; wf = f; }
             if (err > 0.03 && fabs(out[i] - e) > 40) { /* 3 % or one count (3.9 mg) */ printf("FAIL %c %d Hz: %u vs %.0f mm/s2\n", 'X' + axis, f, out[i], e); fail = 1; }
         }

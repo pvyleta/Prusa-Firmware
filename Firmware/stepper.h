@@ -75,8 +75,6 @@ bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_
 // a move was queued meanwhile. amp 0 ramps down and ends it, back at the start position.
 bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp);
 bool st_fts_exciting();
-// on: clear and start the correlation of the steps made with the sine; off: stop and read it.
-void st_fts_excite_measure(bool on, int32_t lock[2], uint16_t *ticks);
 #endif
 #else
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  TIMSK1 |= (1<<OCIE1A)

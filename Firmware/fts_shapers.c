@@ -53,7 +53,7 @@ static void make_pulses(uint8_t type, float freq, float zeta, pulses_t *p)
 }
 
 #if defined(FTS_EXCITE) || defined(FTS_STANDALONE)
-uint8_t fts_shaper_pulses(uint8_t type, float freq, float zeta, float a[5], float t[5])
+__attribute__((noinline, noclone)) uint8_t fts_shaper_pulses(uint8_t type, float freq, float zeta, float a[5], float t[5])
 {
     pulses_t p;
     make_pulses(type, freq, zeta, &p);

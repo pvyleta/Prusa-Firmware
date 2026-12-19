@@ -1942,43 +1942,10 @@ static void gcode_M955() {
 #endif //ACCEL_ADXL345
 
 #ifdef FTS_EXCITE
-static uint16_t res_amp[RES_POINTS]; // one axis' response, then its power (res_fit)
-
-static const char res_type_names[] PROGMEM = "ZV\0MZV\0ZVD\0EI\0" "2HUMP_EI\0" "3HUMP_EI";
-static const char *res_type_name(uint8_t type) {
-    const char *n = res_type_names;
-    while (--type) n += strlen_P(n) + 1;
-    return n;
-}
-
-// Sweeps one axis (Klipper's excitation, 75 mm/s^2 per Hz unless given) and fits every shaper
-// type to it (printed). Returns RES_OK or the sweep's error (printed).
-static uint8_t res_measure(uint8_t axis, uint8_t accel, res_fit_t *fit) {
-    uint8_t detail;
-    const uint8_t r = res_sweep(axis, accel, res_amp, true, &detail);
-    if (r != RES_OK) { SERIAL_ERROR_START; printf_P(PSTR("Resonance sweep failed: %d/%d\n"), r, detail); return r; }
-    res_fit(res_amp, RES_POINTS, fit);
-    for (uint8_t t = 1; t <= FTS_SHAPER_LAST; ++t)
-        printf_P(PSTR("Shaper %c %S: %u.%u Hz, vibrations %u %%, smoothing %u um\n"), 'X' + axis, res_type_name(t),
-                 fit[t - 1].freq10 / 10, fit[t - 1].freq10 % 10, fit[t - 1].vibr, (uint16_t)(fit[t - 1].smooth * 1000));
-    return RES_OK;
-}
-
-// M956 X|Y [A<mm/s^2 per Hz>]: resonance sweep of one axis with the ADXL345, prints the
-// response per Hz and the best frequency of every shaper type. The axis must be homed; it
-// moves by up to about 0.4 mm either way.
-static void gcode_M956() {
-    uint8_t axis;
-    if (code_seen('X')) axis = X_AXIS; else if (code_seen('Y')) axis = Y_AXIS; else return;
-    const int16_t a = code_seen('A') ? code_value_short() : 75;
-    if (!axis_known_position[axis]) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("M956: home the axis first"); return; }
-    res_fit_t fit[FTS_SHAPER_LAST];
-    res_measure(axis, a < 10 ? 10 : a > 200 ? 200 : (uint8_t)a, fit);
-}
-
-// M957: input shaper calibration (LCD wizard, also from the menu). Homes X and Y, moves to the
-// bed centre, measures X with the sensor on the extruder and Y with it on the bed, picks a
-// shaper with Klipper's method and offers to save it (Settings > Input shaper, EEPROM).
+// M957: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
+// X and Y, moves to the bed centre, sweeps X with the sensor on the extruder and Y with it on the
+// bed (the response per Hz goes to the serial log), picks a shaper with Klipper's method and
+// saves it if confirmed.
 static void __attribute__((noinline)) res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]);
 static void gcode_M957() {
     res_fit_t fit[2][FTS_SHAPER_LAST]; // here: the AVR reaches only 63 bytes of a frame directly
@@ -1986,29 +1953,30 @@ static void gcode_M957() {
 }
 
 static void res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]) {
-    uint8_t id;
-    const uint8_t s = adxl345_init(0x0C, &id);
-    adxl345_stop();
-    if (s != ADXL345_OK) { lcd_show_fullscreen_message_and_wait_P(PSTR("No ADXL345 found (M955)")); return; }
+    static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
     lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on extruder"));
     gcode_G28(true, true, false);
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
-    st_synchronize();
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         if (axis == Y_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
         lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
-        if (res_measure(axis, 75, fit[axis]) != RES_OK) {
+        uint8_t detail;
+        const uint8_t r = res_sweep(axis, 75, amp, true, &detail);
+        if (r != RES_OK) {
+            printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
             lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
             lcd_update_enable(true);
             return;
         }
+        res_fit(amp, RES_POINTS, fit[axis]);
     }
     const uint8_t t = res_pick(fit[X_AXIS], fit[Y_AXIS]);
     const float fx = fit[X_AXIS][t - 1].freq10 * 0.1f, fy = fit[Y_AXIS][t - 1].freq10 * 0.1f;
+    printf_P(PSTR("Shaper %S X %.1f Y %.1f Hz\n"), fts_shaper_name(t), (double)fx, (double)fy);
     lcd_clear();
-    lcd_printf_P(PSTR("%S X%.1f Y%.1f\nSave?"), res_type_name(t), (double)fx, (double)fy);
+    lcd_printf_P(PSTR("%S X%.1f Y%.1f\nSave?"), fts_shaper_name(t), (double)fx, (double)fy);
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = t;
         fts_shaper_freq[X_AXIS] = fx;
@@ -7940,23 +7908,6 @@ void process_commands()
         gcode_M955();
     break;
 #ifdef FTS_EXCITE
-    /*!
-    ### M956 - Resonance sweep
-    Build options ACCEL_ADXL345 and FTS_STEPPER. Shakes one axis with a sine, 5 to 135 Hz in 1 Hz steps
-    (about a minute), and prints the ADXL345's response at each frequency in mm/s^2 and the best
-    frequency of every shaper type for it (Klipper's method). The axis must be homed and is left
-    where it was. A shaper that is set is off during the sweep.
-    #### Usage
-
-        M956 X|Y [ A ]
-
-    #### Parameters
-    - `X`, `Y` - Axis to test
-    - `A` - Excitation in mm/s^2 per Hz, 10 to 200 (default 75, as Klipper's accel_per_hz)
-    */
-    case 956:
-        gcode_M956();
-    break;
 
     /*!
     ### M957 - Input shaper calibration

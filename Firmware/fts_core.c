@@ -496,10 +496,6 @@ static uint8_t  exc_axis;
 static uint16_t exc_phase, exc_dphase;
 static uint16_t exc_amp, exc_target, exc_rate; // 1/256 step; exc_rate: change per tick
 static int32_t  exc_pos;                       // offset handed on so far, 1/256 step
-static uint8_t  exc_meas;
-static int32_t  exc_home;                      // step position where it started
-int32_t  fts_exc_lock[2];
-uint16_t fts_exc_ticks;
 
 int16_t fts_sine(uint16_t ph)
 {
@@ -517,22 +513,15 @@ void fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
     if (!exc_on) {
         if (!amp) return;
         exc_axis = axis; exc_phase = 0; exc_amp = 0; exc_pos = 0;
-        exc_home = fts_position[axis];
     }
     exc_dphase = dphase;
     exc_target = amp;
-    const uint16_t d = (exc_amp > amp ? exc_amp - amp : amp - exc_amp) / FTS_EXC_RAMP;
+    const uint16_t d = (exc_amp > amp ? exc_amp - amp : amp - exc_amp) >> 6; // FTS_EXC_RAMP
     exc_rate = d ? d : 1;
     exc_on = 1;
 }
 
 uint8_t fts_exciting(void) { return exc_on; }
-
-void fts_excite_measure(uint8_t on)
-{
-    if (on) { fts_exc_lock[0] = fts_exc_lock[1] = 0; fts_exc_ticks = 0; }
-    exc_meas = on;
-}
 
 static void exc_tick(void)
 {
@@ -543,15 +532,6 @@ static void exc_tick(void)
     const int16_t v = (int16_t)(p - exc_pos);
     exc_pos = p;
     gen_d[exc_axis] += v;
-    if (exc_meas && fts_exc_ticks != 0xFFFF) {
-        // the step position (it trails the sine by the pipeline delay: a phase only)
-        int32_t x;
-        FTS_ATOMIC { x = fts_position[exc_axis]; }
-        const int16_t xs = (int16_t)(x - exc_home);
-        fts_exc_lock[0] += ((int32_t)xs * fts_sine(exc_phase)) >> 8;
-        fts_exc_lock[1] += ((int32_t)xs * fts_sine(exc_phase + 0x4000)) >> 8;
-        ++fts_exc_ticks;
-    }
     if (!exc_amp && !p) exc_on = 0; // back where it started
 }
 #endif

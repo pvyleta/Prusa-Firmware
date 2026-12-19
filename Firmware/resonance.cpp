@@ -87,22 +87,20 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     for (uint8_t f = RES_F_MIN; f <= RES_F_MAX && res == RES_OK; ++f) {
         uint32_t amp = ka / f;
         if (amp > 32000) amp = 32000;
-        dph = (uint16_t)(((uint32_t)f * 8389 + 64) >> 7); // f * 65.536
+        // f + 0.37 Hz: a whole-Hz frequency can lock to the 1 ms tick (125 Hz = 8 ticks), which makes
+        // the whole-step staircase differ from the model below by up to 16 %
+        dph = (uint16_t)(((uint32_t)f * 8389 + 64) >> 7) + RES_F_OFS; // f * 65.536 + 0.37 Hz
         if (!st_fts_excite(axis, dph, (uint16_t)amp)) { res = RES_ERR_MOVE; break; }
         const uint32_t sdph = dph * q;
         // whole cycles, at least 2 and about 0.25 s, in samples
         const uint8_t cyc = f < 8 ? 2 : (uint8_t)((f + 3) / 4);
         const uint16_t h = (uint16_t)(sdph >> 16);
         const uint16_t n = (uint16_t)(((uint32_t)cyc * 65536 + h / 2) / h);
-        int32_t lock[2]; uint16_t ticks;
         for (uint8_t tries = 0; ; ) {
             // settle: the ramp and the delay line at the start, the transient of the step otherwise
             res_drop((f == RES_F_MIN ? 200 : 100) + 1000 / f, &lost);
             if (!st_fts_exciting()) { res = RES_ERR_STOPPED; break; }
-            st_fts_excite_measure(true, lock, &ticks);
-            const bool ok = res_lockin(n, sdph);
-            st_fts_excite_measure(false, lock, &ticks);
-            if (ok) break;
+            if (res_lockin(n, sdph)) break;
             if (++tries == 3) { res = RES_ERR_DATA; break; }
         }
         if (res != RES_OK) break;
@@ -110,10 +108,11 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
         float p = 0;
         for (uint8_t j = 0; j < 3; ++j) p += (float)r_si[j] * r_si[j] + (float)r_co[j] * r_co[j];
         const float acc = sqrtf(p) * (2 * 38.26f / 128) / n;
-        // amplitude made in 1/256 step (see fts_exc_lock) against the one commanded
-        const float made = ticks ? sqrtf((float)lock[0] * lock[0] + (float)lock[1] * lock[1]) * (512.f * 256 / 32767) / ticks : 0;
-        float k = made > 0 ? amp / made : 1;
-        if (k > 2) k = 2; else if (k < 0.5f) k = 0.5f;
+        // the whole-step staircase of A sin: fundamental (4 / pi) sum sqrt(1 - ((k - 1/2) / A)^2) (fts_core.h)
+        // in 1/256 step: sum sqrt(amp^2 - x^2), x = 128, 384, ... below amp
+        uint32_t made = 0;
+        for (uint16_t x = 128; x < amp; x += 256) made += (uint16_t)sqrtf((float)(amp * amp - (uint32_t)x * x));
+        const float k = made ? (float)(amp * amp) * ((float)M_PI / 1024) / made : 1; // A / made, A = amp / 256
         float v = acc * k;
         if (v > 65535.f) v = 65535.f;
         if (out) out[f - RES_F_MIN] = (uint16_t)v;
