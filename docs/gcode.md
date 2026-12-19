@@ -30,7 +30,7 @@ menu stores the same settings.
 | `TMC_SG_START_<axis>`, `TMC_SG_STOP` | | stallGuard read-out |
 | `M914` / `M915` | `P` store, `R` back to stored | Normal / stealth mode (stock) |
 | `M907` | `X Y Z E` in mA | Run and hold current to the same value (stock) |
-| `M910`-`M918` | | TMC service codes (stock, enabled in this fork) |
+| `M913` | | Prints the motor currents (stock) |
 
 Stepper types can only be changed in the menu: they change microsteps, steps/mm and chopper defaults
 together. For a RAM-only test, `M350` and `M92` change microsteps and steps/mm.

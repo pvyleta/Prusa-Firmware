@@ -11,7 +11,7 @@ title: Getting started
 | Build | CMake options | For whom |
 |---|---|---|
 | Stock stepper | none | Only 0.9° motors and driver tuning. Closest to stock. |
-| Input shaping | `-DFTS_STEPPER=ON` | Input shaping and pressure advance. A good default. |
+| Input shaping | `-DFTS_STEPPER=ON` | Input shaping and pressure advance. Pressure advance and power panic on the new stepper have only run in the simulator so far. |
 | Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON` | Adds step timing without the 62.5 µs grid. |
 | Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=1` | Adds `M594` tone cancelling. |
 
@@ -36,7 +36,9 @@ ninja -C build MK3S_ENGLISH
    microsteps and chopper defaults and stores them; nothing else needs a rebuild.
 2. If you built with `FTS_STEPPER`: set your resonance frequencies in Settings > Input shaping, or
    with `M593 T2 X<Hz> Y<Hz>` and `M500`. Without frequencies the new stepper runs with no shaper.
-3. Keep your slicer's `M900 K` value: it means the same on the new stepper.
+3. Your slicer's `M900 K` value means the same on the new stepper. Pressure advance and power panic
+   recovery on the new stepper have only run in the simulator so far: `M900 K0` turns pressure advance off,
+   and `M593 S0` puts print moves back on the stock stepper with stock Linear Advance.
 
 ## Going back to stock firmware
 

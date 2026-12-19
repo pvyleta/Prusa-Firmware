@@ -17,7 +17,8 @@ See [0.9° steppers and driver tuning](steppers.md#linearity-correction): consta
 
 The plain new stepper makes steps on a 62.5 µs grid. `FTS_EVENT` drops the grid: every X and Y step comes
 from its own timer interrupt at its exact time (within about 1 µs, up to 10 µs when X and Y fall due
-together). It also uses less CPU than the earlier `FTS_FINE` option. Runs on the author's printer.
+together). It also uses less CPU than the earlier `FTS_FINE` option. On the author's printer since 2026-12-19
+(test build 12, together with `FTS_HARMONICS`): motion and sound tests without filament, no print yet.
 
 ## Tone cancelling (`FTS_HARMONICS`, `M594`)
 
@@ -30,13 +31,25 @@ resonance.
 cancel the 1st and 2nd harmonic:
 
 ```
-M594 Y C150 D11 R1          ; 2nd harmonic, amplitude 0.150 step, phase 11°, angle falls with position
-M594 Y C150 D11 R1 F45 S50 H110   ; same, faded in from 45 to 50 mm/s and off from 110 mm/s
+M594 Y C100 D8 R1           ; 2nd harmonic, amplitude 0.100 step, phase 8°, angle falls with position
+M594 Y C100 D8 R1 F45 S50 H110    ; same, faded in from 45 to 50 mm/s and off from 110 mm/s
 ```
 
-Results on Y (2nd harmonic only): 50 mm/s 9.1 dB quieter, 60 mm/s 4.8 dB quieter, little change at most
-other speeds, but louder at 20-30 mm/s on the plain 62.5 µs grid. That is why `FTS_HARMONICS` belongs
-together with `FTS_EVENT`, which makes the shifted steps exactly.
+Results on Y, 2nd harmonic only:
+
+| Y speed | grid build (`M594 Y C150 D11 R1`) | `FTS_EVENT` build (`M594 Y C100 D8 R1`) |
+|---|---|---|
+| 30 mm/s | 9.8 dB louder | 0.8 dB quieter |
+| 40 mm/s | 0.3 dB quieter | 4.8 dB quieter |
+| 50 mm/s | 9.1 dB quieter | 21.1 dB quieter |
+| 60 mm/s | 4.8 dB quieter | 13.8 dB quieter |
+| 80 mm/s | 0.1 dB quieter | 6.0 dB quieter |
+| 100 mm/s | 0.7 dB quieter | 1.8 dB quieter |
+| 130 mm/s | 2.4 dB louder | 0.3 dB quieter |
+
+On the plain 62.5 µs grid the shifted steps get rounded and make new tones at low speed. With `FTS_EVENT`,
+which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
+together with `FTS_EVENT`. The two columns were measured on different days with different settings.
 
 Limits: only on axes at 8 microsteps (0.9° motors), RAM only (send it again after homing), and keep H at
 or below about 150 mm/s with `FTS_EVENT` because of CPU time. Finding the amplitude and phase for your

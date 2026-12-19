@@ -281,7 +281,8 @@ What the firmware part adds (stepper.cpp):
 
 Cost against `FTS_STEPPER` alone (avr-gcc 15): +4,002 B flash, +218 B RAM. MK404: all 28 checks of
 `ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,286 B of stack never touched).
-Not tried on the printer.
+On the printer since 2026-12-19 (with `FTS_HARMONICS`, test build 12: stepper branch 6bf7d862, avr-gcc 15):
+motion and sound tests without filament, no print yet; see below for the sound results.
 Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
 out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
 `M593` reports, and then clears, how often this happened since its last report: X / Y steps made
@@ -318,7 +319,11 @@ behind the axis is made at once.
 - Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (when added; since #58, #59 and #62 the English
   build only fits with `FW_SIZE_OPT=1`, 6,140 B free),
   +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
-  MK404. The other builds are byte-identical. Not tried on the printer.
+  MK404. The other builds are byte-identical.
+- On the printer (test build 12, 2026-12-19, motion without filament, microphone next to the printer):
+  `M594 Y C100 D8 R1` with no speed band, Y total level off / on in dB: 30 mm/s -75.8 / -76.6, 40 -72.9 / -77.7,
+  50 -46.2 / -67.3, 60 -62.5 / -76.3, 80 -70.2 / -76.2, 100 -60.0 / -61.8, 130 -64.5 / -64.2. The low-speed tones of the
+  62.5 us grid are gone; the 1x tone at 100 mm/s (310 Hz) is now the loudest and C / D cannot reach it.
 
 ### CPU time of the tick (compare B)
 
