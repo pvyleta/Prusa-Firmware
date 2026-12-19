@@ -49,7 +49,10 @@ void eeprom_init()
     // initialize custom mendel name in eeprom
     if (eeprom_read_byte((uint8_t*)EEPROM_CUSTOM_MENDEL_NAME) == EEPROM_EMPTY_VALUE) {
         //SERIAL_ECHOLN("Init Custom Mendel Name");
-        eeprom_update_block_notify(CUSTOM_MENDEL_NAME, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME, sizeof(CUSTOM_MENDEL_NAME));
+        // The slot holds MAX_CUSTOM_MENDEL_NAME_LENGTH bytes and EEPROM_FILENAME_EXTENSION follows
+        // it: a 17 character name with its NUL would overwrite the first letter of the extension.
+        eeprom_update_block_notify(CUSTOM_MENDEL_NAME, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME,
+            sizeof(CUSTOM_MENDEL_NAME) < MAX_CUSTOM_MENDEL_NAME_LENGTH ? sizeof(CUSTOM_MENDEL_NAME) : MAX_CUSTOM_MENDEL_NAME_LENGTH);
     } //else SERIAL_ECHOLN("Found Custom Mendel Name");
 
 #ifdef PINDA_TEMP_COMP
