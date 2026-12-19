@@ -781,65 +781,76 @@ FORCE_INLINE void stepper_check_endstops()
 
 FORCE_INLINE void stepper_tick_lowres()
 {
-  for (uint8_t i=0; i < step_loops; ++ i) { // Take multiple steps per interrupt (For high speed moves)
-    MSerial.checkRx(); // Check for serial chars.
-    // Step in X axis
-    counter[X_AXIS].lo += current_block->steps[X_AXIS].lo;
-    if (counter[X_AXIS].lo > 0) {
+  // The block, the counters and the step counts stay in registers for the whole loop (gcc reloads
+  // globals after every step pin write otherwise); count_position and step_events_completed are
+  // written once after it. Nothing reads them in between: this interrupt does not re-enable
+  // interrupts, and the crash detection in isr() runs after this.
+  block_t *const blk = current_block;
+  const uint16_t sec = blk->step_event_count.lo;
+  int16_t cx = counter[X_AXIS].lo, cy = counter[Y_AXIS].lo, cz = counter[Z_AXIS].lo, ce = counter[E_AXIS].lo;
+  uint16_t done = step_events_completed.lo;
+  uint8_t nx = 0, ny = 0, nz = 0, ne = 0;
+  for (uint8_t i = step_loops; i; --i) { // Take multiple steps per interrupt (For high speed moves)
+    if (MSerial.rxPending()) MSerial.checkRx(); // Check for serial chars.
+    cx += blk->steps[X_AXIS].lo;
+    if (cx > 0) {
       STEP_NC_HI(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_HI(X_DUP_AXIS);
 #endif //DEBUG_XSTEP_DUP_PIN
-      counter[X_AXIS].lo -= current_block->step_event_count.lo;
-      count_position[X_AXIS]+=count_direction[X_AXIS];
+      cx -= sec; ++nx;
       FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
 #endif //DEBUG_XSTEP_DUP_PIN
     }
-    // Step in Y axis
-    counter[Y_AXIS].lo += current_block->steps[Y_AXIS].lo;
-    if (counter[Y_AXIS].lo > 0) {
+    cy += blk->steps[Y_AXIS].lo;
+    if (cy > 0) {
       STEP_NC_HI(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_HI(Y_DUP_AXIS);
 #endif //DEBUG_YSTEP_DUP_PIN
-      counter[Y_AXIS].lo -= current_block->step_event_count.lo;
-      count_position[Y_AXIS]+=count_direction[Y_AXIS];
+      cy -= sec; ++ny;
       FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
 #endif //DEBUG_YSTEP_DUP_PIN
     }
-    // Step in Z axis
-    counter[Z_AXIS].lo += current_block->steps[Z_AXIS].lo;
-    if (counter[Z_AXIS].lo > 0) {
+    cz += blk->steps[Z_AXIS].lo;
+    if (cz > 0) {
       STEP_NC_HI(Z_AXIS);
-      counter[Z_AXIS].lo -= current_block->step_event_count.lo;
-      count_position[Z_AXIS]+=count_direction[Z_AXIS];
+      cz -= sec; ++nz;
       STEP_NC_LO(Z_AXIS);
     }
-    // Step in E axis
-    counter[E_AXIS].lo += current_block->steps[E_AXIS].lo;
-    if (counter[E_AXIS].lo > 0) {
+    ce += blk->steps[E_AXIS].lo;
+    if (ce > 0) {
 #ifndef LIN_ADVANCE
       STEP_NC_HI(E_AXIS);
-#endif /* LIN_ADVANCE */
-      counter[E_AXIS].lo -= current_block->step_event_count.lo;
-      count_position[E_AXIS] += count_direction[E_AXIS];
-#ifdef LIN_ADVANCE
-      e_steps += count_direction[E_AXIS];
-#else
+#endif
+      ce -= sec; ++ne;
+#ifndef LIN_ADVANCE
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
       fsensor.stStep(count_direction[E_AXIS] < 0);
-#endif //defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
+#endif
       STEP_NC_LO(E_AXIS);
 #endif
     }
-    if(++ step_events_completed.lo >= current_block->step_event_count.lo)
+    if (++done >= sec)
       break;
+  }
+  counter[X_AXIS].lo = cx; counter[Y_AXIS].lo = cy; counter[Z_AXIS].lo = cz; counter[E_AXIS].lo = ce;
+  step_events_completed.lo = done;
+  if (nx) count_position[X_AXIS] += count_direction[X_AXIS] < 0 ? -(int8_t)nx : (int8_t)nx;
+  if (ny) count_position[Y_AXIS] += count_direction[Y_AXIS] < 0 ? -(int8_t)ny : (int8_t)ny;
+  if (nz) count_position[Z_AXIS] += count_direction[Z_AXIS] < 0 ? -(int8_t)nz : (int8_t)nz;
+  if (ne) {
+    const int8_t de = count_direction[E_AXIS] < 0 ? -(int8_t)ne : (int8_t)ne;
+    count_position[E_AXIS] += de;
+#ifdef LIN_ADVANCE
+    e_steps += de;
+#endif
   }
 }
 
