@@ -286,7 +286,7 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 ex=$(make -s exc_test 2>&1) || fail=1
 ex=$(echo "$ex" | tail -1)
 sw=$(make -s swap_test 2>&1) || fail=1
-sw=$(echo "$sw" | grep -E "^(change|hand-over|plain|live|FAIL)")
+sw=$(echo "$sw" | grep -E "^(change|hand-over|plain|quick|live|FAIL)")
 bx=$(make -s bench_exc 2>&1) || fail=1
 bx=$(echo "$bx" | grep -v Loaded)
 rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1

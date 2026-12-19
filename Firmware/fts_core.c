@@ -1176,6 +1176,8 @@ void fts_flush(void)
 {
 #ifdef FTS_EXCITE
     exc_on = 0;
+    // a pending or running change takes effect: with the delay lines cleared a plain swap is exact
+    for (uint8_t a = 0; a < 2; ++a) if (swap_age[a] != SWAP_NONE) taps[a] = taps_new[a];
     swap_age[0] = swap_age[1] = SWAP_NONE;
     swap_any = 0;
     quiet[0] = quiet[1] = 255; // the delay lines are cleared below

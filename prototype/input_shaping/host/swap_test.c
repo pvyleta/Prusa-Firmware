@@ -8,6 +8,7 @@
 //   taps that moved: 40 <-> 35 Hz within 25 % of the peak speed and 2 steps of the shapers'
 //   paths, an M74 step (40 <-> 39.5 Hz) within 3 % and on the paths.
 // - A plain tap swap while moving loses steps, so the first check can see a loss.
+// - A quick stop (fts_flush) while a change is pending still installs it.
 // - A change that would move Z/E's delay (Y at 12 Hz) is refused with 2.
 // Build and run: make swap_test
 #include <stdio.h>
@@ -136,6 +137,20 @@ int main(void)
     const long plain = run(40, 35, 2, 0, 0);
     printf("plain swap while moving: ends %ld steps off\n", plain);
     if (!plain) { printf("FAIL plain swap kept the steps: the test can't see a loss\n"); fail = 1; }
+    // a quick stop (fts_flush) while the change is pending: the new taps still take effect
+    {
+        fts_taps_t t0[FTS_NUM_AXIS], t1[FTS_NUM_AXIS];
+        fts_init();
+        fts_compute_taps(2, 50, 2, 40, 0.1f, t0); fts_set_taps(t0);
+        fts_compute_taps(2, 50, 2, 39.5f, 0.1f, t1);
+        fts_excite(1, (uint16_t)(27.3 * 65.536), 50 * 256);
+        for (int i = 0; i < 100; ++i) tick();
+        if (fts_set_taps_live(t1) != 1) { printf("FAIL live change refused\n"); fail = 1; }
+        fts_flush();
+        const int kept = !memcmp(&taps[1], &t1[1], sizeof(t1[1]));
+        printf("quick stop with a change pending: new taps %s\n", kept ? "taken" : "LOST");
+        if (!kept) fail = 1;
+    }
     fts_taps_t t[FTS_NUM_AXIS];
     fts_init();
     fts_compute_taps(2, 50, 2, 40, 0.1f, t); fts_set_taps(t);
