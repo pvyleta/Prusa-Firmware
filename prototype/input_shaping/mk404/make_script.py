@@ -41,7 +41,10 @@ if sd:
     # A script time-out is at most 134 s (2^31 AVR cycles), heating up takes longer: give it a
     # minute, then wait for homing, for every 20 % of progress the file reports (M73) and the end.
     pct = sorted({int(p) for p in re.findall(r'^M73 P(\d+)', open(src).read(), re.M) if int(p) % 20 == 0 and int(p) > 0})
-    s += send('M23 ' + sd) + send('M24') + ['Board::WaitMs(60000)', 'Serial0::WaitForLineContains(tmc2130_home_exit)'] + \
+    # A preheated printer (Heater_*::SetTemp before boot) homes within seconds: no minute to wait.
+    warm = any(p.startswith('Heater_') for p in pokes)
+    s += send('M23 ' + sd) + send('M24') + ([] if warm else ['Board::WaitMs(60000)']) + \
+         ['Serial0::WaitForLineContains(tmc2130_home_exit)'] + \
          ['Serial0::WaitForLineContains(NORMAL MODE: Percent done: %d;)' % p for p in pct] + \
          ['Serial0::WaitForLineContains(Done printing file)']
 else:

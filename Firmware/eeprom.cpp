@@ -54,6 +54,16 @@ void eeprom_init()
         eeprom_update_block_notify(CUSTOM_MENDEL_NAME, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME,
             sizeof(CUSTOM_MENDEL_NAME) < MAX_CUSTOM_MENDEL_NAME_LENGTH ? sizeof(CUSTOM_MENDEL_NAME) : MAX_CUSTOM_MENDEL_NAME_LENGTH);
     } //else SERIAL_ECHOLN("Found Custom Mendel Name");
+#ifdef CUSTOM_MENDEL_NAME_OLD
+    else {
+        // the fork's earlier default name becomes the new one (M115 MACHINE_TYPE); any other stored name stays
+        char name[MAX_CUSTOM_MENDEL_NAME_LENGTH];
+        eeprom_read_block(name, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME, MAX_CUSTOM_MENDEL_NAME_LENGTH);
+        if (strncmp_P(name, PSTR(CUSTOM_MENDEL_NAME_OLD), MAX_CUSTOM_MENDEL_NAME_LENGTH) == 0)
+            eeprom_update_block_notify(CUSTOM_MENDEL_NAME, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME,
+                sizeof(CUSTOM_MENDEL_NAME) < MAX_CUSTOM_MENDEL_NAME_LENGTH ? sizeof(CUSTOM_MENDEL_NAME) : MAX_CUSTOM_MENDEL_NAME_LENGTH);
+    }
+#endif
 
 #ifdef PINDA_TEMP_COMP
     eeprom_init_default_byte((uint8_t*)EEPROM_PINDA_TEMP_COMPENSATION, 0);

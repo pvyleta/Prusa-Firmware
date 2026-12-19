@@ -264,5 +264,35 @@ hb=$(../heatbed/run.sh 2>&1) || fail=1
 echo "== bed PWM"; echo "$hb"
 echo "" >> "$sum"; echo "Bed PWM: $(echo "$hb" | tail -1)" >> "$sum"
 
+# 12. ADXL345 accelerometer driver (Firmware/adxl345.c, build option ACCEL_ADXL345, issue #88): the
+#     software I2C against a simulated sensor: configuration, 200 samples, no device, wrong device,
+#     a bus stuck mid-read, the MMU UART on; the AVR never drives SDA/SCL high (prototype/adxl345/run.sh).
+ax=$(../adxl345/run.sh 2>&1) || fail=1
+ax=$(echo "$ax" | grep -v Loaded)
+echo "== ADXL345 driver"; echo "$ax"
+echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" >> "$sum"
+
+# 13. resonance test (build options ACCEL_ADXL345 + FTS_STEPPER, issue #88): the sine excitation in
+#     the generator ends exactly where it started and the firmware's model of the whole-step
+#     staircase is within 5 % of the amplitude made (host/exc_test.c); the sweep (Firmware/resonance.cpp) against a simulated
+#     resonator, sensor clock off by 0.8 %, gravity, noise: every point within 3 % or one sensor
+#     count; the MZV frequency (Firmware/res_fit.c) on six simulated responses scores within 10 %
+#     of Klipper's own fit (computed in double), and a sensor that stops sampling ends the sweep
+#     with the axis at rest (prototype/adxl345/host/res_run.sh); a Y shaper
+#     change while printing (M74) waits for Y to pause, with no pause as long as it takes, and has
+#     no effect on the motion, where a plain tap swap loses steps (host/swap_test.c); on the AVR
+#     (simavr) a pending change costs the producer at most 10 us a tick more and exc_tick() at most
+#     25 us (avr/bench_exc.c).
+ex=$(make -s exc_test 2>&1) || fail=1
+ex=$(echo "$ex" | tail -1)
+sw=$(make -s swap_test 2>&1) || fail=1
+sw=$(echo "$sw" | grep -E "^(change|plain|quick|live|FAIL)")
+bx=$(make -s bench_exc 2>&1) || fail=1
+bx=$(echo "$bx" | grep -v Loaded)
+rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1
+rs=$(echo "$rs" | grep -E '^(sweep|sensor stops|resonance sweep|shaper choice|FAIL)')
+echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"; echo "$bx"
+echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Producer with FTS_EXCITE: $(echo "$bx" | tr '\n' ' ')" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
