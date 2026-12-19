@@ -375,9 +375,9 @@ __vector_18:
     push  r25
     push  r22
     push  r23
-    in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare A / C have priority
-    andi  r24, 0x0a                 ; over C only by vector order): the full path, which lets it
-    brne  .Lbfull                   ; in after about 2 us, rather than 7 us here
+    in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare B outranks C only by
+    andi  r24, 0x0a                 ; vector order): the full path, which lets it in after about
+    brne  .Lbfull                   ; 2 us, rather than 7 us here
     lds   r24, ev_act + EV_SZ * 2 + 6
     tst   r24
     brne  .Lbfull                   ; Z is stepping
