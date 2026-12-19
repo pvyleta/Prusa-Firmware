@@ -356,9 +356,13 @@ cost about 10 points against the same moves without E (`diagtravel`). About a th
 the rest is per-tick work that any moving axis costs (`ev_times`, `gen_share`, queueing).
 
 `__vector_18` now has a fast path (`FTS_EVENT_EFAST`, on by default): with Z idle, the tick boundary more
-than 31.5 us ahead and E's next step more than `EV_EZ_EARLY` (100 us) ahead, it makes the due E step and
-sets the next compare in assembler, with interrupts off like the X / Y interrupts (about 5 us, at most
-7.3 us). Everything else, the first step of each E tick and fast E batches (filament unload) included,
+than 31.5 us ahead, E's next step more than `EV_EZ_EARLY` (100 us) ahead and no X / Y step waiting, it
+makes the due E step and sets the next compare in assembler, with interrupts off like the X / Y interrupts
+(about 7 us, 115 cycles, for a step). A waiting X / Y step (its compare flag set: compare B has priority
+over compare C only by vector order) sends the entry to the full path, which lets it in after about 2 us:
+without that check an X step, this path and a Y step could hold a Y step up for over 20 us (seen with M594
+always on, `diagmax`). That check costs 0.4 to 0.7 points (`diagmax` 50.4 -> 51.0 %, with M594
+68.0 -> 68.7 %). Everything else, the first step of each E tick and fast E batches (filament unload) included,
 goes through the full path as before. The fast path never takes E's next tick from the queue: that tick
 starts at the next tick boundary or later (it was planned `EV_AHEAD` = one tick ahead), so after E's last
 step of a tick the next compare is simply the boundary.
@@ -375,6 +379,24 @@ simavr, MZV, worst 10 ms, avr-gcc 15.3 with `-mrelax -fno-split-wide-types -mcal
 
 Step counts and directions as in the host model, X / Y timing within 8 us, no late steps; E timing
 unchanged within a few us (it was and is up to 100 us early, `EV_EZ_EARLY`). Flash +204 B, RAM unchanged.
+
+### Inline multiplications (issue #84)
+
+`ev_times` (three 16 x 16 -> 32 bit products per moving axis and tick) and `gen_share` called
+`__umulhisi3`; `fts_mul16` does the product inline with four `MUL` (18 cycles), and `ev_recip_norm` is
+inlined. The products are exact, so every step time is the same as before (the harness compares every
+step with the host model). simavr, worst 10 ms, same setup as above, before -> after:
+
+| path | event | event + M594 always on |
+|---|---|---|
+| `diagmax` | 51.0 -> 50.1 % | 68.7 -> 67.8 % |
+| `diag200` | 43.2 -> 42.2 % | 56.7 -> 55.7 % |
+| `diagtravel` | 43.5 -> 42.9 % | 60.8 -> 60.2 % |
+| `circle` | 38.0 -> 37.0 % | 46.0 -> 44.9 % |
+
+Flash +302 B (`FTS_EVENT`), +276 B (with `FTS_HARMONICS`), +68 B (`FTS_STEPPER` only); RAM unchanged.
+Without inlining `ev_recip_norm` it is +134 B and about 0.3 points less.
+
 Not possible: a compare channel of its own for E. Timers 3, 4 and 5 all drive PWM (fans, heater, beeper,
 motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 has no fourth channel.
 
