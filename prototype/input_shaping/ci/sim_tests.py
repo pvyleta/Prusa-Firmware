@@ -190,7 +190,21 @@ def main():
             p = np.cumsum(run['X'][1]); return run['X'][0][np.argmax(p)]
         dt = t_xmax(o) - t_xmax(r)
         t = np.arange(V.span(r)[0], V.span(r)[1] + 0.2, 1e-3)
-        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', t + dt).astype(float)
+        # The two runs can restart a millisecond or two apart after a pause (when the next move
+        # starts depends on the 1 ms tick phase), so align each stretch between X/Y pauses of
+        # 50 ms or more on its own: the offset that best matches X and Y there.
+        xr, yr = V.position(r, 'X', t), V.position(r, 'Y', t)
+        still = (np.diff(xr, prepend=xr[0]) == 0) & (np.diff(yr, prepend=yr[0]) == 0)
+        cut = np.convolve(still.astype(float), np.ones(50), mode='same') >= 50
+        part = np.cumsum(np.diff(cut.astype(int), prepend=1) == -1)
+        tw = t + dt
+        for k in np.unique(part[~cut]):
+            m = (part == k) & ~cut
+            c = [(np.abs(V.position(o, 'X', t[m] + dt + d) - xr[m]).sum()
+                  + np.abs(V.position(o, 'Y', t[m] + dt + d) - yr[m]).sum(), d)
+                 for d in np.arange(-3e-3, 3.05e-3, 1e-4)]
+            tw[part == k] = t[part == k] + dt + min(c)[1]
+        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', tw).astype(float)
         v = np.clip(np.diff(e0, prepend=e0[0]), 0, None)             # steps per ms, no retracts
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
         eonly = (v > 0) & ~xy
