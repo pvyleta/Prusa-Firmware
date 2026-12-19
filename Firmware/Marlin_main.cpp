@@ -1933,14 +1933,15 @@ void fts_shaper_apply() {
     }
 }
 
-// Stored settings (M500, Settings menu): enable 0/1, type, X and Y in 0.1 Hz (0 = none, else 5 to 500 Hz).
-// Blank (0xFF) or out of range values mean no shaper and the default S.
+// Stored settings (M500, Settings menu): enable 0/1, type, X and Y in 0.1 Hz (0 = none, else
+// FTS_SHAPER_FREQ_MIN to FTS_SHAPER_FREQ_MAX). Blank (0xFF) or out of range values mean no
+// shaper and the default S.
 void fts_shaper_store() {
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, st_fts_enabled() ? 1 : 0);
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_TYPE, fts_shaper_type);
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
-                                  (uint16_t)constrain(lroundf(fts_shaper_freq[axis] * 10), 0, 5000));
+                                  (uint16_t)constrain(lroundf(fts_shaper_freq[axis] * 10), 0, FTS_SHAPER_FREQ_MAX * 10));
 }
 
 void fts_shaper_load() {
@@ -1949,10 +1950,10 @@ void fts_shaper_load() {
     const uint8_t type = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_TYPE);
     const bool had_shaper = fts_shaper_freq[X_AXIS] > 0 || fts_shaper_freq[Y_AXIS] > 0;
     bool stored = en <= 1;
-    fts_shaper_type = type <= FTS_SHAPER_3HUMP_EI ? type : 0;
+    fts_shaper_type = type <= FTS_SHAPER_LAST ? type : 0;
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         const uint16_t f = eeprom_read_word((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y));
-        const bool ok = f >= 50 && f <= 5000;
+        const bool ok = f >= FTS_SHAPER_FREQ_MIN * 10 && f <= FTS_SHAPER_FREQ_MAX * 10;
         fts_shaper_freq[axis] = ok ? f * 0.1f : 0;
         stored |= ok;
     }
@@ -1970,12 +1971,12 @@ void fts_shaper_print() {
 inline void gcode_M593() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
-    // Values that could not be stored are refused: type 0 to 6, frequency 0 (none) or 5 to 500 Hz
-    if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_3HUMP_EI) { fts_shaper_type = t; changed = true; } }
+    // Values that could not be stored are refused
+    if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_LAST) { fts_shaper_type = t; changed = true; } }
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         if (code_seen(axis_codes[axis])) {
             const float f = code_value();
-            if (f == 0 || (f >= 5 && f <= 500)) { fts_shaper_freq[axis] = f; changed = true; }
+            if (f == 0 || (f >= FTS_SHAPER_FREQ_MIN && f <= FTS_SHAPER_FREQ_MAX)) { fts_shaper_freq[axis] = f; changed = true; }
         }
     if (changed) fts_shaper_apply();
     SERIAL_ECHO_START;
@@ -7749,7 +7750,7 @@ void process_commands()
 #ifdef FTS_STEPPER
     /*!
     ### M593 - Input shaping (time-sliced stepper)
-    Without parameters prints the current settings. The settings are not stored in EEPROM yet.
+    Without parameters prints the current settings. M500 stores them in EEPROM.
     #### Usage
 
         M593 [ S | T | X | Y ]
@@ -7757,8 +7758,8 @@ void process_commands()
     #### Parameters
     - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
     - `T` - Shaper type for X and Y: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI
-    - `X` - Resonance frequency of the X axis in Hz
-    - `Y` - Resonance frequency of the Y axis in Hz
+    - `X` - Resonance frequency of the X axis in Hz: 0 (no shaper) or 5 to 500
+    - `Y` - Resonance frequency of the Y axis in Hz: 0 (no shaper) or 5 to 500
     */
     case 593:
         gcode_M593();

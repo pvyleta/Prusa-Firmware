@@ -109,6 +109,24 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #include "fts_core.h"
 #include "fts_shapers.h"
 #endif //FTS_STEPPER
+#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
+// With FTS_FINE and FTS_EVENT the DDA event / tick boundary runs with interrupts on, so that the
+// timed steps are not held up by it. Two other interrupts also run with interrupts on and would
+// then hold it up: the temperature manager (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM
+// (Timer2 B). They are masked meanwhile and come a few microseconds later. Power panic (INT4) is
+// masked too: it never returns, so it must not stop the boundary half way through folding the
+// counted steps into the position it saves (nor a Z / E step between its pin and its count), nor
+// leave the two interrupts above masked.
+#if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
+#error "FTS_FINE and FTS_EVENT expect the temperature manager on Timer5 and the soft PWM on Timer2"
+#endif
+#define FTS_IRQ_HOLD() \
+  const uint8_t fts_m5 = TIMSK5, fts_m2 = TIMSK2, fts_int4 = EIMSK & _BV(INT4); \
+  TIMSK5 = fts_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = fts_m2 & (uint8_t)~_BV(OCIE2B); \
+  EIMSK &= (uint8_t)~_BV(INT4)
+// with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
+#define FTS_IRQ_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
+#endif
 #if defined(FTS_STEPPER) && defined(FTS_FINE)
 // Exact step times for X and Y (fts_fine_avr.h): the steps are pin toggles on PC0 / PC1 with
 // the direction on PL0 / PL1.
@@ -119,22 +137,8 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #error "FTS_FINE expects the step and direction pins of the Einsy RAMBo"
 #endif
 #define FTS_FINE_DIR_XOR ((INVERT_X_DIR ? 0 : 1) | (INVERT_Y_DIR ? 0 : 2))
-// The DDA event and the tick boundary run with interrupts on, so that the timed steps are not
-// held up by them. Two other interrupts also run with interrupts on and would then hold up the
-// DDA itself: the temperature manager (Timer5 A, a millisecond or more every 0.27 s) and the
-// soft PWM (Timer2 B). They are masked for that time and come a few microseconds later.
-// Power panic (INT4) is masked too: it never returns, and it must not stop the tick boundary
-// half way through folding the counted steps into the position it saves (nor leave the two
-// interrupts above masked). It comes at most the length of the DDA event or boundary later.
-#if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
-#error "FTS_FINE expects the temperature manager on Timer5 and the soft PWM on Timer2"
-#endif
-#define FTS_FINE_HOLD() \
-  const uint8_t fts_m5 = TIMSK5, fts_m2 = TIMSK2, fts_int4 = EIMSK & _BV(INT4); \
-  TIMSK5 = fts_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = fts_m2 & (uint8_t)~_BV(OCIE2B); \
-  EIMSK &= (uint8_t)~_BV(INT4)
-// with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
-#define FTS_FINE_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
+#define FTS_FINE_HOLD() FTS_IRQ_HOLD()
+#define FTS_FINE_RELEASE() FTS_IRQ_RELEASE()
 #define FTS_FINE_IMPLEMENTATION
 #include "fts_fine_avr.h"
 #endif
@@ -151,25 +155,15 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
     X_DIR_PIN != 49 || Y_DIR_PIN != 48 || Z_DIR_PIN != 47 || E0_DIR_PIN != 43
 #error "FTS_EVENT expects the step and direction pins of the Einsy RAMBo"
 #endif
-#if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
-#error "FTS_EVENT expects the temperature manager on Timer5 and the soft PWM on Timer2"
-#endif
 #define EV_STEP_Z 2 // PC2
 #define EV_STEP_E 3 // PC3
 #define EV_DIR_Z 2  // PL2
 #define EV_DIR_E 6  // PL6
 #define EV_DIR_XOR ((INVERT_X_DIR ? 0 : 0x01) | (INVERT_Y_DIR ? 0 : 0x02) | \
                     (INVERT_Z_DIR ? 0 : 0x04) | (INVERT_E0_DIR ? 0 : 0x40))
-// The tick boundary runs with interrupts on and must not be held up by more than a fraction of
-// its 1 ms lead: the temperature manager (Timer5 A, about 1.4 ms with interrupts on every
-// 0.27 s) and the soft PWM (Timer2 B) are held off meanwhile, as in FTS_FINE. Power panic
-// (INT4) too: it never returns, and must not stop the boundary half way through counting a
-// tick into the position, nor a Z / E step between its pin and its count.
-#define FTS_EVENT_HOLD() \
-  const uint8_t ev_m5 = TIMSK5, ev_m2 = TIMSK2, ev_int4 = EIMSK & _BV(INT4); \
-  TIMSK5 = ev_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = ev_m2 & (uint8_t)~_BV(OCIE2B); \
-  EIMSK &= (uint8_t)~_BV(INT4)
-#define FTS_EVENT_RELEASE() do { TIMSK5 = ev_m5; TIMSK2 = ev_m2; EIMSK |= ev_int4; } while (0)
+// The tick boundary must not be held up by more than a fraction of its 1 ms lead.
+#define FTS_EVENT_HOLD() FTS_IRQ_HOLD()
+#define FTS_EVENT_RELEASE() FTS_IRQ_RELEASE()
 static void st_fts_ev_after_produce();
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
