@@ -305,40 +305,37 @@ void chopper_config_eeprom_load_settings()
 	}
 }
 
+// Run and hold currents stored by the chopper config menu: 2 bytes per axis (iRun, iHold) in the 0 to 63 scale of
+// M907/M911/M912, at the address the printer's other firmware line uses. An axis keeps its compile-time default
+// when its bytes are blank (0xFF) or out of range.
+struct MotorCurrentsEeprom {
+	uint8_t irun;
+	uint8_t ihold;
+};
+static_assert(sizeof(MotorCurrentsEeprom) * NUM_AXIS == 8, "EEPROM_TMC2130_IRUN_IHOLD holds 8 bytes");
+static MotorCurrentsEeprom *motor_currents_eeprom(uint8_t axis)
+{
+	return &((MotorCurrentsEeprom *)EEPROM_TMC2130_IRUN_IHOLD)[axis];
+}
+
 void motor_currents_eeprom_load_settings()
 {
-	// Load motor currents from EEPROM if initialized
-	// Each axis has 2 bytes: iRun and iHold
-	typedef struct {
-		uint8_t irun;
-		uint8_t ihold;
-	} motor_currents_eeprom_t;
-
 	for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
-		motor_currents_eeprom_t* const eeprom_currents = &((motor_currents_eeprom_t*)EEPROM_TMC2130_IRUN_IHOLD)[axis];
-
-		if (eeprom_is_initialized_block(eeprom_currents, sizeof(motor_currents_eeprom_t)))
-		{
-			uint8_t irun = eeprom_read_byte(&eeprom_currents->irun);
-			uint8_t ihold = eeprom_read_byte(&eeprom_currents->ihold);
-			currents[axis].setiRun(irun);
-			currents[axis].setiHold(ihold);
-		}
+		MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
+		const uint8_t irun = eeprom_read_byte(&stored->irun);
+		const uint8_t ihold = eeprom_read_byte(&stored->ihold);
+		if (irun > 63 || ihold > 63)
+			continue;
+		currents[axis].setiRun(irun);
+		currents[axis].setiHold(ihold);
 	}
 }
 
 void motor_currents_eeprom_save_settings(uint8_t axis)
 {
-	// Save motor currents for a specific axis to EEPROM
-	typedef struct {
-		uint8_t irun;
-		uint8_t ihold;
-	} motor_currents_eeprom_t;
-
-	motor_currents_eeprom_t* const eeprom_currents = &((motor_currents_eeprom_t*)EEPROM_TMC2130_IRUN_IHOLD)[axis];
-
-	eeprom_update_byte_notify(&eeprom_currents->irun, currents[axis].getOriginaliRun());
-	eeprom_update_byte_notify(&eeprom_currents->ihold, currents[axis].getOriginaliHold());
+	MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
+	eeprom_update_byte_notify(&stored->irun, currents[axis].getOriginaliRun());
+	eeprom_update_byte_notify(&stored->ihold, currents[axis].getOriginaliHold());
 }
 
 // Set PWM based on stepper_type

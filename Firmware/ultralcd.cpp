@@ -2702,8 +2702,8 @@ void _lcd_chopper_config_set(AxisEnum axis) {
         _md->hend = tmc2130_chopper_config[axis].hend;
         _md->tbl = tmc2130_chopper_config[axis].tbl;
         _md->sync = tmc2130_chopper_config[axis].sync;
-        _md->irun = currents[axis].getiRun();
-        _md->ihold = currents[axis].getiHold();
+        _md->irun = currents[axis].getOriginaliRun();
+        _md->ihold = currents[axis].getOriginaliHold();
     }
 
     MENU_BEGIN();
@@ -2713,11 +2713,14 @@ void _lcd_chopper_config_set(AxisEnum axis) {
         tmc2130_chopper_config[axis].hend = _md->hend & 15;
         tmc2130_chopper_config[axis].tbl = _md->tbl & 3;
         tmc2130_chopper_config[axis].sync = _md->sync & 7;
-        currents[axis].setiRun(_md->irun);
-        currents[axis].setiHold(_md->ihold);
+        // Only an edited current is applied and stored: Z runs at 35, above the 0 to 31 of the menu.
+        if (_md->irun != currents[axis].getOriginaliRun() || _md->ihold != currents[axis].getOriginaliHold()) {
+            currents[axis].setiRun(_md->irun);
+            currents[axis].setiHold(_md->ihold);
+            motor_currents_eeprom_save_settings(axis);
+        }
         tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
         eeprom_write_block_notify(&tmc2130_chopper_config[axis], eeprom_chopper_config, sizeof(tmc2130_chopper_config[0]));
-        motor_currents_eeprom_save_settings(axis);
     );
 	MENU_ITEM_BACK_P(_T(MSG_CUSTOM_STEPPERS));
     // See https://www.analog.com/media/en/technical-documentation/data-sheets/TMC2130_datasheet_rev1.16.pdf
