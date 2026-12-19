@@ -175,8 +175,10 @@ travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from
 | FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
 
 Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
-Z and E only need a delay to the centre of the X/Y shapers, so their delay lines are 32 ticks
-instead of 64 and they keep two taps instead of ten. `M593` rounds the tap weights without a
+Z and E only need a delay to the centre of the X/Y shapers, so they keep two taps instead of
+ten, and Z's delay line is 32 ticks instead of 64. (E's line stays 64 ticks since pressure
+advance, #39: its averaging window reaches 20 ticks beyond E's delay. The numbers below are
+from before that, which added 64 B to the static RAM.) `M593` rounds the tap weights without a
 64-entry float table on the stack, which was the deepest point of the whole run:
 
 | FTS_STEPPER build | static RAM | deepest stack | RAM never touched |
