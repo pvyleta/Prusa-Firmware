@@ -22,8 +22,11 @@ static uint8_t dirs;
 static int done, started;
 static avr_cycle_count_t t_first_step, t_last_step;
 static unsigned long nsteps;
+// E steps made by compare B with interrupts still off (the E fast path) although an X or Y step
+// interrupt was already waiting at its entry: that X / Y step waits for the whole fast path
+static unsigned long e_ahead_of_xy;
 
-typedef struct { int vec; avr_cycle_count_t start, nested; uint32_t ret_pc; uint16_t sp; int open; } frame_t;
+typedef struct { int vec; avr_cycle_count_t start, nested; uint32_t ret_pc; uint16_t sp; int open, xyw; } frame_t;
 static frame_t fr[8];
 static int depth;
 typedef struct { unsigned long calls; avr_cycle_count_t total, max; } stat_t;
@@ -85,6 +88,7 @@ static void step_hook(struct avr_irq_t *irq, uint32_t value, void *param)
     if (sp_.active && axis == sp_.axis && avr->cycle - sp_.start >= STALL_LEAD && avr->cycle + 16 <= sp_.start + STALL_W)
     { sp_.stepped = 1; sp_.step_at = avr->cycle; sp_.step_pc = avr->pc; }
     if (!t_first_step) t_first_step = avr->cycle;
+    if (axis == 3 && depth && fr[depth - 1].vec == VEC_COMPB && !fr[depth - 1].open && fr[depth - 1].xyw) ++e_ahead_of_xy;
     t_last_step = avr->cycle;
     ++nsteps;
     if (out) fprintf(out, "%llu,%d,%d\n", (unsigned long long)avr->cycle, axis, (dirs >> axis) & 1 ? -1 : 1);
@@ -142,6 +146,7 @@ static void track(void)
         uint16_t sp = get_sp();
         frame_t *f = &fr[depth++];
         f->vec = pc; f->start = avr->cycle; f->nested = 0; f->sp = sp; f->open = 0;
+        f->xyw = pc == VEC_COMPB && (avr->data[0x36] & 0x0A); // TIFR1: OCF1A / OCF1C pending
         f->ret_pc = (((uint32_t)avr->data[sp + 1] << 16) | ((uint32_t)avr->data[sp + 2] << 8) | avr->data[sp + 3]) * 2;
         return;
     }
@@ -223,6 +228,7 @@ int main(int argc, char **argv)
         printf("TIMER1_COMPB: %lu calls, mean %.1f us, max %.1f us (own time, preemption removed)\n", st_b.calls, st_b.total / 16.0 / st_b.calls, st_b.max / 16.0);
     if (st_b_off.calls)
         printf("TIMER1_COMPB with interrupts off (tick boundary): mean %.1f us, max %.1f us\n", st_b_off.total / 16.0 / st_b_off.calls, st_b_off.max / 16.0);
+    printf("E steps ahead of a waiting X / Y step: %lu\n", e_ahead_of_xy);
     if (cli_max) printf("COMPB interrupts-off stretches after its start: max %.1f us (from pc %05x), %lu over 8 us\n", cli_max / 16.0, cli_max_pc, cli_over8);
     // FTS_DUMP=addr,len: print RAM bytes at the end (addresses from avr-nm, minus 0x800000)
     if (getenv("FTS_DUMP")) {
