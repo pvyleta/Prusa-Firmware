@@ -323,7 +323,7 @@ call scripts in `ci/`, which also run locally:
   `FTS_HARMONICS` and with both, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
-  --mk404 <MK404>` runs 25 MK404 runs in parallel (`--only <regex>` picks some), then checks:
+  --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
   - flash size of every build;
   - FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends where
     stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, pressure advance (M900 K);
@@ -350,8 +350,15 @@ call scripts in `ci/`, which also run locally:
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
-- MK404 is pinned to one commit and built with `ci/mk404-stack.patch`, which prints the lowest
-  stack pointer seen (`STACK_MIN_SP`) when it exits.
+- MK404 is pinned to one commit and built with two patches. `ci/mk404-stack.patch` prints the
+  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/simavr-masked-irq.patch` (applied
+  to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
+  is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
+  it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and
+  `FTS_EVENT` mask for a moment were lost in MK404 (thermal model errors in the `FTS_FINE` +
+  `FTS_HARMONICS` stock profile print, missed power panics). The harness in `avr/` uses the
+  distribution's simavr unpatched; it masks only its own Timer1 compare B and re-arms it 8 counts
+  ahead of the timer, so a kept flag would only bring that interrupt forward by 4 us.
 
 The stock profile runs take about 4 minutes each (most of it heating the bed in simulated time);
 the whole `sim_tests.py` takes about 10 minutes on 4 cores.
@@ -361,7 +368,7 @@ uploaded as the `sim-tests` artifact.
 
 What it cannot show: anything about real motors, noise or resonance (the ringing number is a
 model of a spring on the step trace), TMC chopper settings, or timing effects that simavr does
-not model (see the interrupt flag pitfall in the stack section above).
+not model.
 
 ## Not done yet
 
