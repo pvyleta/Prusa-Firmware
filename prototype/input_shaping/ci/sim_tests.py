@@ -106,6 +106,7 @@ RUNS = {
     'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
     'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
     'fts_settings': ('fts', 'm593_settings.txt', []),
+    'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
@@ -148,7 +149,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -631,6 +632,13 @@ def main():
             check('eeprom', 'M593 ' + what, all(rep[k] == want[k] for k in i),
                   ', '.join(rep[k] or 'missing' for k in i))
         check('eeprom', 'M503 lists M593', 'M593 S1 T2 X57.0 Y40.4' in log('fts_settings'))
+    # m593_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M593 X55.5 Y45 + M500
+    # (as the calibration M957 saves while the menu stays open), the menu left: the menu must not
+    # write its stale 40/30 back, before or after a reset
+    if 'fts_menuopen' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
+        check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
+              rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
     if 'fts_garbage' in done and 'stock_print' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))
         check('eeprom', 'garbage EEPROM: no shaper', rep == ['S1 T0 X0.0 Y0.0'], ', '.join(rep) or 'no report')
