@@ -93,6 +93,8 @@ template <const auto &TT> static inline __attribute__((always_inline)) float tt_
     static_assert(sizeof(TT) / sizeof(TT[0]) < 256, "thermistor table too long");
     if constexpr (temptable_is_even(TT)) {
         static_assert(temptable_raw_sorted(TT), "thermistor table: raw column must not decrease");
+        // the bisection adds lo + hi in 8 bits: lo + hi <= 2 * N - 1 must fit
+        static_assert(N <= 128, "thermistor table too long for temptable_lookup_even");
         static constexpr temptable_raw_column<N> PROGMEM rt = temptable_raw_of(TT);
         return temptable_lookup_even(rt.raw, N, TT[0][1], TT[1][1], TT[2][1] - TT[1][1], raw);
     } else {
