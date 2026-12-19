@@ -113,10 +113,13 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 // With FTS_FINE and FTS_EVENT the DDA event / tick boundary runs with interrupts on, so that the
 // timed steps are not held up by it. Two other interrupts also run with interrupts on and would
 // then hold it up: the temperature manager (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM
-// (Timer2 B). They are masked meanwhile and come a few microseconds later. Power panic (INT4) is
-// masked too: it never returns, so it must not stop the boundary half way through folding the
-// counted steps into the position it saves (nor a Z / E step between its pin and its count), nor
-// leave the two interrupts above masked.
+// (Timer2 B). FTS_FINE masks them meanwhile and they come a few microseconds later. With FTS_EVENT
+// the frame of compare B masks them for as long as compare B itself is masked (fts_event_avr.h).
+// Power panic (INT4) is masked during the boundary too: it never returns, so it must not stop the
+// boundary half way through folding the counted steps into the position it saves (nor a Z / E step
+// between its pin and its count). With FTS_EVENT it can still come in while the other two are
+// masked, outside the boundary: st_fts_after_isr_abort() then lets in the soft PWM; the temperature
+// manager stays off until the reset, which is harmless as the handler has switched the heaters off.
 #if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
 #error "FTS_FINE and FTS_EVENT expect the temperature manager on Timer5 and the soft PWM on Timer2"
 #endif

@@ -343,7 +343,7 @@ EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
 ; interrupted the temperature manager, which has switched itself off. Then everything runs with interrupts on, the saving and restoring of the
 ; registers too. It is let in again only in the last instructions before reti, with interrupts
 ; off: so it never nests on a frame that is about to be dropped, and X and Y steps wait about
-; 2.5 us for this at most. If its compare time has passed while it was masked, the compare is
+; 3.3 us for this at most. If its compare time has passed while it was masked, the compare is
 ; set just ahead (real hardware would keep the flag and come back at once anyway; simavr drops
 ; a flag raised while masked).
     .section .text.__vector_18, "ax", @progbits
