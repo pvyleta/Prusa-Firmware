@@ -461,8 +461,11 @@ call scripts in `ci/`, which also run locally:
   event and compare A when the step queue empties. Their stale-flag path is covered only by the
   MK404 runs with the patch.
 
-The stock profile runs take about 4 minutes each (most of it heating the bed in simulated time);
-the whole `sim_tests.py` takes about 10 minutes on 4 cores.
+The stock profile runs take about 3.5 minutes each (half of it heating in simulated time);
+the whole `sim_tests.py` takes about 10 minutes on 4 cores. CI splits the runs into 3 parts on
+separate runners (`--shard K/3 --run-only`, longest runs first, split by the times in `COST`),
+and the `sim-firmware` job runs the checks on what they left (`--check-only`): about 3 minutes
+of runs instead of 13.
 
 The results table lands in the job summary; the hex files and the simulator logs are
 uploaded as the `sim-tests` artifact.
