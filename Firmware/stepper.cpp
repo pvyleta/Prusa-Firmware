@@ -1566,7 +1566,8 @@ void st_isr_enable()
 #elif defined(FTS_EVENT)
   if (fts_mode) {
     CRITICAL_SECTION_START;
-    // compare B masks itself while it runs (and comes back from inside a crash stop)
+    // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
+    // to the frame, which lets it in again at its return
     TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
     fts_ev_resync();
     CRITICAL_SECTION_END;

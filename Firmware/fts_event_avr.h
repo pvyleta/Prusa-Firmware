@@ -197,6 +197,7 @@ __asm__(R"(
     ld    r24, Z+
     sts   ev_act + 8 * \k + 6, r24
     ld    r25, Z
+    sts   ev_act + 8 * \k + 7, r25  ; (fts_ev_pending reads it)
     pop   r31
     pop   r30
     lds   r24, 0x10b                ; direction of the new tick, before its first step
@@ -448,13 +449,16 @@ __attribute__((used)) void ev_compb(void)
         const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), ev_slow_axis(2, (uint8_t)(1 << EV_STEP_Z), ev_tick));
         cli();
         OCR1B = nx;
+        // Before power panic is let in again: a stop from it (it never returns here) must be able
+        // to switch compare B on again (st_isr_enable), or its retract would never be produced.
+        // A nested compare B from here on is the same as one inside the producer.
+        ev_in_b = 0;
         FTS_EVENT_RELEASE();
         sei();
     }
     // crash detection may stop the print (quickStop): never while the producer is half-way
     // through a segment (this is then a nested compare B inside it)
     if (ticked && !ev_producing) FTS_EVENT_TICK_HOOK();
-    ev_in_b = 0;
     if (ticked && !ev_producing) ev_produce();
 }
 

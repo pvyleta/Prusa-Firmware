@@ -274,8 +274,8 @@ What the firmware part adds (stepper.cpp):
 - The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
   too; `st_synchronize` waits for them.
 
-Cost against `FTS_STEPPER` alone: +3,956 B flash, +218 B RAM. MK404: all 28 checks of
-`ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,276 B of stack never touched).
+Cost against `FTS_STEPPER` alone (avr-gcc 15): +4,002 B flash, +218 B RAM. MK404: all 28 checks of
+`ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,286 B of stack never touched).
 Not tried on the printer.
 Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
 out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
