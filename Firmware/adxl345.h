@@ -22,6 +22,11 @@ enum {
     ADXL345_BAD_ID,   // something answers, but it is not an ADXL345
 };
 
+// Call first thing at start-up. The bootloader turns the MMU UART on (UCSR2B RXEN2 | TXEN2) and
+// leaves it on, so TX2 drives SCL at 5 V and adxl345_init() would find the pins busy. This turns
+// it off and releases both lines; the MMU code turns the UART on again if it starts.
+void adxl345_boot(void);
+
 // Takes the pins, checks the device ID and starts measuring: full resolution, +-16 g
 // (3.9 mg per count, about 256 counts per g), output data rate `rate_code` (BW_RATE register:
 // 0x0A = 100 Hz ... 0x0D = 800 Hz, 0x0E = 1600 Hz, 0x0F = 3200 Hz), FIFO in stream mode

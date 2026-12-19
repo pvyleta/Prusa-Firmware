@@ -94,6 +94,10 @@ jobs:
           builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON"
           builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
+          if grep -q ACCEL_ADXL345 CMakeLists.txt; then
+            # the owner's daily build
+            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1"
+          fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
           [ "$PART" = 1 ] && echo "No FTS_STEPPER option on $TARGET: FTS builds and their simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -147,7 +151,7 @@ jobs:
     - name: Simulator runs (part ${{ matrix.part }})
       run: |
         fts=""
-        for b in fts fine harm fineharm event eventharm; do
+        for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         python3 prototype/input_shaping/ci/sim_tests.py \
@@ -193,7 +197,7 @@ jobs:
         tar -xf parts/builds.tar
         for t in parts/sim-out-*.tar; do tar -xf "$t" -C prototype/input_shaping/mk404; done
         fts=""
-        for b in fts fine harm fineharm event eventharm; do
+        for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         python3 prototype/input_shaping/ci/sim_tests.py \

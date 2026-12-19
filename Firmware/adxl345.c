@@ -105,6 +105,14 @@ static uint8_t pins_free(void) {
 #endif
 }
 
+void adxl345_boot(void) {
+#ifdef UCSR2B
+    UCSR2B = 0; // the bootloader leaves the MMU UART on: its TX would hold SCL at 5 V
+#endif
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { PORTH &= (uint8_t)~(SDA_BIT | SCL_BIT); }
+    line_release(SDA_BIT); line_release(SCL_BIT);
+}
+
 __attribute__((noinline)) uint8_t adxl345_init(uint8_t rate_code, uint8_t *devid) {
     *devid = 0;
     if (!pins_free()) return ADXL345_BUSY;

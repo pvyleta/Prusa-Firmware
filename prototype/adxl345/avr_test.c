@@ -10,8 +10,12 @@ static void report(uint8_t tag, uint8_t v) { GPIOR0 = tag; GPIOR0 = v; }
 int main(void) {
     uint8_t id;
     sei(); // the driver must work with interrupts on (it only blocks them for single DDRH changes)
+    // 0. start-up as the bootloader leaves it (UART2 receiver and transmitter on, as Prusa's
+    //    bootloader does): adxl345_boot() turns the UART off and releases both lines
+    UCSR2B = _BV(TXEN2) | _BV(RXEN2);
+    adxl345_boot();
+    report('O', UCSR2B == 0 && !(DDRH & 3) && !(PORTH & 3));
     // 1. sensor present, but stuck in the middle of a read with SDA low: init must free it
-    UCSR2B = 0; // reset value on the chip (simavr starts it at 0x08); the MMU code leaves it so when off
     GPIOR1 = 2;
     report('I', adxl345_init(0x0E, &id));
     report('D', id);

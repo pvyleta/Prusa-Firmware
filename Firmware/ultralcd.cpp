@@ -4757,7 +4757,11 @@ static void lcd_fts_shaper_menu() {
     MENU_ITEM_TOGGLE_P(PSTR("Tone cancel"), fts_hc_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_hc_toggle);
 #endif //FTS_HARMONICS
 #ifdef FTS_EXCITE
-    if (!printer_active()) MENU_ITEM_GCODE_P(PSTR("Calibrate"), PSTR("M957"));
+    if (!printer_active()) {
+        MENU_ITEM_GCODE_P(PSTR("Calibrate"), PSTR("M957"));
+        MENU_ITEM_GCODE_P(PSTR("Calibrate X"), PSTR("M957 X"));
+        MENU_ITEM_GCODE_P(PSTR("Calibrate Y"), PSTR("M957 Y"));
+    }
 #endif
     MENU_END();
 }

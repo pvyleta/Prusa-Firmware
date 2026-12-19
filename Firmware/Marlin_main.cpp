@@ -1073,6 +1073,9 @@ static void homing_feedrate_load_settings()
 void setup()
 {
   watchdogEarlyDisable();
+#ifdef ACCEL_ADXL345
+  adxl345_boot(); // before anything else: the bootloader leaves 5 V on the sensor's SCL
+#endif
 
 	timer2_init(); // enables functional millis
 
@@ -1989,16 +1992,32 @@ static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
     res_fit_t fit[2];
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
-    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed") : PSTR("Sensor on extruder"));
-    gcode_G28(true, true, false);
+    const bool only_x = code_seen('X') && !code_seen('Y') && !w;
+    const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
+    const uint8_t last = only_x ? X_AXIS : Y_AXIS;
+    // home (Z too if it isn't known), lift to 50 mm (room for the sensor on the bed) and go to the
+    // bed centre before the sensor is put anywhere: homing Z probes the bed
+    gcode_G28(true, true, !axis_known_position[Z_AXIS]);
+    if (current_position[Z_AXIS] < 50) {
+        current_position[Z_AXIS] = 50;
+        plan_buffer_line_curposXYZE(homing_feedrate[Z_AXIS] / 60);
+    }
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
-    for (uint8_t axis = w ? Y_AXIS : X_AXIS; axis <= Y_AXIS; ++axis) {
-        if (axis == Y_AXIS && !w) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
-        lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
-        uint8_t detail;
-        const uint8_t r = res_sweep(axis, 75, amp, true, &detail);
+    st_synchronize();
+    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed")
+        : first == X_AXIS ? PSTR("Sensor on extruder") : PSTR("Sensor on bed"));
+    float f[2] = { fts_shaper_freq[X_AXIS], fts_shaper_freq[Y_AXIS] }; // the axis not measured keeps its value
+    for (uint8_t axis = first; axis <= last; ++axis) {
+        // the sensor may be unplugged and plugged in again here: each sweep starts it anew
+        if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
+        uint8_t detail, r;
+        do { // a sensor not found (unplugged, loose plug) may be fixed and tried again
+            lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+            r = res_sweep(axis, 75, amp, true, &detail);
+        } while (r == RES_ERR_SENSOR &&
+                 lcd_show_multiscreen_message_yes_no_and_wait_P(PSTR("Sensor not found. Try again?"), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
             printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
             lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
@@ -2006,12 +2025,13 @@ static void gcode_M957() {
             return;
         }
         res_fit(amp, RES_POINTS, &fit[axis]);
+        f[axis] = fit[axis].freq10 * 0.1f;
+        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit[axis].vibr);
     }
-    const float fx = fit[X_AXIS].freq10 * 0.1f, fy = fit[Y_AXIS].freq10 * 0.1f;
     lcd_clear();
     if (w) {
         // f1^2 (M + w) = f0^2 M, f0 the stored (empty bed) Y frequency
-        const float f0 = fts_shaper_freq[Y_AXIS], d = f0 * f0 - fy * fy;
+        const float f0 = fts_shaper_freq[Y_AXIS], fy = f[Y_AXIS], d = f0 * f0 - fy * fy;
         const float m = d > 0 ? w * fy * fy / d : 0;
         printf_P(PSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
@@ -2026,14 +2046,14 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    printf_P(PSTR("MZV X %.1f Hz (%u %% left) Y %.1f Hz (%u %% left)\n"), (double)fx, fit[X_AXIS].vibr, (double)fy, fit[Y_AXIS].vibr);
     // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
-    const bool odd = fx < 35 || fx > 70 || fy < 35 || fy > 70;
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)fx, (double)fy, odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
+    bool odd = false;
+    for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)f[X_AXIS], (double)f[Y_AXIS], odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
-        fts_shaper_freq[X_AXIS] = fx;
-        fts_shaper_freq[Y_AXIS] = fy;
+        fts_shaper_freq[X_AXIS] = f[X_AXIS];
+        fts_shaper_freq[Y_AXIS] = f[Y_AXIS];
         st_fts_set_enabled(true);
         fts_shaper_apply();
         fts_shaper_store();
@@ -8175,14 +8195,16 @@ void process_commands()
     /*!
     ### M957 - Input shaper calibration
     Build options ACCEL_ADXL345 and FTS_STEPPER, also Settings > Input shaper > Calibrate. LCD
-    wizard: homes X and Y, moves to the bed centre, measures X (sensor on the extruder) and Y
-    (sensor on the bed), picks the MZV frequency per axis with Klipper's method, flags results
+    wizard: homes (Z too if not homed yet), lifts the nozzle to 50 mm, moves to the bed centre,
+    measures X (sensor on the extruder) and Y (sensor on the bed; it may be unplugged and plugged
+    in again in between), picks the MZV frequency per axis with Klipper's method, flags results
     outside 35-70 Hz, shows them and saves them if confirmed (as M593 T2 + M500 would).
     #### Usage
 
-        M957 [ W ]
+        M957 [ X | Y | W ]
 
     #### Parameters
+    - `X` - X only, `Y` - Y only (the other axis keeps its frequency); neither: both
     - `W` - grams laid on the bed: measures Y only and works out the bed carriage's mass for M74
     */
     case 957:
