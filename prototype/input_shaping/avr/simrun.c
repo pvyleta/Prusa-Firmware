@@ -4,6 +4,7 @@
 //
 // Harness contract: steps toggle PORTC0..3, directions on PORTL0..3 (1 = negative),
 // PORTB0 goes high when the timer is started, PORTB1 when all motion is done.
+// FTS_STALL=<addr>: crash detection test, see stall_poll().
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,11 +32,58 @@ static stat_t st_b_off;       // COMPB from its vector until it enables interrup
 static avr_cycle_count_t busy_total; // all interrupt time while moving
 static avr_cycle_count_t win_busy;
 
+// Crash detection test (FTS_STALL=<address of the stall latch>): the TMC2130 stall outputs
+// (PK2 X, PK7 Y, low active) are pulled low for STALL_W cycles, X and Y in turn every STALL_P
+// cycles (not a multiple of the 1 ms tick, so the pulses fall at every phase of it). A pulse
+// is expected to be caught when its axis made a step inside it (from STALL_LEAD cycles after
+// its start: the step interrupt may sample the pin before it makes the step): the latch bit of
+// that axis must be set by STALL_SLACK cycles after its end (a timed step may preempt the
+// sampling interrupt between its read and its write). The test clears the latch afterwards (the
+// firmware's tick does), and a bit set while no pulse runs counts as spurious.
+#define STALL_W     1600  // 100 us: a tenth of a tick, about one full step at 80 mm/s on a 0.9 degree motor
+#define STALL_P    36800  // 2.3 ms
+#define STALL_LEAD   400
+#define STALL_SLACK  400
+static int stall_addr = -1;
+static struct { int active, axis, stepped, caught; avr_cycle_count_t start, next, step_at; uint32_t step_pc; } sp_;
+static unsigned long stall_expected[2], stall_caught[2], stall_missed[2], stall_spurious;
+static void stall_pin(int axis, int level)
+{
+    avr_raise_irq(avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('K'), axis ? 7 : 2), level);
+}
+static void stall_poll(void)
+{
+    uint8_t *latch = &avr->data[stall_addr];
+    if (!sp_.active) {
+        if (*latch) { ++stall_spurious; *latch = 0; }
+        if (!t_first_step || done) return;
+        if (!sp_.next) sp_.next = avr->cycle + STALL_P / 2;
+        if (avr->cycle < sp_.next) return;
+        sp_.active = 1; sp_.stepped = sp_.caught = 0; sp_.start = avr->cycle;
+        stall_pin(sp_.axis, 0);
+        return;
+    }
+    const avr_cycle_count_t t = avr->cycle - sp_.start;
+    if (*latch & (1 << sp_.axis)) sp_.caught = 1;
+    if (*latch & ~(1 << sp_.axis)) { ++stall_spurious; *latch &= (uint8_t)(1 << sp_.axis); }
+    if (t >= STALL_W) stall_pin(sp_.axis, 1);
+    if (t < STALL_W + STALL_SLACK) return;
+    if (sp_.stepped) {
+        ++stall_expected[sp_.axis];
+        if (sp_.caught) ++stall_caught[sp_.axis]; else ++stall_missed[sp_.axis];
+        if (!sp_.caught && getenv("STALL_DEBUG")) fprintf(stderr, "missed: axis %d pulse at %llu, step at %llu pc %05x\n", sp_.axis, (unsigned long long)sp_.start, (unsigned long long)sp_.step_at, sp_.step_pc);
+    }
+    *latch = 0;
+    sp_.active = 0; sp_.next = sp_.start + STALL_P / 2; sp_.axis ^= 1;
+}
+
 static void step_hook(struct avr_irq_t *irq, uint32_t value, void *param)
 {
     (void)irq; (void)value;
     int axis = (int)(long)param;
     if (!started) return; // port initialisation, not a step
+    if (sp_.active && axis == sp_.axis && avr->cycle - sp_.start >= STALL_LEAD && avr->cycle + 16 <= sp_.start + STALL_W)
+    { sp_.stepped = 1; sp_.step_at = avr->cycle; sp_.step_pc = avr->pc; }
     if (!t_first_step) t_first_step = avr->cycle;
     t_last_step = avr->cycle;
     ++nsteps;
@@ -147,9 +195,15 @@ int main(int argc, char **argv)
     int profile = getenv("FTS_PROFILE") != 0;
     trace_on = getenv("FTS_TRACE") != 0;
     if (getenv("FTS_PCPROF")) prof_vec = atoi(getenv("FTS_PCPROF"));
+    if (getenv("FTS_STALL")) {
+        unsigned a = 0;
+        if (sscanf(getenv("FTS_STALL"), "%x", &a) == 1) stall_addr = (int)a;
+        stall_pin(0, 1); stall_pin(1, 1);
+    }
     while (!done && avr->cycle < limit) {
         avr_run(avr);
         track();
+        if (stall_addr >= 0) stall_poll();
         if (t_last_step != seen_last) { seen_last = t_last_step; busy_at_last = busy_total; }
         if (t_first_step && !next) next = avr->cycle + win;
         if (next && avr->cycle >= next) {
@@ -178,6 +232,10 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < ln; ++i) printf(" %02x", avr->data[ad + i]);
         printf("\n");
     }
+    if (stall_addr >= 0)
+        printf("stall pulses of %u us: X caught %lu of %lu, Y caught %lu of %lu (missed %lu, %lu), spurious %lu\n",
+               STALL_W / 16, stall_caught[0], stall_expected[0], stall_caught[1], stall_expected[1],
+               stall_missed[0], stall_missed[1], stall_spurious);
     if (prof_vec >= 0) {
         FILE *pf = fopen("pcprof.txt", "w");
         for (unsigned i = 0; i < 0x20000; ++i) if (prof[i]) fprintf(pf, "%x %llu\n", i * 2, prof[i]);

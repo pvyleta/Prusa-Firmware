@@ -196,6 +196,11 @@ struct TMCInitParams {
 extern void tmc2130_init(TMCInitParams params);
 //check diag pins (called from stepper isr)
 extern void tmc2130_st_isr();
+#ifdef FTS_STEPPER
+// Stall outputs (X_AXIS_MASK, Y_AXIS_MASK) latched by the step interrupts of the time-sliced
+// path, which calls tmc2130_st_isr() only once per tick; taken and cleared there.
+extern "C" volatile uint8_t tmc2130_diag_latch;
+#endif
 //update stall guard (called from st_synchronize inside the loop)
 extern bool tmc2130_update_sg();
 //temperature watching (called from )
