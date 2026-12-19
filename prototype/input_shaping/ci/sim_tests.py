@@ -356,7 +356,8 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        ok = bool(m) and 'TIMED OUT' not in L and bool(counts)
+        # daily_calib ends inside M957's prompt: no M114 answer to wait for
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n == 'daily_calib')
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if ok: done.add(n)
         if m: minsp[n] = int(m[-1], 16)
