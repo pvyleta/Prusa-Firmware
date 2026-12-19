@@ -4054,7 +4054,10 @@ void process_commands()
     // --------------------
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_CRASH"), 9) == 0)
 		{
-			tmc2130_sg_stop_on_crash = strtol(CMDBUFFER_CURRENT_STRING + 13, NULL, 10) != 0;
+			// without a number it only reports
+			char* str_end = 0;
+			const long on = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
+			if (str_end != CMDBUFFER_CURRENT_STRING + 13) tmc2130_sg_stop_on_crash = on != 0;
 			printf_P(PSTR("crashdet %d mode %d\n"), tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
 
@@ -4068,10 +4071,13 @@ void process_commands()
 			axis = (axis == 'E')?3:(axis - 'X');
 			if (axis < 4)
 			{
+				// A value counts only where digits were read: a trailing space or word leaves hold as it is.
 				char* str_end = 0;
 				const long irun = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
-				long ihold = -1;
-				if (str_end && *str_end) ihold = strtol(str_end, NULL, 10);
+				char* const hold_str = str_end;
+				long ihold = strtol(hold_str, &str_end, 10);
+				if (str_end == hold_str) ihold = -1; // no hold value given
+				else if (ihold < 0) ihold = 99;      // refused below
 				if (irun >= 1 && irun <= 31 && ihold <= 31)
 				{
 					currents[axis].setiRun((uint8_t)irun);

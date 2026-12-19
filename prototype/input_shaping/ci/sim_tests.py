@@ -528,15 +528,16 @@ def main():
 
     # --- RAM-only test commands: TMC_SET_CUR_, the sync field of TMC_SET_CHOP_, TMC_SET_CRASH ---
     # tmc_gcode.txt sets X to run 12 / hold 9, sends Y 40 (refused), X chopper 3 5 1 2 with sync 6
-    # (bytes d3 d0), then crash detection off and on again.
+    # (bytes d3 d0), then crash detection off and on again, a bare TMC_SET_CRASH (only reports) and
+    # X with a negative hold (refused, X stays 12 / 9).
     if 'stock_tmcgc' in runs:
         L = log('stock_tmcgc')
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
         m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
         x = m.group(1) if m else None
         crash = re.findall(r'crashdet (\d)', L)
-        ok = got.get('X') == (9, 12) and got.get('Y') == (20, 20) and x == 'd3 d0' and crash == ['0', '1'] and \
-            'X run 12 hold 9' in L and 'Y run 20 hold 20' in L
+        ok = got.get('X') == (9, 12) and got.get('Y') == (20, 20) and x == 'd3 d0' and crash == ['0', '1', '1'] and \
+            'X run 12 hold 9' in L and 'Y run 20 hold 20' in L and L.count('X run 12 hold 9') == 2
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
