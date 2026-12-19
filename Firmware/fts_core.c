@@ -290,11 +290,23 @@ static volatile uint8_t hist_busy; // ticks until the delay lines are known to b
 static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
 #ifdef FTS_EXCITE
-// A shaper change while moving (fts_set_taps_live): the samples entered before it keep the old
-// taps, those entered after it get the new ones, so every step comes out exactly once.
-static fts_taps_t taps_old[2];
-static uint8_t    swap_age[2] = { 0xFF, 0xFF }; // ticks since the change, 0xFF = none going on
+// A shaper change while moving (fts_set_taps_live). It waits until the axis has been still for the
+// longer shaper (nothing in the part of its delay line either tap set reads): then the taps are
+// simply swapped, with no effect on the motion. If that doesn't come within FTS_SWAP_WAIT ticks,
+// the samples entered before the change keep the old taps and those after it get the new ones:
+// every step still comes out exactly once, but for a tick or two the speed is off by the weight
+// of the taps that moved (fir_swap).
+#ifndef FTS_SWAP_WAIT
+#define FTS_SWAP_WAIT 3000u
+#endif
+#define SWAP_NONE 0xFFu
+#define SWAP_PEND 0xFEu
+static fts_taps_t taps_new[2];                  // the new taps, until the change is over
+static uint8_t    swap_any;                     // a change is pending or running
+static uint8_t    swap_age[2] = { SWAP_NONE, SWAP_NONE }; // hand-over: ticks since its start
 static uint8_t    swap_end[2];                  // longest delay of both tap sets
+static uint8_t    quiet[2];                     // ticks the axis has had no motion entered, up to 255
+static uint16_t   swap_wait[2];                 // ticks pending
 #endif
 
 static fts_seg_t        segq[FTS_SEG_Q];
@@ -336,10 +348,11 @@ static __attribute__((noinline)) int16_t fir_swap(uint8_t a, uint8_t h)
 {
     const uint8_t age = swap_age[a];
     uint16_t lo_new, lo_old;
-    int16_t hi = fir_part(&taps[a], hist_xy[a], h, age, 1, &lo_new);
-    hi += fir_part(&taps_old[a], hist_xy[a], h, age, 0, &lo_old);
+    int16_t hi = fir_part(&taps_new[a], hist_xy[a], h, age, 1, &lo_new);
+    hi += fir_part(&taps[a], hist_xy[a], h, age, 0, &lo_old);
     const uint32_t lo = (uint32_t)lo_new + lo_old + fir_rem[a];
-    swap_age[a] = age >= swap_end[a] ? 0xFF : age + 1;
+    if (age >= swap_end[a]) { taps[a] = taps_new[a]; swap_age[a] = SWAP_NONE; }
+    else swap_age[a] = (uint8_t)(age + 1);
     fir_rem[a] = (uint8_t)lo;
     return hi + (int16_t)(lo >> 8);
 }
@@ -350,7 +363,7 @@ static __attribute__((noinline)) int16_t fir_swap(uint8_t a, uint8_t h)
 static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
 {
 #ifdef FTS_EXCITE
-    if (swap_age[a] != 0xFF) return fir_swap(a, h);
+    if (swap_age[a] < SWAP_PEND) return fir_swap(a, h);
 #endif
     const fts_tap_t *tp = taps[a].tap;
     const int16_t *hb = hist_xy[a];
@@ -498,7 +511,13 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 {
     const int16_t d = gen_d[a];
     int16_t m;
-    if (a < 2) { hist_xy[a][h] = d; m = fir_axis(a, h); }
+    if (a < 2) {
+        hist_xy[a][h] = d;
+#ifdef FTS_EXCITE
+        if (d) quiet[a] = 0; else if (quiet[a] != 255) ++quiet[a];
+#endif
+        m = fir_axis(a, h);
+    }
     else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
     else {
         hist_e[h] = d; m = fir_ze(1, h);
@@ -579,6 +598,26 @@ static void exc_tick(void)
 }
 #endif
 
+#ifdef FTS_EXCITE
+// A pending change (fts_set_taps_live), once per tick before the motion is entered
+static __attribute__((noinline)) void swap_poll(void)
+{
+    uint8_t any = 0;
+    for (uint8_t a = 0; a < 2; ++a) {
+        if (swap_age[a] == SWAP_PEND) {
+            if (quiet[a] >= swap_end[a]) { // nothing either tap set reads: a plain swap
+                taps[a] = taps_new[a];
+                swap_age[a] = SWAP_NONE;
+            } else if (++swap_wait[a] >= FTS_SWAP_WAIT) {
+                swap_age[a] = 0; // no pause came: hand the samples over (fir_swap)
+            }
+        }
+        if (swap_age[a] != SWAP_NONE) any = 1;
+    }
+    swap_any = any;
+}
+#endif
+
 uint8_t fts_produce(void)
 {
     uint8_t head = seg_head;
@@ -591,6 +630,9 @@ uint8_t fts_produce(void)
     if (!gen.block && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
 #endif
 
+#ifdef FTS_EXCITE
+    if (swap_any) swap_poll();
+#endif
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
     pa_tick = 1;
     if (!gen_frozen) gen_tick();
@@ -1089,17 +1131,18 @@ uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS])
     // Z and E keep their delay: a new one would drop or repeat their samples
     for (uint8_t i = 0; i < 2; ++i)
         if (t[FTS_Z + i].ntaps != 2 || memcmp(t[FTS_Z + i].tap, taps_ze[i], sizeof(taps_ze[i]))) return 2;
-    if (swap_age[0] != 0xFF || swap_age[1] != 0xFF) return 0; // the last change is still going on
+    if (swap_age[0] != SWAP_NONE || swap_age[1] != SWAP_NONE) return 0; // the last change still runs
     for (uint8_t a = 0; a < 2; ++a) {
         if (!memcmp(&t[a], &taps[a], sizeof(fts_taps_t))) continue;
         uint8_t end = 0;
         for (uint8_t i = 0; i < t[a].ntaps; ++i) if (t[a].tap[i].delay > end) end = t[a].tap[i].delay;
         for (uint8_t i = 0; i < taps[a].ntaps; ++i) if (taps[a].tap[i].delay > end) end = taps[a].tap[i].delay;
         FTS_ATOMIC {
-            taps_old[a] = taps[a];
-            taps[a] = t[a];
+            taps_new[a] = t[a];
             swap_end[a] = end;
-            swap_age[a] = 0;
+            swap_wait[a] = 0;
+            swap_age[a] = SWAP_PEND;
+            swap_any = 1;
         }
     }
     return 1;
@@ -1111,7 +1154,8 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
     if (fts_busy()) return 0;
     memcpy(taps, t, sizeof(taps));
 #ifdef FTS_EXCITE
-    swap_age[0] = swap_age[1] = 0xFF; // nothing in the delay lines: no samples to hand over
+    swap_age[0] = swap_age[1] = SWAP_NONE; // nothing in the delay lines: no samples to hand over
+    swap_any = 0;
 #endif
     // Z and E: fts_compute_taps() gives them two taps below FTS_HIST_ZE (a pulse split between
     // two ticks, or 2 x 128 at one tick). Anything else is taken as the delay without a shaper.
@@ -1132,7 +1176,9 @@ void fts_flush(void)
 {
 #ifdef FTS_EXCITE
     exc_on = 0;
-    swap_age[0] = swap_age[1] = 0xFF;
+    swap_age[0] = swap_age[1] = SWAP_NONE;
+    swap_any = 0;
+    quiet[0] = quiet[1] = 255; // the delay lines are cleared below
 #endif
     FTS_ATOMIC {
         seg_tail = seg_head;
@@ -1178,6 +1224,11 @@ void fts_init(void)
     pa_win_sum = 0; pa_given = 0; pa_k = 0; pa_live = 0;
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
+#ifdef FTS_EXCITE
+    swap_age[0] = swap_age[1] = SWAP_NONE;
+    swap_any = 0;
+    quiet[0] = quiet[1] = 255;
+#endif
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
 #ifdef FTS_HARMONICS
         fts_dda.cnt[a] = a < FTS_HC_AXES ? 2048 + FTS_HC_BIAS : 2048;

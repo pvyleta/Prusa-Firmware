@@ -279,13 +279,14 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 #     count; the MZV frequency (Firmware/res_fit.c) on six simulated responses scores within 10 %
 #     of Klipper's own fit (computed in double), and a sensor that stops sampling ends the sweep
 #     with the axis at rest (prototype/adxl345/host/res_run.sh); a Y shaper
-#     change while moving (M74) loses and doubles no step and stays between the two shapers'
-#     paths, where a plain tap swap loses steps (host/swap_test.c); on the AVR (simavr) the change
+#     change while printing (M74) waits for Y to pause and then has no effect on the motion; a
+#     forced hand-over while moving loses no step, an M74 step is off the speed by < 3 % for a
+#     tick, where a plain tap swap loses steps (host/swap_test.c); on the AVR (simavr) the change
 #     costs the producer at most 50 us a tick more and exc_tick() at most 25 us (avr/bench_exc.c).
 ex=$(make -s exc_test 2>&1) || fail=1
 ex=$(echo "$ex" | tail -1)
 sw=$(make -s swap_test 2>&1) || fail=1
-sw=$(echo "$sw" | tail -2)
+sw=$(echo "$sw" | grep -E "^(change|hand-over|plain|live|FAIL)")
 bx=$(make -s bench_exc 2>&1) || fail=1
 bx=$(echo "$bx" | grep -v Loaded)
 rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1

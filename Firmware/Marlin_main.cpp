@@ -1946,7 +1946,7 @@ static void gcode_M955() {
 // carriage (EEPROM, M74 M or M957 W), m what is printed on it so far (M74 W, from the slicer).
 static uint16_t fts_carriage_g = FTS_CARRIAGE_G_DEF;
 static uint16_t fts_bed_g;
-static float fts_y_now; // the Y frequency the stepper uses (within 0.5 Hz of fts_freq_y())
+static float fts_y_now; // the Y frequency the stepper uses: within 0.5 Hz of fts_freq_y(), or above it while the Z/E delay limit holds it there
 static float fts_freq_y() {
     return fts_shaper_freq[Y_AXIS] * sqrtf((float)fts_carriage_g / (fts_carriage_g + fts_bed_g));
 }
@@ -1955,8 +1955,8 @@ void fts_bed_clear() {
     if (fts_bed_g) { fts_bed_g = 0; fts_shaper_apply(); }
 }
 
-// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (while moving, never with a
-// stop) once Y moves 0.5 Hz.
+// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (never with a stop, see
+// fts_set_taps_live) once Y moves 0.5 Hz.
 static void gcode_M74() {
     const float was = fts_freq_y();
     if (code_seen('M')) {
