@@ -38,6 +38,10 @@ def plan(moves, accel):
         b.acc_st = math.ceil(accel * cnt / mm)
         b.accel = accel
         b.speed_factor = b.nominal_rate / b.nominal_speed
+        # pressure advance as planner.cpp's use_advance_lead: extruding with XY(Z) motion, no
+        # Z hop, no combined retract (e/D at most 3)
+        dxyz = math.sqrt(dmm[0]**2 + dmm[1]**2 + dmm[2]**2)
+        b.pa = int(dxyz > 1e-6 and dmm[3] >= 0 and abs(dmm[2]) < 0.5 and dmm[3] / dxyz <= 3.0)
         blocks.append(b)
     # junction speeds (classic jerk)
     n = len(blocks)
@@ -162,8 +166,8 @@ if __name__ == '__main__':
         f.write('#define TEST_NBLOCKS %d\n' % len(blocks))
         f.write('static const fts_block_t test_blocks[TEST_NBLOCKS] TEST_PROGMEM = {\n')
         for b in blocks:
-            f.write(' {{%d,%d,%d,%d},%d,%d,%d,%d,%d,%d,%d,%d},\n' % (*b.steps, b.count, b.dirbits,
-                    b.accelerate_until, b.decelerate_after, b.nominal_rate, b.initial_rate, b.final_rate, b.acceleration_rate))
+            f.write(' {{%d,%d,%d,%d},%d,%d,%d,%d,%d,%d,%d,%d,%d},\n' % (*b.steps, b.count, b.dirbits,
+                    b.accelerate_until, b.decelerate_after, b.nominal_rate, b.initial_rate, b.final_rate, b.acceleration_rate, b.pa))
         f.write('};\n')
         tot = [0] * 4
         for b in blocks:

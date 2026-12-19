@@ -133,6 +133,9 @@ int main(void)
     DDRB = 0xFF; DDRC = 0xFF; DDRL = 0xFF;
     fts_init();
     fts_set_taps(test_taps);
+#ifdef TEST_PA_K
+    fts_set_pa(TEST_PA_K); // pressure advance, K in 1/10000 s
+#endif
 #ifdef FTS_HC_GATE_TEST
     hc_gate_setup();
 #endif

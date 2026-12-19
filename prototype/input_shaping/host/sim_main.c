@@ -46,7 +46,11 @@ int main(int argc, char **argv)
     fts_taps_t taps[FTS_NUM_AXIS];
     fts_init();
     uint8_t ok = fts_compute_taps(atoi(argv[1]), atof(argv[2]), atoi(argv[3]), atof(argv[4]), 0.1f, taps);
-    if (!ok || !fts_set_taps(taps)) { fprintf(stderr, "bad shaper\n"); return 1; }
+    // FTS_BOOT_TAPS: keep the taps fts_init() sets (a printer with no shaper stored)
+    if (getenv("FTS_BOOT_TAPS")) ok = 1;
+    else if (!ok || !fts_set_taps(taps)) { fprintf(stderr, "bad shaper\n"); return 1; }
+    // pressure advance K in 1/10000 s (M900 K0.05 = 500)
+    if (getenv("FTS_PA_K")) fts_set_pa((uint16_t)atoi(getenv("FTS_PA_K")));
 #ifdef FTS_HC_GATE_TEST
     hc_gate_setup();
 #endif

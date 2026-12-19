@@ -79,6 +79,51 @@ for p in ring circle fast diag circlefast; do
   python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 80 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
   echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
 done
+# 6. pressure advance (M900 K, fts_core.h): every path and shaper exact with K 0.05 and the
+#    largest K (1 s); the E lead is K times the averaged E speed; the AVR harness with K 0.05,
+#    plain and with exact step times, makes the host model's steps without a slipped tick.
+echo "" >> "$sum"; echo "| path, pressure advance K 0.05 (MZV) | host exact | E lead vs K x averaged speed | AVR = host | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|---|"  >> "$sum"
+for p in ring ringxy square circle fast; do
+  for k in 500 10000; do
+    for t in 0 2 6; do
+      FTS_PA_K=$k ./out/sim_$p $t 57 $t 40.4 out/${p}_pa.csv 2> out/${p}_pa.err
+      grep -q "step counts exact" out/${p}_pa.err || { echo "FAIL host $p pressure advance K $k shaper $t"; fail=1; }
+    done
+  done
+done
+for p in ringxy square circle; do
+  host=ok
+  ./out/sim_$p 2 57 2 40.4 out/${p}_host_2.csv 2>/dev/null
+  FTS_PA_K=500 ./out/sim_$p 2 57 2 40.4 out/${p}_hostpa.csv 2> out/${p}_hostpa.err
+  grep -q "step counts exact" out/${p}_hostpa.err || { echo "FAIL host $p pressure advance"; host=FAIL; fail=1; }
+  lead=$(python3 host/pa_check.py out/${p}_host_2.csv out/${p}_hostpa.csv 500) || { echo "FAIL pressure advance net E $p"; fail=1; }
+  # the same with the taps fts_init() leaves (no shaper stored): still averaged over 40 ms
+  ./out/sim_$p 0 0 0 0 out/${p}_boot.csv 2>/dev/null
+  FTS_BOOT_TAPS=1 FTS_PA_K=500 ./out/sim_$p 0 0 0 0 out/${p}_bootpa.csv 2>/dev/null
+  boot=$(python3 host/pa_check.py out/${p}_boot.csv out/${p}_bootpa.csv 500) || { echo "FAIL pressure advance net E $p, boot taps"; fail=1; }
+  echo "== $p, pressure advance with the boot taps: $boot"
+  bmax=$(echo "$boot" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${bmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p, boot taps"; fail=1; }
+  echo "== $p, pressure advance: $lead"
+  # limit: 4 steps from K x averaged speed (measured up to 2.75: whole steps, half a tick of window)
+  dmax=$(echo "$lead" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${dmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p"; fail=1; }
+  for opt in "" "-DFTS_FINE -Wno-maybe-uninitialized"; do
+    [ -n "$opt" ] && { [ $p = circle ] || continue; make -s out/simfine_$p >/dev/null; FTS_PA_K=500 ./out/simfine_$p 2 57 2 40.4 out/${p}_hostpa.csv 2>/dev/null; }
+    avr_out=$(AVREXTRA="-DTEST_PA_K=500 $opt" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, pressure advance AVR $opt"; echo "$avr_out"
+    if [ -n "$opt" ]; then
+      cmp_out=$(python3 host/compare_fine.py out/${p}_hostpa.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+      echo "$cmp_out" | grep "beyond" | grep -vq " 0.00 % beyond" && { echo "FAIL timing $p"; fail=1; }
+    else
+      cmp_out=$(python3 host/compare_traces.py out/${p}_hostpa.csv out/avr_$p.csv) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    fi
+    echo "$cmp_out"
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    echo "| $p ${opt:+(exact step times)} | $host | $lead | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+  done
+done
 rm -f out/avr_ring.elf out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf out/avr_diag.elf out/avr_circlefast.elf # built with an option: not for other users
 
 # 6. event-driven stepping (build option FTS_EVENT, Firmware/fts_event_avr.h, the firmware's own
