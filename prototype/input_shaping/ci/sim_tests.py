@@ -28,9 +28,9 @@ and checks what can be checked without a printer:
   - size: flash fits the 248 KB application area.
 
 usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
-                    [--fineharm <.elf>] [--mk404 MK404] [--jobs N]
---fine, --harm, --fineharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS or both (stock
-profile print only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
+                    [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--mk404 MK404] [--jobs N]
+--fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
+FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
@@ -56,7 +56,7 @@ PA_HALF = 0.020               # half the averaging window of the FTS pressure ad
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm')
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
@@ -234,7 +234,7 @@ def tool(name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--fts')
-    ap.add_argument('--fine'); ap.add_argument('--harm'); ap.add_argument('--fineharm')
+    for b in VARIANTS[1:]: ap.add_argument('--' + b)
     ap.add_argument('--only', help='run only the runs whose name matches this regular expression')
     ap.add_argument('--mk404', default='MK404'); ap.add_argument('--jobs', type=int, default=os.cpu_count())
     a = ap.parse_args()
