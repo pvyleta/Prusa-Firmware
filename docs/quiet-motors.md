@@ -45,7 +45,7 @@ Results on Y, 2nd harmonic only:
 | 60 mm/s | 4.8 dB quieter | 13.8 dB quieter |
 | 80 mm/s | 0.1 dB quieter | 6.0 dB quieter |
 | 100 mm/s | 0.7 dB quieter | 1.8 dB quieter |
-| 130 mm/s | 2.4 dB louder | 0.3 dB quieter |
+| 130 mm/s | 2.4 dB louder | 0.3 dB louder |
 
 On the plain 62.5 µs grid the shifted steps get rounded and make new tones at low speed. With `FTS_EVENT`,
 which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
