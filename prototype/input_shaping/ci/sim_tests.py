@@ -124,6 +124,7 @@ RUNS = {
     'stock_nameold': ('stock', 'name_old.txt', []),
     'stock_namecus': ('stock', 'name_custom.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
+    'daily_calib': ('daily', 'calib_screen.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -148,7 +149,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'calib': 25}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -804,6 +805,13 @@ def main():
         m = re.search(r'ADXL345 result (\d+)', log('daily_adxl'))
         check('gcode', 'M955 at start-up: MMU UART off, sensor pins free', bool(m) and m.group(1) in ('2', '3'),
               'M955 result %s (2 or 3 = bus used, no sensor; 1 = pins held by UART2)' % (m.group(1) if m else 'none'))
+
+    # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
+    # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)
+    if 'daily_calib' in runs:
+        t = log('daily_calib')
+        check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
+              'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # --- stack ---
     for b in elfs:
