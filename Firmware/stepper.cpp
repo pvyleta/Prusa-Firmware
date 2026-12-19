@@ -1561,23 +1561,23 @@ void st_isr_disable()
 void st_isr_enable()
 {
   // Compare B is switched on by the step interrupt whenever a tick is used up.
+  // Interrupts off: the step interrupt may change fts_mode between the test and the write.
+  CRITICAL_SECTION_START;
 #if defined(FTS_FINE)
-  if (fts_mode) { fts_fine_resync(); return; } // no change while it runs on time
+  if (fts_mode) fts_fine_resync(); // no change while it runs on time
 #elif defined(FTS_EVENT)
   if (fts_mode) {
-    CRITICAL_SECTION_START;
     // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
     // to the frame, which lets it in again at its return. A stop from the crash hook (after that
     // part) switches it on here, so a nested compare B may run under the crash handler.
     TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
     fts_ev_resync();
-    CRITICAL_SECTION_END;
-    return;
   }
 #else
   if (fts_mode) TIMSK1 |= _BV(OCIE1C);
 #endif
   else TIMSK1 |= _BV(OCIE1A);
+  CRITICAL_SECTION_END;
 }
 
 bool st_fts_block_allowed()
