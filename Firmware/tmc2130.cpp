@@ -306,8 +306,8 @@ void chopper_config_eeprom_load_settings()
 }
 
 // Run and hold currents stored by the chopper config menu: 2 bytes per axis (iRun, iHold) in the 0 to 63 scale of
-// M907/M911/M912, at the address the printer's other firmware line uses. An axis keeps its compile-time default
-// when its bytes are blank (0xFF) or out of range.
+// M907/M911/M912, at the address the printer's other firmware line uses. The menu writes iRun 1 to 31 and iHold 0
+// to 31; an axis keeps its compile-time default when its bytes are blank (0xFF) or outside that range.
 struct MotorCurrentsEeprom {
 	uint8_t irun;
 	uint8_t ihold;
@@ -324,7 +324,7 @@ void motor_currents_eeprom_load_settings()
 		MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
 		const uint8_t irun = eeprom_read_byte(&stored->irun);
 		const uint8_t ihold = eeprom_read_byte(&stored->ihold);
-		if (irun > 63 || ihold > 63)
+		if (irun == 0 || irun > 31 || ihold > 31)
 			continue;
 		currents[axis].setiRun(irun);
 		currents[axis].setiHold(ihold);
