@@ -1,0 +1,183 @@
+# Keeps open pull requests mergeable. GitHub sends no event when a push to a base branch makes a pull request
+# conflict, so this runs after every push, for the pull requests into and from the pushed branch. It has no pull request
+# trigger: the resolve job runs Claude on the pull request's code with secrets, which only a push may start.
+#
+# check: SCRIPT lists the pull requests that conflict with their base. One that merges cleanly again loses the
+# `conflict` label. A conflicted one from this repository's owner goes to resolve; any other gets the label and a
+# comment.
+#
+# resolve: merges the base into the pull request's branch, and Claude (Sonnet, on the owner's subscription token
+# CLAUDE_CODE_OAUTH_TOKEN) resolves the conflicted files. Claude commits and pushes only when it is confident; the push
+# goes through the Claude GitHub App's token, so CI and the Claude review run on the merge commit as on any push, and
+# the review is what catches a bad resolution. When Claude is not confident, or the job fails, the pull request gets
+# the label and a comment, which reaches the agent or person who owns it. A labelled pull request is not tried again.
+# The App hands out its token only for a workflow whose file matches the default branch's copy.
+name: PR conflicts
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (empty checks every open pull request into or from the branch it runs on)
+        required: false
+
+permissions: {}
+
+env:
+  SCRIPT: .github/workflows/pr-conflicts.sh
+
+jobs:
+  check:
+    # A deleted branch has nothing to merge into.
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pr-conflicts-check-${{ inputs.pr || github.ref }}
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write # the label and the comment, also on a pull request
+    outputs:
+      resolve: ${{ steps.check.outputs.resolve }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: ${{ env.SCRIPT }}
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESOLVE: "1"
+          PR: ${{ inputs.pr }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [[ -n "$PR" ]]; then
+            bash "$SCRIPT" pr "$PR"
+          else
+            # Wait a little: GitHub starts working out mergeability only after the push.
+            sleep 10
+            bash "$SCRIPT" branch "$BRANCH"
+          fi
+
+  resolve:
+    needs: check
+    if: needs.check.outputs.resolve != '' && needs.check.outputs.resolve != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.check.outputs.resolve) }}
+    concurrency:
+      group: pr-conflicts-resolve-${{ matrix.pr }}
+    # The push goes through the App's token; the workflow token only reads and comments, and it is not in the Claude
+    # step's environment.
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      id-token: write # the action exchanges it for the Claude GitHub App's token, which pushes
+    env:
+      PR: ${{ matrix.pr }}
+    steps:
+      # A run queued behind another for the same pull request finds the label when that one handed over.
+      - name: Read the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '
+            "head=\(.head.ref)\nsha=\(.head.sha)\nbase=\(.base.ref)",
+            "skip=\([.labels[].name] | index("conflict") != null)"' >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.pr.outputs.skip != 'true'
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      # From the commit this workflow runs from, which has it: a stacked pull request's base may be older.
+      - name: Take the script from the pushed commit
+        if: steps.pr.outputs.skip != 'true'
+        run: |
+          git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:$SCRIPT" >"$RUNNER_TEMP/script.tmp"
+          mv "$RUNNER_TEMP/script.tmp" "$RUNNER_TEMP/pr_conflicts.sh"
+      - name: Merge the base in
+        if: steps.pr.outputs.skip != 'true'
+        id: merge
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]]; then
+            echo "::error::The branch moved since the check; the next event checks it again."
+            exit 1
+          fi
+          git fetch --quiet --no-tags origin "$BASE"
+          git -c user.name=merge -c user.email=merge@localhost merge --no-ff --no-commit "origin/$BASE" || true
+          files=$(git diff --name-only --diff-filter=U)
+          if [[ -z "$files" ]]; then
+            echo "::notice::The merge has no conflicts here: GitHub's state was stale. The next event checks again."
+            exit 0
+          fi
+          { echo "files<<EOF"; echo "$files"; echo EOF; } >>"$GITHUB_OUTPUT"
+      - name: Resolve
+        id: claude
+        if: steps.merge.outputs.files != ''
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            You are in a git checkout of branch `${{ steps.pr.outputs.head }}` (pull request #${{ matrix.pr }}) in the
+            middle of a merge of `origin/${{ steps.pr.outputs.base }}` into it. These files have conflicts:
+
+            ${{ steps.merge.outputs.files }}
+
+            Resolve them so that the result keeps the intent of both sides. Read the repository's AGENTS.md or
+            CLAUDE.md for its rules, and `git log` / `git show` on both sides to learn what each change meant. Do not
+            change anything beyond the conflicts.
+
+            Only if you are confident the resolution is right: `git add` the files, check that `git diff --check` and
+            `git grep -nE '^(<<<<<<<|>>>>>>>) '` find nothing, commit with the message
+            "Merge ${{ steps.pr.outputs.base }} into ${{ steps.pr.outputs.head }}" (git commit --no-edit is fine), and
+            `git push origin HEAD:${{ steps.pr.outputs.head }}`. If you are not confident, for example when both sides
+            changed the same logic in ways that need a decision, a safety check or timing-critical code is involved,
+            or you would have to guess, do not commit or push.
+
+            Answer with resolved = true only when the push succeeded. In summary, say in one to three plain sentences
+            how you resolved each file, or what needs a decision and why.
+          claude_args: >-
+            --setting-sources user
+            --model sonnet
+            --max-turns 80
+            --permission-mode dontAsk
+            --allowedTools "Read,Edit,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*)"
+            --disallowedTools "Write,NotebookEdit,WebFetch,WebSearch,Task"
+            --json-schema '{"type":"object","properties":{"resolved":{"type":"boolean"},"summary":{"type":"string"}},"required":["resolved","summary"],"additionalProperties":false}'
+      - name: Report, or hand over to the pull request's owner
+        if: always() && steps.pr.outcome == 'success' && steps.pr.outputs.skip != 'true' && !(steps.merge.outcome == 'success' && steps.merge.outputs.files == '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          SHA: ${{ steps.pr.outputs.sha }}
+          BASE: ${{ steps.pr.outputs.base }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          resolved=$(jq -r '.resolved // false' <<<"${RESULT:-null}" 2>/dev/null || echo false)
+          summary=$(jq -r '.summary // ""' <<<"${RESULT:-null}" 2>/dev/null || true)
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [[ "$resolved" == true && "$now" != "$SHA" ]]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="<!-- pr-conflicts -->
+          Merged \`$BASE\` in and resolved the conflicts automatically ([run]($RUN)): $summary" >/dev/null
+          elif [[ "$now" != "$SHA" ]]; then
+            echo "::notice::The branch moved while this ran; the push that moved it is checked again."
+          else
+            # Fails the job when the script step did not run: a red run is seen, a silent one is not.
+            bash "$RUNNER_TEMP/pr_conflicts.sh" flag "$PR" "This pull request conflicts with \`$BASE\`, and the automatic resolution did not push ([run]($RUN)). Merge \`$BASE\` into the branch, resolve the conflicts and push. The \`conflict\` label comes off once it merges cleanly.${summary:+
+
+          Why: $summary}"
+          fi
