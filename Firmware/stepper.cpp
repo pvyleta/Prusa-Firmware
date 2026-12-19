@@ -1612,6 +1612,22 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   fts_blk.initial_rate = b->initial_rate;
   fts_blk.final_rate = b->final_rate;
   fts_blk.acceleration_rate = b->acceleration_rate;
+#ifdef LIN_ADVANCE
+  // Linear advance becomes pressure advance in the generator (fts_core.h): same K, same blocks.
+  fts_blk.pa = b->use_advance_lead;
+  {
+    // K can be changed by M900, the Tune menu and a power panic resume: take it over here,
+    // where the next block starts. The conversion only runs when K has changed.
+    static float k_last;
+    const float k = extruder_advance_K;
+    if (k != k_last) {
+      k_last = k;
+      fts_set_pa(k >= 1.f ? 10000 : (k > 0.f ? (uint16_t)(k * 10000.f + 0.5f) : 0));
+    }
+  }
+#else
+  fts_blk.pa = 0;
+#endif
   return &fts_blk;
 }
 

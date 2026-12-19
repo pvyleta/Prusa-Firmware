@@ -42,6 +42,14 @@ extern "C" {
 #endif
 #endif
 #define FTS_MAX_RATE   100u   // max dominant-axis steps per tick (=100 kHz)
+// Pressure advance (the firmware's linear advance K, M900): E gets an extra offset of K times
+// its speed, averaged over a window of 2 * FTS_PA_HALF ticks (Klipper's smooth_time, 40 ms by
+// default) that is centred on the delay of E. fts_compute_taps() delays every axis by at least
+// FTS_PA_HALF ticks so that the window fits.
+#ifndef FTS_PA_HALF
+#define FTS_PA_HALF    20u
+#endif
+#define FTS_PA_MAX     (20u * 256u) // most advance handed on per tick (20 steps = 20 kHz extra)
 
 // Subset of the firmware's block_t that the stepper needs. Field names and
 // units are identical to Firmware/planner.h so integration is a 1:1 mapping.
@@ -55,6 +63,7 @@ typedef struct {
     uint32_t initial_rate;          // steps/s
     uint32_t final_rate;            // steps/s
     uint32_t acceleration_rate;     // accel[steps/s^2] * 2^24 / 2e6 (as in planner.cpp)
+    uint8_t  pa;                    // E of this block gets pressure advance (planner: use_advance_lead)
 } fts_block_t;
 
 typedef struct {
@@ -104,6 +113,11 @@ uint8_t fts_tick_boundary(void);
 uint8_t fts_busy(void);
 // Drop everything in the pipeline (quick stop / endstop hit). Position stays exact.
 void    fts_flush(void);
+// Pressure advance K in 1/10000 s (= mm of filament per mm/s of filament speed, the unit of
+// M900 K), at most 10000. Takes effect at once; a change is spread out at FTS_PA_MAX per tick,
+// and the advance still returns to exactly zero when E stops. Call from the producer's context
+// or with interrupts disabled.
+void    fts_set_pa(uint16_t k);
 
 // Step position. Updated at tick boundaries, so it trails the pins by less than 1 ms.
 #ifdef FTS_STEPPER

@@ -114,6 +114,19 @@ build has the same size and the same functions as before (only the link order ch
 - `M593 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
   4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. Not
   stored in EEPROM yet.
+- Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
+  the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
+  the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY
+  moves, no retracts, no Z hops). The speed is averaged over 40 ms (`FTS_PA_HALF`, Klipper's
+  default smooth time) centred on the delay of E, so every axis is delayed by at least 20 ms
+  (also without a shaper). The averaged speed is a running sum over the delay line, so the
+  advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
+  way. A change of K takes effect when the next block starts, without a stop; the advance moves
+  at most 20 steps per ms. K is capped at 1 s (stock accepts up to 10). Measured: host model
+  and simavr exact on every path; lead within 2.75 steps of K x averaged speed (K 0.05); in
+  MK404 (print test, K 0.05, MZV) same net E as stock, lead 35 steps against 33 for stock LA
+  1.5. Cost: +1.1 KB flash, +32 B RAM; the producer takes about 20 us more per ms while it
+  advances (+2.5 % CPU), nothing with K 0.
 
 Size of the English MK3S build: 242,768 B flash and 6,337 B RAM with `FTS_STEPPER`, against
 234,784 B and 5,817 B without.
@@ -245,8 +258,6 @@ not model (see the interrupt flag pitfall in the stack section above).
 
 ## Not done yet
 
-- Linear advance on the time-sliced path. It ignores the K factor for now, so with `M900 K`
-  set, extrusion differs from stock.
 - Power panic, pause and resume on the new path. They work on the block the generator is at,
   which is ahead of the motors by the pipeline delay (a few ms without a shaper, about 13 ms
   with MZV at 40 Hz); `fts_freeze()` in

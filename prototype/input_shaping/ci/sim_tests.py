@@ -7,6 +7,8 @@ and checks what can be checked without a printer:
     axis, XY path within one step of the stock path;
   - FTS with MZV at the printer's 57 / 40.4 Hz ends at the same place (same net steps);
   - the ringing a fast single-axis move leaves on a 2nd order resonance is well below stock;
+  - pressure advance (M900 K): with linear advance on, FTS makes the same net E steps as stock,
+    and its E leads by K times the E speed (averaged over 40 ms), as stock LA 1.5 roughly does;
   - crash detection: a stalled X motor is detected, the printer recovers and keeps going;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -30,6 +32,8 @@ FLASH_LIMIT = 253952          # 256 KB minus the 8 KB bootloader
 MIN_FREE = int(os.environ.get('MIN_FREE', 256))
 MZV = 'M593 T2 X57 Y40.4'
 RING_RATIO = 0.25             # shaped ringing must be below this fraction of stock
+PA_K = 0.05                   # M900 K for the pressure advance runs
+PA_HALF = 0.020               # half the averaging window of the FTS pressure advance (FTS_PA_HALF)
 
 # name -> (build, test file, setup G-code)
 RUNS = {
@@ -43,6 +47,8 @@ RUNS = {
     'fts_ringx':   ('fts', 'ring_x.gcode', [MZV]),
     'stock_ringy': ('stock', 'ring_y.gcode', []),
     'fts_ringy':   ('fts', 'ring_y.gcode', [MZV]),
+    'stock_pa':    ('stock', 'print.gcode', ['M900 K%g' % PA_K]),
+    'fts_pa':      ('fts', 'print.gcode', ['M900 K%g' % PA_K, MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
 }
@@ -103,6 +109,7 @@ def main():
     elfs = {'stock': os.path.abspath(a.stock)}
     if a.fts: elfs['fts'] = os.path.abspath(a.fts)
     runs = [n for n in RUNS if RUNS[n][0] in elfs]
+    if 'fts' not in elfs: runs.remove('stock_pa') # only the reference for fts_pa
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
@@ -157,6 +164,38 @@ def main():
             rs, rf = V.ringing(vcd(s), ax, f0), V.ringing(vcd(f), ax, f0)
             check('ringing', '%s at %g Hz: MZV < %d %% of stock' % (ax, f0, RING_RATIO * 100), rf < RING_RATIO * rs,
                   'stock %.1f um, FTS MZV %.2f um' % (rs, rf))
+
+    # --- pressure advance ---
+    def e_lead(ref, pa):
+        # E of the run with advance minus E of the same run without, aligned on the time X
+        # first reaches its largest position (X moves the same in both), and what that should be:
+        # K times the E speed of the run without, averaged over the window.
+        r, o = vcd(ref), vcd(pa)
+        def t_xmax(run):
+            p = np.cumsum(run['X'][1]); return run['X'][0][np.argmax(p)]
+        dt = t_xmax(o) - t_xmax(r)
+        t = np.arange(V.span(r)[0], V.span(r)[1] + 0.2, 1e-3)
+        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', t + dt).astype(float)
+        v = np.clip(np.diff(e0, prepend=e0[0]), 0, None)             # steps per ms, no retracts
+        xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
+        v[~xy] = 0                                                   # E-only moves get no advance
+        n = int(round(2 * PA_HALF * 1e3))
+        want = PA_K * 1e3 * np.convolve(v, np.ones(n) / n, mode='same')
+        got = e1 - e0
+        return got, want
+    if all(n in minsp for n in ('stock_print', 'stock_pa', 'fts_print', 'fts_pa')):
+        rs, rp, fp = vcd('stock_print'), vcd('stock_pa'), vcd('fts_pa')
+        # (stock LA 1.5 itself can end a step off: it is the reference for the lead only)
+        bad = ['%s net %d / %d' % (ax, rs[ax][1].sum(), fp[ax][1].sum()) for ax in V.AX if rs[ax][1].sum() != fp[ax][1].sum()]
+        check('pressure', 'K%g: FTS net steps = stock' % PA_K, not bad, '; '.join(bad) or
+              'equal (stock with LA: E %+d)' % (rp['E'][1].sum() - rs['E'][1].sum()))
+        got, want = e_lead('fts_print', 'fts_pa')
+        sg, _ = e_lead('stock_print', 'stock_pa')
+        err = np.abs(got - want)
+        ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
+        check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
+              'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
+              % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
 
     # --- crash detection ---
     for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
