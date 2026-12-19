@@ -5,10 +5,14 @@
 
 #ifdef __AVR__
 #include <avr/interrupt.h>
+#include <avr/pgmspace.h>
 #include <util/atomic.h>
 #define FTS_ATOMIC ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
 #else
 #define FTS_ATOMIC
+#define PROGMEM
+#define pgm_read_byte(p) (*(p))
+#define pgm_read_word(p) (*(p))
 #endif
 
 #ifndef FTS_STEPPER
@@ -21,14 +25,15 @@ static volatile uint8_t gen_busy; // a block is being executed (read by fts_busy
 // ------------------------------------------------------------------------------------------
 // Stage 1: generator. Turns trapezoid blocks into the distance per tick and axis, in 1/256 step.
 // ------------------------------------------------------------------------------------------
-enum { PH_ACC = 0, PH_CRUISE = 1, PH_DEC = 2, PH_NONE = 3 };
+// Phases of the trapezoid. gen_next_phase() ends the block when it steps past PH_DEC.
+enum { PH_ACC = 0, PH_CRUISE = 1, PH_DEC = 2 };
 
 static struct {
-    const fts_block_t *b;
+    const fts_block_t *block; // the block being generated, NULL between blocks
     uint8_t  phase;
     uint32_t phase_left;   // dominant steps left in this phase
     uint32_t rate;         // current dominant rate, steps/tick in 8.16 fixed point
-    uint32_t rate_nom;
+    uint32_t rate_nom;     // nominal and final rate, same unit
     uint32_t rate_fin;
     uint32_t acc;          // steps/tick^2 in 8.16
     uint16_t frac;         // carried fraction of a dominant step (.16)
@@ -39,7 +44,7 @@ static struct {
     uint16_t adv8;                 // dominant axis: 1/256 steps made in the tick being built
     uint8_t  fprev;                // dominant axis: fraction of a step (x/256) already counted in
     uint8_t  pfrac[FTS_NUM_AXIS];  // fraction of a step (x/256) fts_gen_position leaves out
-} g;
+} gen;
 
 // What the generator made in the tick being built, per axis, in 1/256 step.
 static int16_t gen_d[FTS_NUM_AXIS];
@@ -57,13 +62,13 @@ static inline uint32_t rate_to_fix(uint32_t sps)
 // Hand on v/256 step of axis a in the tick being built; neg = the axis runs backwards.
 static inline void gen_out(uint8_t a, uint16_t v, uint8_t neg)
 {
-    g.rem[a] -= v;
+    gen.rem[a] -= v;
     // whole steps for fts_gen_position
-    const uint8_t t = g.pfrac[a] + (uint8_t)v;
-    g.pfrac[a] = t;
+    const uint8_t t = gen.pfrac[a] + (uint8_t)v;
+    gen.pfrac[a] = t;
     uint8_t w = (uint8_t)(v >> 8);
     if (t < (uint8_t)v) ++w;
-    if (a == FTS_E && !g.b->pa) pa_tick = 0;
+    if (a == FTS_E && !gen.block->pa) pa_tick = 0;
     if (neg) { gen_d[a] -= (int16_t)v; fts_gen_position[a] -= w; }
     else     { gen_d[a] += (int16_t)v; fts_gen_position[a] += w; }
 }
@@ -96,11 +101,11 @@ static uint32_t gen_ratio(uint32_t st, uint32_t cnt)
 // 3, 3, 3, 2, ... steps, and that pattern is audible in the motors.
 static void gen_share(void)
 {
-    const fts_block_t *b = g.b;
-    const uint8_t f8 = (uint8_t)(g.frac >> 8);
-    const uint16_t dp = g.adv8 + f8 - g.fprev; // never negative: the position only grows
-    g.adv8 = 0;
-    g.fprev = f8;
+    const fts_block_t *b = gen.block;
+    const uint8_t f8 = (uint8_t)(gen.frac >> 8);
+    const uint16_t dp = gen.adv8 + f8 - gen.fprev; // never negative: the position only grows
+    gen.adv8 = 0;
+    gen.fprev = f8;
     if (!dp) return;
     uint8_t dirs = b->direction_bits;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a, dirs >>= 1) {
@@ -112,11 +117,11 @@ static void gen_share(void)
         } else {
             // dp * ratio / 2^24, the lowest ratio byte only roughly: what gets lost here is
             // less than 1/65536 of 1/256 step per tick and comes out at the block end.
-            const uint32_t ra = g.ratio[a];
+            const uint32_t ra = gen.ratio[a];
             uint32_t m = (uint32_t)dp * (uint16_t)(ra >> 8);
             m += (uint16_t)(((uint32_t)dp * (uint8_t)ra) >> 8);
-            m += g.carry[a];
-            g.carry[a] = (uint16_t)m;
+            m += gen.carry[a];
+            gen.carry[a] = (uint16_t)m;
             v = (uint16_t)(m >> 16);
         }
         if (v) gen_out(a, v, dirs & 1);
@@ -125,26 +130,26 @@ static void gen_share(void)
 
 static void gen_next_phase(void)
 {
-    const fts_block_t *b = g.b;
+    const fts_block_t *b = gen.block;
     for (;;) {
-        ++g.phase;
-        if (g.phase == PH_CRUISE) {
-            g.phase_left = b->decelerate_after - b->accelerate_until;
-            if (g.phase_left) { g.rate = g.rate_nom; return; }
-        } else if (g.phase == PH_DEC) {
-            g.phase_left = b->step_event_count - b->decelerate_after;
-            if (g.phase_left) return;
+        ++gen.phase;
+        if (gen.phase == PH_CRUISE) {
+            gen.phase_left = b->decelerate_after - b->accelerate_until;
+            if (gen.phase_left) { gen.rate = gen.rate_nom; return; }
+        } else if (gen.phase == PH_DEC) {
+            gen.phase_left = b->step_event_count - b->decelerate_after;
+            if (gen.phase_left) return;
         } else {
             // The block ends on whole steps: hand on all that is left of it. That is the part
             // of the current tick plus what rounding the ratio down has left behind.
             // (The count is kept modulo 65536: what is left is far less than that.)
             uint8_t dirs = b->direction_bits;
             for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a, dirs >>= 1) {
-                if (g.rem[a]) gen_out(a, g.rem[a], dirs & 1);
+                if (gen.rem[a]) gen_out(a, gen.rem[a], dirs & 1);
             }
-            g.adv8 = 0;
-            g.fprev = 0;
-            g.b = 0;
+            gen.adv8 = 0;
+            gen.fprev = 0;
+            gen.block = 0;
             gen_busy = 0;
             fts_hook_block_done();
             return;
@@ -156,26 +161,26 @@ static uint8_t gen_load_block(void)
 {
     const fts_block_t *b = fts_hook_next_block();
     if (!b) return 0;
-    g.b = b;
+    gen.block = b;
     gen_busy = 1;
-    g.rate = rate_to_fix(b->initial_rate);
-    g.rate_nom = rate_to_fix(b->nominal_rate);
-    g.rate_fin = rate_to_fix(b->final_rate);
-    g.acc = b->acceleration_rate >> 7;
-    g.frac = 0;
-    g.adv8 = 0;
-    g.fprev = 0;
+    gen.rate = rate_to_fix(b->initial_rate);
+    gen.rate_nom = rate_to_fix(b->nominal_rate);
+    gen.rate_fin = rate_to_fix(b->final_rate);
+    gen.acc = b->acceleration_rate >> 7;
+    gen.frac = 0;
+    gen.adv8 = 0;
+    gen.fprev = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
         const uint32_t st = b->steps[a];
-        g.rem[a] = (uint16_t)st << 8;
-        g.carry[a] = 0;
+        gen.rem[a] = (uint16_t)st << 8;
+        gen.carry[a] = 0;
         // an axis that makes every step of the block needs no ratio (see gen_share)
-        if (st && st != b->step_event_count) g.ratio[a] = gen_ratio(st, b->step_event_count);
+        if (st && st != b->step_event_count) gen.ratio[a] = gen_ratio(st, b->step_event_count);
     }
-    g.phase = PH_ACC;
-    g.phase_left = b->accelerate_until;
-    if (!g.phase_left) { g.phase = PH_ACC; gen_next_phase(); }
-    return g.b != 0;
+    gen.phase = PH_ACC;
+    gen.phase_left = b->accelerate_until;
+    if (!gen.phase_left) gen_next_phase();
+    return gen.block != 0;
 }
 
 // x * f / 256 with f in 0..256
@@ -190,49 +195,49 @@ static void gen_tick(void)
     uint16_t tf = 256;
     uint8_t guard = 12; // bounds the work per tick; leftover time is simply not used
     while (tf && guard--) {
-        if (!g.b && !gen_load_block()) return;
+        if (!gen.block && !gen_load_block()) return;
         // rate at the end of this (partial) tick
-        uint32_t dv = scale8(g.acc, tf);
-        uint32_t r1 = g.rate;
-        if (g.phase == PH_ACC) {
+        uint32_t dv = scale8(gen.acc, tf);
+        uint32_t r1 = gen.rate;
+        if (gen.phase == PH_ACC) {
             r1 += dv;
-            if (r1 > g.rate_nom) r1 = g.rate_nom;
-        } else if (g.phase == PH_DEC) {
-            r1 = (r1 > dv + g.rate_fin) ? r1 - dv : g.rate_fin;
+            if (r1 > gen.rate_nom) r1 = gen.rate_nom;
+        } else if (gen.phase == PH_DEC) {
+            r1 = (r1 > dv + gen.rate_fin) ? r1 - dv : gen.rate_fin;
         }
         // distance by the midpoint rule: exact for constant acceleration
-        uint32_t dist = scale8((g.rate + r1) >> 1, tf);
-        uint32_t adv = dist + g.frac;
+        uint32_t dist = scale8((gen.rate + r1) >> 1, tf);
+        uint32_t adv = dist + gen.frac;
         uint32_t n = adv >> 16;
-        if (n < g.phase_left) {
-            g.phase_left -= n;
-            g.frac = (uint16_t)adv;
-            g.rate = r1;
-            g.adv8 += (uint16_t)n << 8;
+        if (n < gen.phase_left) {
+            gen.phase_left -= n;
+            gen.frac = (uint16_t)adv;
+            gen.rate = r1;
+            gen.adv8 += (uint16_t)n << 8;
             gen_share();
             return;
         }
         // The phase ends inside this tick: emit what is left of it and work out how much of
         // the tick that took, so the next phase / block gets the remaining time.
-        uint8_t k = (uint8_t)g.phase_left;
-        uint32_t need = ((uint32_t)k << 16) - g.frac; // <= dist
+        uint8_t k = (uint8_t)gen.phase_left;
+        uint32_t need = ((uint32_t)k << 16) - gen.frac; // <= dist
         uint32_t den = dist;
         while (den >= 256) { den >>= 1; need >>= 1; }
         uint16_t used = den ? (uint16_t)((uint16_t)need * tf / (uint8_t)den) : tf;
         // (need<=255, tf<=256: the product fits in 16 bits)
         if (used > tf) used = tf;
-        if (g.phase == PH_ACC || g.phase == PH_DEC) {
+        if (gen.phase == PH_ACC || gen.phase == PH_DEC) {
             // speed reached at the phase boundary
-            uint32_t dvu = scale8(g.acc, used);
-            if (g.phase == PH_ACC) { g.rate += dvu; if (g.rate > g.rate_nom) g.rate = g.rate_nom; }
-            else g.rate = (g.rate > dvu + g.rate_fin) ? g.rate - dvu : g.rate_fin;
+            uint32_t dvu = scale8(gen.acc, used);
+            if (gen.phase == PH_ACC) { gen.rate += dvu; if (gen.rate > gen.rate_nom) gen.rate = gen.rate_nom; }
+            else gen.rate = (gen.rate > dvu + gen.rate_fin) ? gen.rate - dvu : gen.rate_fin;
         }
-        g.adv8 += (uint16_t)k << 8;
-        g.frac = 0;
+        gen.adv8 += (uint16_t)k << 8;
+        gen.frac = 0;
         tf -= used;
         gen_next_phase();
     }
-    if (g.b) gen_share();
+    if (gen.block) gen_share();
 }
 
 // ------------------------------------------------------------------------------------------
@@ -306,16 +311,7 @@ static int8_t hc_target(uint8_t a, uint16_t m);
 #ifdef FTS_FINE
 static uint16_t fine_mul[2];
 static uint8_t fine_iv[2];
-#endif
 
-#ifdef FTS_FINE
-#ifdef __AVR__
-#include <avr/pgmspace.h>
-#define FINE_RD(p) pgm_read_byte(p)
-#else
-#define PROGMEM
-#define FINE_RD(p) (*(p))
-#endif
 // 125 * 4096 / m for m = 2048..4095 in steps of 8 (the middle of each step), rounded
 static const uint8_t fine_inv[256] PROGMEM = {250,249,248,247,246,245,244,243,242,241,240,239,238,237,237,236,235,234,233,232,231,231,230,229,228,227,227,226,225,224,223,223,222,221,220,220,219,218,217,217,216,215,214,214,213,212,212,211,210,209,209,208,207,207,206,205,205,204,203,203,202,202,201,200,200,199,198,198,197,197,196,195,195,194,194,193,192,192,191,191,190,190,189,189,188,187,187,186,186,185,185,184,184,183,183,182,182,181,181,180,180,179,179,178,178,177,177,176,176,175,175,174,174,173,173,172,172,171,171,170,170,170,169,169,168,168,167,167,166,166,166,165,165,164,164,163,163,163,162,162,161,161,161,160,160,159,159,159,158,158,157,157,157,156,156,156,155,155,154,154,154,153,153,153,152,152,151,151,151,150,150,150,149,149,149,148,148,148,147,147,147,146,146,146,145,145,145,144,144,144,143,143,143,142,142,142,141,141,141,141,140,140,140,139,139,139,138,138,138,137,137,137,137,136,136,136,135,135,135,135,134,134,134,133,133,133,133,132,132,132,132,131,131,131,130,130,130,130,129,129,129,129,128,128,128,128,127,127,127,127,126,126,126,126,125,125};
 
@@ -331,7 +327,7 @@ void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
     }
     while (m < 2048) { m <<= 1; p <<= 1; }
     *mul = p;
-    *inv = FINE_RD(&fine_inv[(m >> 3) - 256]);
+    *inv = pgm_read_byte(&fine_inv[(m >> 3) - 256]);
 }
 #endif
 
@@ -340,24 +336,25 @@ void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
 // over a window of L ticks around the delay of E, so a sudden change of speed (a junction) does
 // not ask for an infinite E step rate. With v the E per tick (1/256 step) of ticks whose E
 // comes only from blocks with pressure advance (0 for the others):
-//   W = sum of v over delays pa_a .. pa_b - 1 (L = pa_b - pa_a ticks)
+//   W = sum of v over delays pa_win_lo .. pa_win_hi - 1 (L = pa_win_hi - pa_win_lo ticks)
 //   target offset T = K[ticks] * W / L,   handed on: T - (what was handed on so far)
 // W is kept as a running sum (+ v entering, - v leaving the window). It is exactly 0 once the
 // window holds no advanced E, so T is 0 and the advance has returned all its steps: the net E
 // step count is not changed, whatever K was on the way.
 // ------------------------------------------------------------------------------------------
-static uint8_t  pa_flag[FTS_HIST / 8]; // bit per tick in the delay line: E of that tick is advanced
-static uint8_t  pa_a = 0, pa_b = 1;    // window: delays pa_a .. pa_b - 1
-static uint16_t pa_k;                  // K in 1/10000 s
-static uint32_t pa_kq;                 // K[ticks] / L in 1/256
-static uint32_t pa_w;                  // window sum, 1/256 step
-static int32_t  pa_o;                  // advance handed on so far, 1/256 step
-static uint8_t  pa_live;               // ticks until no advanced E is left in delays 0 .. pa_b
+static uint8_t  pa_flag[FTS_HIST / 8];      // bit per tick in the delay line: E of that tick is advanced
+static uint8_t  pa_win_lo = 0, pa_win_hi = 1; // window: delays pa_win_lo .. pa_win_hi - 1
+static uint16_t pa_k;                       // K in 1/10000 s
+static uint32_t pa_k_win;                   // K[ticks] / L in 1/256
+static uint32_t pa_win_sum;                 // W, 1/256 step
+static int32_t  pa_given;                   // advance handed on so far, 1/256 step
+static uint8_t  pa_live;                    // ticks until no advanced E is left in delays 0 .. pa_win_hi
 
+// K is in 1/10000 s and a tick is 1 ms, so K[ticks] = pa_k / 10.
 static void pa_scale(void)
 {
-    const uint16_t l10 = (uint16_t)(pa_b - pa_a) * 10u;
-    pa_kq = ((uint32_t)pa_k * 256u + l10 / 2) / l10;
+    const uint16_t l10 = (uint16_t)(pa_win_hi - pa_win_lo) * 10u;
+    pa_k_win = ((uint32_t)pa_k * 256u + l10 / 2) / l10;
 }
 
 void fts_set_pa(uint16_t k)
@@ -373,13 +370,13 @@ static void pa_window(uint8_t c)
     uint8_t h = FTS_PA_HALF;
     if (h > c) h = c;
     if ((uint16_t)c + h > FTS_HIST - 1) h = (uint8_t)(FTS_HIST - 1 - c);
-    if (h) { pa_a = (uint8_t)(c - h); pa_b = (uint8_t)(c + h); }
-    else   { pa_a = c; pa_b = (uint8_t)(c + 1); } // no room: the plain speed, not averaged
+    if (h) { pa_win_lo = (uint8_t)(c - h); pa_win_hi = (uint8_t)(c + h); }
+    else   { pa_win_lo = c; pa_win_hi = (uint8_t)(c + 1); } // no room: the plain speed, not averaged
     pa_scale();
 }
 
 // E of the tick at delay line index i, if it is advanced
-static inline uint16_t pa_v(uint8_t i)
+static inline uint16_t pa_e_at(uint8_t i)
 {
     i &= FTS_HIST - 1;
     if (!(pa_flag[i >> 3] & (uint8_t)(1 << (i & 7)))) return 0;
@@ -390,18 +387,18 @@ static inline uint16_t pa_v(uint8_t i)
 // Once per tick, after hist_e[h] and its flag are in: the advance for this tick.
 static int16_t pa_step(uint8_t h)
 {
-    pa_w += pa_v(h - pa_a);
-    pa_w -= pa_v(h - pa_b);
+    pa_win_sum += pa_e_at(h - pa_win_lo);
+    pa_win_sum -= pa_e_at(h - pa_win_hi);
     int32_t t = 0;
-    if (pa_w && pa_kq) {
-        // pa_w * pa_kq / 256 in two parts, so that nothing overflows (pa_kq < 2^18,
-        // pa_w <= 63 * 25600)
-        t = (int32_t)(pa_w * (uint16_t)(pa_kq >> 8)) + (int32_t)((pa_w * (uint8_t)pa_kq) >> 8);
+    if (pa_win_sum && pa_k_win) {
+        // pa_win_sum * pa_k_win / 256 in two parts, so that nothing overflows (pa_k_win < 2^18,
+        // pa_win_sum <= 63 * 25600)
+        t = (int32_t)(pa_win_sum * (uint16_t)(pa_k_win >> 8)) + (int32_t)((pa_win_sum * (uint8_t)pa_k_win) >> 8);
     }
-    int32_t d = t - pa_o;
+    int32_t d = t - pa_given;
     if (d > (int32_t)FTS_PA_MAX) d = FTS_PA_MAX;
     else if (d < -(int32_t)FTS_PA_MAX) d = -(int32_t)FTS_PA_MAX;
-    pa_o += d;
+    pa_given += d;
     return (int16_t)d;
 }
 
@@ -411,7 +408,7 @@ uint8_t fts_produce(void)
     uint8_t next = (head + 1) & (FTS_SEG_Q - 1);
     if (next == seg_tail) return 0;
     // completely idle: nothing in the delay lines and no block waiting -> produce nothing
-    if (!g.b && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
+    if (!gen.block && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
 
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
     pa_tick = 1;
@@ -420,7 +417,7 @@ uint8_t fts_produce(void)
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
     // With K = 0 nothing is marked, so the window stays empty and the advance costs nothing.
-    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= (uint8_t)(1 << (h & 7)); pa_live = pa_b + 1; }
+    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= (uint8_t)(1 << (h & 7)); pa_live = pa_win_hi + 1; }
     else { pa_flag[h >> 3] &= (uint8_t)~(1 << (h & 7)); if (pa_live) --pa_live; }
     fts_seg_t *s = &segq[head];
     uint8_t dir = 0;
@@ -433,7 +430,7 @@ uint8_t fts_produce(void)
         else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
         else {
             hist_e[h] = d; m = fir_ze(1, h);
-            if (pa_live || pa_o) m += pa_step(h);
+            if (pa_live || pa_given) m += pa_step(h);
         }
         if (m < 0) { dir |= (uint8_t)(1 << a); m = -m; }
         s->mag[a] = (uint16_t)m;
@@ -458,8 +455,9 @@ uint8_t fts_produce(void)
     // DDA after FTS_SEG_Q more.
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
     // advance that a limited rate has held back still has to come out
-    if (pa_o && !hist_busy) hist_busy = 1;
+    if (pa_given && !hist_busy) hist_busy = 1;
     seg_head = next;
+    ++fts_ticks;
     return 1;
 }
 
@@ -471,14 +469,14 @@ fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
 int8_t  fts_hc_dd[FTS_HC_AXES][32];
 uint8_t fts_hc_idx[FTS_HC_AXES];
-static int8_t hc_d[FTS_HC_AXES][32]; // the shifts themselves, for the rest phase
-int8_t fts_hc_gain[FTS_HC_AXES];     // share of the table in use: 0, 4, 8, 12, 16 (all of it)
-static uint16_t hc_th[FTS_HC_AXES][4]; // speed from which 1, 2, 3, 4 quarters apply
-static uint16_t hc_max[FTS_HC_AXES];   // speed from which nothing applies, 0 = no limit
-#define HC_HYST 16                     // speed band in which the gain keeps its value
-static uint8_t hc_gated;               // bit per axis: its gain depends on the speed
+static int8_t   hc_shift[FTS_HC_AXES][32];    // the shifts themselves (fts_hc_dd is their difference)
+int8_t  fts_hc_gain[FTS_HC_AXES];             // share of the table in use: 0, 4, 8, 12, 16 (all of it)
+static uint16_t hc_thresh[FTS_HC_AXES][4];    // speed from which 1, 2, 3, 4 quarters apply
+static uint16_t hc_max[FTS_HC_AXES];          // speed from which nothing applies, 0 = no limit
+#define HC_HYST 16                            // speed band in which the gain keeps its value
+static uint8_t  hc_gated;                     // bit per axis: its gain depends on the speed
 #ifdef FTS_EVENT
-static uint8_t hc_any;                 // bit per axis: the table is not all zero
+static uint8_t  hc_any;                       // bit per axis: the table is not all zero
 #define HC_ANY(x) x
 #else
 #define HC_ANY(x)
@@ -489,9 +487,9 @@ static uint8_t hc_any;                 // bit per axis: the table is not all zer
 static void hc_rest_axis(uint8_t a)
 {
     const uint8_t i = fts_hc_idx[a];
-    const int8_t g = fts_hc_gain[a];
-    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_d[a][(i - 1) & 31] * g;
-    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_d[a][i] * g;
+    const int8_t gain = fts_hc_gain[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] = FTS_HC_BIAS + 2048 + (int16_t)hc_shift[a][(i - 1) & 31] * gain;
+    else                        fts_dda.cnt[a] = FTS_HC_BIAS + 2048 - (int16_t)hc_shift[a][i] * gain;
 }
 
 void fts_hc_rest(void)
@@ -499,19 +497,19 @@ void fts_hc_rest(void)
     for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
 }
 
-static int8_t hc_tgt[FTS_HC_AXES];     // producer: share of the table for the last time slice
+static int8_t hc_next_gain[FTS_HC_AXES]; // producer: share of the table for the last time slice
 
 // Producer, once per time slice: the share of the table for speed m, one quarter away from
 // the share of the slice before at most.
 static int8_t hc_target(uint8_t a, uint16_t m)
 {
-    int8_t t = hc_tgt[a];
+    int8_t t = hc_next_gain[a];
     if (!(hc_gated & (uint8_t)(1 << a))) return t;
     const uint16_t max = hc_max[a];
     if (max && m >= max) { if (t) t -= 4; }
-    else if (t < 16 && m >= hc_th[a][(uint8_t)t >> 2] && (!max || m + HC_HYST < max)) t += 4;
-    else if (t && m + HC_HYST < hc_th[a][((uint8_t)t >> 2) - 1]) t -= 4;
-    hc_tgt[a] = t;
+    else if (t < 16 && m >= hc_thresh[a][(uint8_t)t >> 2] && (!max || m + HC_HYST < max)) t += 4;
+    else if (t && m + HC_HYST < hc_thresh[a][((uint8_t)t >> 2) - 1]) t -= 4;
+    hc_next_gain[a] = t;
     return t;
 }
 
@@ -522,24 +520,24 @@ static inline __attribute__((always_inline)) void hc_gain_apply(const uint8_t a,
     if (t == fts_hc_gain[a]) return;
     const int8_t step = (int8_t)(t - fts_hc_gain[a]);
     const uint8_t i = fts_hc_idx[a];
-    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] += (int16_t)hc_d[a][(i - 1) & 31] * step;
-    else                        fts_dda.cnt[a] -= (int16_t)hc_d[a][i] * step;
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] += (int16_t)hc_shift[a][(i - 1) & 31] * step;
+    else                        fts_dda.cnt[a] -= (int16_t)hc_shift[a][i] * step;
     fts_hc_gain[a] = t;
 }
 
 // gain of an axis that stands still
 static void hc_gain_rest(uint8_t a)
 {
-    int8_t g = 0;
-    while (g < 16 && !hc_th[a][(uint8_t)g >> 2]) g += 4;
-    fts_hc_gain[a] = hc_tgt[a] = g;
+    int8_t gain = 0;
+    while (gain < 16 && !hc_thresh[a][(uint8_t)gain >> 2]) gain += 4;
+    fts_hc_gain[a] = hc_next_gain[a] = gain;
 }
 
 void fts_hc_gate(uint8_t a, uint16_t from, uint16_t full, uint16_t max)
 {
     if (full < from) full = from;
     for (uint8_t k = 0; k < 4; ++k)
-        hc_th[a][k] = from + (uint16_t)(((uint32_t)(full - from) * k) / 3);
+        hc_thresh[a][k] = from + (uint16_t)(((uint32_t)(full - from) * k) / 3);
     hc_max[a] = max;
     if (full || max) hc_gated |= (uint8_t)(1 << a); else hc_gated &= (uint8_t)~(1 << a);
     hc_gain_rest(a);
@@ -550,7 +548,7 @@ void fts_hc_set(uint8_t a, const int8_t *d)
 {
     HC_ANY(hc_any &= (uint8_t)~(1 << a);)
     for (uint8_t j = 0; j < 32; ++j) {
-        hc_d[a][j] = d[j];
+        hc_shift[a][j] = d[j];
         fts_hc_dd[a][j] = (int8_t)(d[j] - d[(j + 1) & 31]);
         HC_ANY(if (d[j]) hc_any |= (uint8_t)(1 << a);)
     }
@@ -616,14 +614,6 @@ uint8_t fts_tick_boundary(void)
 }
 
 #ifdef FTS_EVENT
-#ifdef __AVR__
-#include <avr/pgmspace.h>
-#else
-#ifndef PROGMEM
-#define PROGMEM
-#endif
-#define pgm_read_word(p) (*(p))
-#endif
 #ifdef __AVR__
 typedef __uint24 ev_u24;            // shifts of a 24 bit value: 3 bytes, not 4
 #else
@@ -721,7 +711,7 @@ static uint8_t ev_hc_axis(uint8_t a, uint16_t m, fts_ev_out_t *o)
 {
     const uint8_t down = fts_dda.dir & (uint8_t)(1 << a);
     const int8_t g = fts_hc_gain[a];
-    const int8_t *d = hc_d[a];
+    const int8_t *d = hc_shift[a];
     const uint8_t i = fts_hc_idx[a];
     const uint8_t e = down ? (uint8_t)((i - 1) & 31) : i;
     const uint16_t c = fts_dda.cnt[a];
@@ -833,6 +823,24 @@ uint8_t fts_pipeline_busy(void)
     return hist_busy;
 }
 
+uint8_t fts_ticks;
+
+uint8_t fts_e_tick(void)
+{
+    // the tick being built is fts_ticks + 1; E's later tap is taps_ze[1][1]
+    return (uint8_t)(fts_ticks + 1 + taps_ze[1][1].delay);
+}
+
+uint8_t fts_ticks_stepped(void)
+{
+    const uint8_t t = (uint8_t)(fts_ticks - ((seg_head - seg_tail) & (FTS_SEG_Q - 1)));
+#ifdef FTS_EVENT
+    return (uint8_t)(t - 2); // the tick being stepped and the one planned ahead of it
+#else
+    return fts_dda.sub ? (uint8_t)(t - 1) : t; // the DDA is in the middle of a tick
+#endif
+}
+
 uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 {
     if (fts_busy()) return 0;
@@ -865,9 +873,9 @@ void fts_flush(void)
     memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
     memset(pa_flag, 0, sizeof(pa_flag));
-    pa_w = 0; pa_o = 0; pa_live = 0;
+    pa_win_sum = 0; pa_given = 0; pa_live = 0;
     hist_busy = 0;
-    if (g.b) { g.b = 0; gen_busy = 0; fts_hook_block_done(); }
+    if (gen.block) { gen.block = 0; gen_busy = 0; fts_hook_block_done(); }
     FTS_ATOMIC { for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) fts_gen_position[a] = fts_position[a]; }
 }
 
@@ -878,7 +886,7 @@ void fts_freeze(uint8_t on)
 
 void fts_init(void)
 {
-    memset(&g, 0, sizeof(g));
+    memset(&gen, 0, sizeof(gen));
     memset(&fts_dda, 0, sizeof(fts_dda));
     memset(hist_xy, 0, sizeof(hist_xy));
     memset(hist_z, 0, sizeof(hist_z));
@@ -886,16 +894,16 @@ void fts_init(void)
     memset(fir_rem, 0, sizeof(fir_rem));
 #ifdef FTS_HARMONICS
     memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
-    memset(hc_d, 0, sizeof(hc_d));
-    memset(hc_th, 0, sizeof(hc_th));
+    memset(hc_shift, 0, sizeof(hc_shift));
+    memset(hc_thresh, 0, sizeof(hc_thresh));
     memset(hc_max, 0, sizeof(hc_max));
     hc_gated = 0;
     HC_ANY(hc_any = 0;)
     memset(fts_hc_gain, 16, sizeof(fts_hc_gain));
-    memset(hc_tgt, 16, sizeof(hc_tgt));
+    memset(hc_next_gain, 16, sizeof(hc_next_gain));
 #endif
     memset(pa_flag, 0, sizeof(pa_flag));
-    pa_w = 0; pa_o = 0; pa_k = 0; pa_live = 0;
+    pa_win_sum = 0; pa_given = 0; pa_k = 0; pa_live = 0;
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {

@@ -177,21 +177,21 @@ tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS] = {
 		.hstr = 5,
 		.hend = 1,
 		.tbl = 2,
-		.res = 0
+		.sync = 0
 	},
 	{ // Y axis
 		.toff = TMC2130_TOFF_XYZ,
 		.hstr = 5,
 		.hend = 1,
 		.tbl = 2,
-		.res = 0
+		.sync = 0
 	},
 	{ // Z axis
 		.toff = TMC2130_TOFF_XYZ,
 		.hstr = 5,
 		.hend = 1,
 		.tbl = 2,
-		.res = 0
+		.sync = 0
 	},
 #ifdef TMC2130_CNSTOFF_E
 	{ // E axis
@@ -199,7 +199,7 @@ tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS] = {
 		.hstr = 0,
 		.hend = 0,
 		.tbl = 2,
-		.res = 0
+		.sync = 0
 	}
 #else // !TMC2130_CNSTOFF_E
 	{ // E axis
@@ -207,7 +207,7 @@ tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS] = {
 		.hstr = 5,
 		.hend = 1,
 		.tbl = 2,
-		.res = 0
+		.sync = 0
 	}
 #endif
 };
@@ -303,6 +303,45 @@ void chopper_config_eeprom_load_settings()
 			eeprom_read_block(&tmc2130_chopper_config[axis], eeprom_chopper_config, sizeof(tmc2130_chopper_config[0]));
 		}
 	}
+}
+
+// Run and hold currents stored by the chopper config menu: 2 bytes per axis (iRun, iHold) in the 0 to 63 scale of
+// M907/M911/M912, at the address the printer's other firmware line uses. The menu writes iRun 1 to 31 and iHold 0
+// to 31; an axis keeps its compile-time default when its bytes are blank (0xFF) or outside that range.
+struct MotorCurrentsEeprom {
+	uint8_t irun;
+	uint8_t ihold;
+};
+static_assert(sizeof(MotorCurrentsEeprom) * NUM_AXIS == 8, "EEPROM_TMC2130_IRUN_IHOLD holds 8 bytes");
+static MotorCurrentsEeprom *motor_currents_eeprom(uint8_t axis)
+{
+	return &((MotorCurrentsEeprom *)EEPROM_TMC2130_IRUN_IHOLD)[axis];
+}
+
+void motor_currents_eeprom_load_settings()
+{
+	for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
+		MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
+		const uint8_t irun = eeprom_read_byte(&stored->irun);
+		const uint8_t ihold = eeprom_read_byte(&stored->ihold);
+		// Each value on its own: one the menu cannot write keeps the compile-time default.
+		if (irun != 0 && irun <= 31)
+			currents[axis].setiRun(irun);
+		if (ihold <= 31)
+			currents[axis].setiHold(ihold);
+	}
+}
+
+void motor_currents_eeprom_save_settings(uint8_t axis)
+{
+	MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
+	// A default above 31 (Z, ECool E) is not stored, so editing only the other value keeps it.
+	const uint8_t irun = currents[axis].getOriginaliRun();
+	const uint8_t ihold = currents[axis].getOriginaliHold();
+	if (irun <= 31)
+		eeprom_update_byte_notify(&stored->irun, irun);
+	if (ihold <= 31)
+		eeprom_update_byte_notify(&stored->ihold, ihold);
 }
 
 // Set PWM based on stepper_type
@@ -462,13 +501,28 @@ uint8_t tmc2130_sample_diag()
 	return mask;
 }
 
+#ifdef FTS_STEPPER
+// (used: event stepping writes it from assembler, which link time optimisation does not see)
+__attribute__((used, externally_visible)) volatile uint8_t tmc2130_diag_latch;
+#endif
+
 void tmc2130_st_isr()
 {
+#ifdef FTS_STEPPER
+	uint8_t latched;
+	CRITICAL_SECTION_START;
+	latched = tmc2130_diag_latch;
+	tmc2130_diag_latch = 0;
+	CRITICAL_SECTION_END;
+#endif
 	if (tmc2130_mode == TMC2130_MODE_SILENT || tmc2130_sg_homing_axes_mask != 0)
 		return;
 	if (tmc2130_sg_stop_on_crash == false && tmc2130_sg_measure > E_AXIS)
 		return;
 	uint8_t mask = tmc2130_sample_diag();
+#ifdef FTS_STEPPER
+	mask |= latched;
+#endif
 	// A read-out (TMC_SG_START) counts the stall output. Crash detection stays as set: with it on,
 	// the first stall stops the print; turn it off in the Settings menu to count without stopping.
 	if (tmc2130_sg_measure <= E_AXIS && (mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff)
@@ -697,6 +751,7 @@ void tmc2130_setup_chopper(uint8_t axis, uint8_t mres, const MotorCurrents *curr
 	chopconf.s.hstrt = tmc2130_chopper_config[axis].hstr; // initial 4, modified to 5
 	chopconf.s.hend = tmc2130_chopper_config[axis].hend; // original value = 1
 	chopconf.s.tbl = tmc2130_chopper_config[axis].tbl; //blanking time, original value = 2
+	chopconf.s.sync = tmc2130_chopper_config[axis].sync; // PWM synchronization clock
 
 	tmc2130_wr(axis, TMC2130_REG_CHOPCONF, chopconf.dw);
 	if (curr == nullptr) {

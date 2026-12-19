@@ -155,14 +155,27 @@ static inline __attribute__((always_inline)) void fts_fine_event_end(uint8_t end
     }
 }
 
-// After the tick boundary, interrupts disabled: the next DDA event, 1 ms later when idle.
+// After the tick boundary, interrupts disabled: the next DDA event, a tick later when idle.
 static inline __attribute__((always_inline)) void fts_fine_event_next(uint8_t idle)
 {
-    const uint16_t next = fts_fine_slot + (idle ? 2000 : FTS_FINE_SLOT);
+    const uint16_t next = fts_fine_slot + (idle ? FTS_TICK_COUNTS : FTS_FINE_SLOT);
     fts_fine_slot = next;
     OCR1C = next;
     if ((int16_t)(next - TCNT1) < 3) OCR1C = TCNT1 + 3;
     TIMSK1 |= _BV(OCIE1C);
+}
+
+// End of the producer (TIMER1_COMPB), right after its cli(): a timed step that fell due while a
+// DDA event ran on top of the producer is made now. When the DDA event's return lands on that
+// cli(), the step would otherwise wait for both interrupts-off tails, about 10 us.
+static inline __attribute__((always_inline)) void fts_fine_take_due_step(void)
+{
+    if ((TIFR1 & _BV(OCF1A)) && (TIMSK1 & _BV(OCIE1A))) {
+        sei();
+        // the AVR runs one instruction after sei before an interrupt, simavr (and MK404) two
+        __asm__ __volatile__("nop\n\tnop");
+        cli();
+    }
 }
 
 // The DDA event and the timed steps just ahead of the timer again: at the start, after the

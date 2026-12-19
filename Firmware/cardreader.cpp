@@ -916,11 +916,12 @@ void CardReader::presort(bool quiet) {
 		// keys are one group; each further pass reads the directory once more, loads the next
 		// characters of the names in a group and sorts inside each group only.
 		const bool doSort = (fileCnt > 1) && (sdSort != SD_SORT_NONE) && !farm_mode;
+		bool sorted = false;
 		if (doSort)
 			menu_progressbar_init(LONG_FILENAME_LENGTH, _T(MSG_SORTING_FILES));
 		for (uint8_t offset = 0; ; ) {
 			for (uint16_t i = 0; i < fileCnt; i++) {
-				if (!IS_SD_INSERTED || blocks_queued()) return;
+				if (!IS_SD_INSERTED || blocks_queued()) goto sort_end;
 				manage_heater();
 				if (i == 0)
 					getfilename(0);
@@ -929,7 +930,7 @@ void CardReader::presort(bool quiet) {
 				const uint16_t pos = position >> 5;
 				SortKey *k = sort_keys + i;
 				if (offset == 0) {
-					if (pos > SORT_POS_MASK) return; // directory too long for the keys, list it unsorted
+					if (pos > SORT_POS_MASK) goto sort_end; // directory too long for the keys, list it unsorted
 					k->pos = pos | (filenameIsDir ? SORT_DIR_FLAG : 0) | (i ? SORT_TIE_FLAG : 0);
 					if (sdSort == SD_SORT_TIME) {
 						k->t.date = crmodDate;
@@ -937,8 +938,9 @@ void CardReader::presort(bool quiet) {
 						continue;
 					}
 				} else {
-					k = sort_keys;
-					while ((k->pos & SORT_POS_MASK) != pos) ++k;
+					// (not found: the directory changed since the first pass, list it unsorted)
+					for (k = sort_keys; (k->pos & SORT_POS_MASK) != pos; )
+						if (++k == sort_keys + fileCnt) goto sort_end;
 					if (!(k->pos & SORT_TIE_FLAG) && (k + 1 == sort_keys + fileCnt || !(k[1].pos & SORT_TIE_FLAG)))
 						continue; // not in a group
 				}
@@ -961,22 +963,26 @@ void CardReader::presort(bool quiet) {
 			if (offset >= LONG_FILENAME_LENGTH - 1 || !sort_keys_mark_ties(fileCnt, sdSort))
 				break;
 		}
+		sorted = true;
+	sort_end:
 		if (doSort)
 			menu_progressbar_finish();
 
-		// Compact the keys into the table of positions. Entry i is written over bytes that
-		// belong to key i or an earlier one, which have already been read.
-		for (uint16_t i = 0; i < fileCnt; i++)
-			sort_entries[i] = sort_keys[i].pos & SORT_POS_MASK;
+		if (sorted) {
+			// Compact the keys into the table of positions. Entry i is written over bytes that
+			// belong to key i or an earlier one, which have already been read.
+			for (uint16_t i = 0; i < fileCnt; i++)
+				sort_entries[i] = sort_keys[i].pos & SORT_POS_MASK;
 
 #ifdef SORTING_DUMP
-		for (uint16_t z = 0; z < fileCnt; z++)
-			printf_P(PSTR("%2u "), sort_entries[z]);
-		SERIAL_PROTOCOLLN();
+			for (uint16_t z = 0; z < fileCnt; z++)
+				printf_P(PSTR("%2u "), sort_entries[z]);
+			SERIAL_PROTOCOLLN();
 #endif
 
-		sort_count = fileCnt;
-		sort_checksum = sort_table_crc(fileCnt);
+			sort_count = fileCnt;
+			sort_checksum = sort_table_crc(fileCnt);
+		}
 	}
 
 	KEEPALIVE_STATE(NOT_BUSY);

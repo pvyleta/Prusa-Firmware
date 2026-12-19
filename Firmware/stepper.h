@@ -43,6 +43,22 @@ void st_fts_ev_report();
 // For the power panic handler, which runs from INT4 and may have interrupted the producer:
 // that producer never resumes, so let the next tick start a new one.
 void st_fts_after_isr_abort();
+// A saved print resumes from the first block whose E motion the motors have not finished. The
+// planner no longer holds the blocks (20 to 40 ms of motion) that the generator is done with;
+// these stand in for it, with interrupts off:
+// - planner_calc_sd_length(): the length of their G-code
+uint16_t st_fts_unstepped_sdlen();
+// - save_planner_global_state(): the block to resume from, the first of them or current_block
+//   (NULL if neither). Also counts E in its frame, before planner_abort_hard() reads it.
+struct block_resume_t { // the members of block_t from gcode_start_position on
+  float gcode_start_position[NUM_AXIS];
+  uint16_t segment_idx;
+  uint16_t gcode_feedrate;
+  uint16_t sdlen;
+};
+const block_resume_t *st_fts_resume_block();
+// - planner_add_sd_length() with the planner empty: the length goes to the last block taken
+void st_fts_add_sd_length(uint16_t sdlen);
 // Switch the time-sliced path on or off for the blocks planned from now on.
 void st_fts_set_enabled(bool on);
 bool st_fts_enabled();

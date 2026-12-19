@@ -112,8 +112,8 @@ build has the same size and the same functions as before (only the link order ch
 - `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
   `count_position` stays exact.
 - `M593 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
-  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. Not
-  stored in EEPROM yet.
+  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. `M500`
+  stores the settings in EEPROM (also the Settings menu); X and Y take 0 (none) or 5 to 500 Hz.
 - Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
   the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
   the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY
@@ -157,6 +157,8 @@ Results, stock firmware against the `FTS_STEPPER` build:
 | `home_between.gcode` (print moves, `G28`, print moves, `G28`), with and without shaper | same step counts, same positions, both hand-overs work |
 | `crash.txt` (X stall in the middle of a move) | crash detection, re-homing and recovery run as on stock |
 | `power_panic.txt` (SD print of `power_panic.sd.gcode` at 80-100 mm/s, power cut, reset, automatic recovery), with MZV | saved X/Y/E = where the motors stopped, to the step, on stock, FTS and FTS_FINE; the print recovers and ends where it should; the handler takes 164 ms as on stock |
+| `power_panic_arc.txt` (power cut on a circle of 0.4 mm moves at 45 mm/s, absolute E with a `G92 E0` every 4 moves), with MZV | the print resumes from the move the motors were in (file position in the recovery's `M26`), with E in that move's frame, as on stock. Before the fix FTS resumed 0.7-1.0 mm (2-3 moves) further on, with E up to 0.35 mm off |
+| `tmc_eeprom.txt` (motor currents and X chopper config poked into EEPROM at 0x0C0F and 0x0C18 before boot), `tmc_blank.txt` (none) | `M913` and the chopper config in RAM show the stored X 22/20, Y 24/24 and sync 5; Z and E currents the menu cannot write (iRun 40, iRun 0) and a blank EEPROM give the compile-time defaults |
 | `ring_x.gcode` (60 mm at 150 mm/s, 2500 mm/s^2), ringing left at 57 Hz | stock 45 um, new path without shaper 27 um, ZV 1.2, MZV 0.6, ZVD 1.4, EI 3.1, 2HUMP_EI 1.5, 3HUMP_EI 3.9 um |
 | `ring_y.gcode`, ringing left at 40.4 Hz | stock 76 um, without shaper 54 um, MZV 0.3 um |
 
@@ -318,13 +320,15 @@ behind the axis is made at once.
 also run locally:
 
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
-  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table).
+  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
+  100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - `ci/sim_tests.py --stock <elf> --fts <elf> --mk404 <MK404>`: builds stock and `FTS_STEPPER`
-  with the official toolchain and runs 12 MK404 runs in parallel, then checks
+  with the official toolchain and runs the MK404 runs in parallel, then checks
   flash size, FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends
   where stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, crash detection on a stalled X
   motor (detected, recovered, final position right), power panic in an SD print (saved position =
-  motor position from the step trace, automatic recovery finishes the print), and at least `MIN_FREE` (256) bytes of RAM
+  motor position from the step trace, automatic recovery finishes the print), power panic on a
+  curve of short moves (the print resumes from the move the motors were in), and at least `MIN_FREE` (256) bytes of RAM
   never touched by the stack in any run.
 - MK404 is pinned to one commit and built with `ci/mk404-stack.patch`, which prints the lowest
   stack pointer seen (`STACK_MIN_SP`) when it exits.
@@ -338,11 +342,12 @@ not model (see the interrupt flag pitfall in the stack section above).
 
 ## Not done yet
 
-- Power panic, pause and resume on the new path. They work on the block the generator is at,
-  which is ahead of the motors by the pipeline delay (a few ms without a shaper, about 13 ms
-  with MZV at 40 Hz); `fts_freeze()` in
-  the core is the hook for stopping exactly, it is not used yet. A power panic that
-  interrupts the producer is not handled.
+- Stopping and saving a print (power panic, pause, crash, filament runout) keeps, for the blocks
+  the generator is done with but the motors are not (20 to 40 ms of motion), what the resume
+  needs (`fts_done[]` in stepper.cpp): the print resumes from the block the motors are in, as on
+  stock. Only the last 8 such blocks are kept: with blocks shorter than about 4 ms the resume can
+  start a few blocks late (a chord across them). `fts_freeze()` in the core, a hook for stopping
+  at the end of the generated motion instead of at once, is not used.
 - EEPROM storage and a menu entry for the shaper settings.
 - The multi-language build and tests on a real printer. The step interrupt runs on a fixed
   62.5 us grid, so step timing has up to +-31 us of jitter; that is the same order as the

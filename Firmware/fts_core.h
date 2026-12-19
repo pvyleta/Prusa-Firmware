@@ -1,7 +1,7 @@
-// Fixed-time-slice stepping core with integer FIR input shaping ("FTS").
-// Prototype for the 8-bit Prusa MK3S firmware (ATmega2560, 16 MHz).
+// Fixed-time-slice stepping core with integer FIR input shaping ("FTS") for the MK3S
+// (ATmega2560, 16 MHz). Design notes: prototype/input_shaping/README.md.
 //
-// Pipeline (see README.md):
+// Pipeline:
 //   planner blocks -> [generator: exact step counts per 1 ms tick, per axis]
 //                  -> [delay lines + FIR taps = input shaper]
 //                  -> [segment queue] -> [fixed-rate DDA step ISR, 16 events per tick]
@@ -29,6 +29,7 @@ extern "C" {
 #define FTS_E 3
 
 #define FTS_TICK_HZ    1000u  // time slice rate
+#define FTS_TICK_COUNTS 2000u // Timer1 counts (2 MHz) per tick, for the AVR code
 #define FTS_SUB        16u    // DDA events per tick (16 kHz step ISR while moving)
 #define FTS_HIST       64u    // delay line length of X and Y in ticks (power of 2)
 #define FTS_HIST_ZE    32u    // Z and E are only delayed (to the centre of the X/Y shapers): their delay stays
@@ -161,6 +162,13 @@ extern int32_t fts_gen_position[FTS_NUM_AXIS];
 void    fts_freeze(uint8_t on);
 // True while generated steps are still on their way to the motors (ignores a waiting block).
 uint8_t fts_pipeline_busy(void);
+// Ticks produced so far (modulo 256), to tell when the motion of a block has been stepped:
+// fts_e_tick() is the tick that steps the E generated in the tick being built (E is delayed to
+// the centre of the X / Y shapers), fts_ticks_stepped() the last tick whose steps have all
+// been made (interrupts off).
+extern uint8_t fts_ticks;
+uint8_t fts_e_tick(void);
+uint8_t fts_ticks_stepped(void);
 
 // ---- step ISR fast path ------------------------------------------------------------------
 typedef struct {
@@ -196,20 +204,20 @@ extern fts_dda_t fts_dda;
     } while (0)
 
 #ifdef FTS_HARMONICS
-// Harmonic compensation for X and Y (build option FTS_HARMONICS): the position at which step k is made is shifted by a
-// small amount that depends on k modulo 32, i.e. on the electrical angle of the motor (32
-// steps of 1/8 are one electrical period). fts_hc_dd[a][j] is the difference of the shift
-// between boundary j and boundary j + 1 in 1/256 step. With all zeros the steps are made
-// exactly where they were made before, but the step interrupt is 3 to 5 us slower per event
-// than without the option. The sub-step phase of these axes carries a bias so
-// that it stays positive.
+// Harmonic compensation for X and Y (build option FTS_HARMONICS, M594): the position at which
+// step k is made is shifted by a small amount that depends on k modulo 32, i.e. on the
+// electrical angle of the motor (32 steps of 1/8 are one electrical period). fts_hc_dd[a][j]
+// is the difference of the shift between boundary j and boundary j + 1 in 1/256 step. With
+// all zeros the steps are made exactly where they were made before, but the step interrupt is
+// 3 to 5 us slower per event than without the option. The sub-step phase of these axes
+// carries a bias so that it stays positive.
 #define FTS_HC_AXES 2
 // Room below zero for the sub-step phase: one step of the table (31 * 16) plus the whole
 // shift of a boundary when the gain goes all the way from 0 to 16 or back while the axis
 // stays in one cell (127 * 16).
 #define FTS_HC_BIAS 2560
 #define FTS_HC_TOP  (4096 + FTS_HC_BIAS)
-#define FTS_HC_MAX_DD 31
+#define FTS_HC_MAX_DD 31 // largest |fts_hc_dd|, see FTS_HC_BIAS
 extern int8_t  fts_hc_dd[FTS_HC_AXES][32];
 extern uint8_t fts_hc_idx[FTS_HC_AXES];
 // Install a table: d[j] is the shift of the boundary between index j and j + 1 in 1/256 step.
@@ -264,9 +272,9 @@ void fts_hc_rest(void);
 //   in fts_dda.dir at the time of the call.
 //   FTS_FINE_DIRECT(axis, n): an axis at FTS_FINE_FAST or faster is not timed (it would cost an
 //   interrupt per step): its n steps go at the start of that slot, as on the plain grid.
-//   FTS_FINE_FAST is 8 kHz: with both X and Y timed up to 16 kHz a diagonal at 220 mm/s takes
-//   93 % of the CPU in the harness (MZV), at 8 kHz 67 %. The rounding to the grid matters less
-//   at high step rates, where it is a smaller share of the step period.
+//   FTS_FINE_FAST is 8 kHz because timing every step up to 16 kHz costs too much CPU (93 % instead
+//   of 67 % for a 220 mm/s diagonal in the harness), and at high step rates the rounding to the
+//   grid is a smaller share of the step period anyway.
 // Z and E keep stepping in the DDA event itself.
 //
 // off = (top - cnt) * 125 / mag without a division: mag is scaled by 2^sh into 2048..4095

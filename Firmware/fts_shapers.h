@@ -14,7 +14,12 @@ enum {
     FTS_SHAPER_EI,
     FTS_SHAPER_2HUMP_EI,
     FTS_SHAPER_3HUMP_EI,
+    FTS_SHAPER_LAST = FTS_SHAPER_3HUMP_EI,
 };
+
+// Shaper frequencies that M593, the menu and the EEPROM accept, in Hz (0 = no shaper).
+#define FTS_SHAPER_FREQ_MIN 5
+#define FTS_SHAPER_FREQ_MAX 500
 
 // Computes the taps for all four axes: X and Y get their shaper, and every axis is aligned to
 // one common delay so that X, Y, Z and E stay in step with each other.
