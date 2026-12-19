@@ -126,22 +126,6 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
   EIMSK &= (uint8_t)~_BV(INT4)
 // with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
 #define FTS_IRQ_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
-// The same, and a compare match of the two timers during the hold (the soft PWM's comes every
-// 1.024 ms) is then run by FTS_IRQ_CATCH_UP, in the same block, not by the hardware: its flag is
-// cleared here and the interrupt called once interrupts are on. On the chip that is what the kept
-// flag would do anyway (once: the flag is cleared); simavr (MK404) drops a flag raised while
-// masked, and lost soft PWM ticks and temperature manager runs there upset the PID and the
-// thermal model. (OCF2B / OCIE2B and OCF5A / OCIE5A are the same bits.)
-#define FTS_IRQ_RELEASE_DUE() \
-  const uint8_t fts_due2 = TIFR2 & fts_m2 & _BV(OCF2B), fts_due5 = TIFR5 & fts_m5 & _BV(OCF5A); \
-  TIFR2 = fts_due2; TIFR5 = fts_due5; \
-  FTS_IRQ_RELEASE()
-#define FTS_IRQ_STR2(v) #v
-#define FTS_IRQ_STR(v) FTS_IRQ_STR2(v)
-// Interrupts on. Both interrupts save every register they use.
-#define FTS_IRQ_CATCH_UP() do { \
-    if (fts_due2) __asm__ volatile("call " FTS_IRQ_STR(TIMER2_COMPB_vect) ::: "memory"); \
-    if (fts_due5) __asm__ volatile("call " FTS_IRQ_STR(TIMER5_COMPA_vect) ::: "memory"); } while (0)
 #endif
 #if defined(FTS_STEPPER) && defined(FTS_FINE)
 // Exact step times for X and Y (fts_fine_avr.h): the steps are pin toggles on PC0 / PC1 with
@@ -154,10 +138,7 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #endif
 #define FTS_FINE_DIR_XOR ((INVERT_X_DIR ? 0 : 1) | (INVERT_Y_DIR ? 0 : 2))
 #define FTS_FINE_HOLD() FTS_IRQ_HOLD()
-#define FTS_FINE_RELEASE() FTS_IRQ_RELEASE_DUE()
-// After the release, interrupts still disabled: briefly on to run what the hold kept back.
-#define FTS_FINE_CATCH_UP() do { \
-    if (fts_due2 | fts_due5) { sei(); FTS_IRQ_CATCH_UP(); cli(); } } while (0)
+#define FTS_FINE_RELEASE() FTS_IRQ_RELEASE()
 #define FTS_FINE_IMPLEMENTATION
 #include "fts_fine_avr.h"
 #endif
@@ -1927,7 +1908,6 @@ ISR(TIMER1_COMPC_vect)
 #endif //DEBUG_STACK_MONITOR
   fts_fine_event_end(fts_fine_event()); // leaves interrupts disabled
   FTS_FINE_RELEASE();
-  FTS_FINE_CATCH_UP();
 }
 #else
 // Step interrupt of the time-sliced path: one DDA event. It is short (about 8 us), so the
@@ -1967,7 +1947,6 @@ ISR(TIMER1_COMPB_vect)
     cli();
     fts_fine_event_next(idle);
     FTS_FINE_RELEASE();
-    FTS_FINE_CATCH_UP();
   }
 #else
   // Load the next time slice into the DDA: 16 kHz while there is something to step, 1 kHz
