@@ -26,6 +26,8 @@ and checks what can be checked without a printer:
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
+  - event stepping (--event, --eventharm): Y passes with tone cancelling, M593 after each: the 1 ms
+    tick is never held up (no time line shift, latest boundary within 100 us; issue 75);
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -98,6 +100,8 @@ RUNS = {
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
+for b in ('event', 'eventharm'):
+    RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -373,6 +377,18 @@ def main():
             e = o['E'][1].sum()
             check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
                   'E net %d, G-code %.1f' % (e, want_e))
+
+    # --- event stepping: the 1 ms tick is never held up (issue 75) ---
+    for b in ('event', 'eventharm'):
+        n = b + '_pause'
+        if n not in done: continue
+        reps = [tuple(map(int, r)) for r in re.findall(
+            r'Event stepping: late steps (\d+), shifts (\d+) \(resync \d+\), held ticks \d+, latest boundary (\d+) us', log(n))]
+        want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM593')
+        shifts, late = sum(r[1] for r in reps), sum(r[0] for r in reps)
+        worst = max([r[2] for r in reps] or [0])
+        check('tick', '%s: no pause in %d passes' % (b, want - 1), len(reps) == want and shifts == 0 and late == 0 and worst <= 100,
+              '%d reports, %d time line shifts, %d late steps, latest tick boundary %d us' % (len(reps), shifts, late, worst))
 
     # --- M593 settings and their EEPROM bytes ---
     if 'fts_settings' in done:
