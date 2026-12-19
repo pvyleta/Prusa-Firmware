@@ -13,7 +13,8 @@ and checks what can be checked without a printer:
   - power panic in an SD print at speed: the position saved to EEPROM is where the motors
     stopped (step trace), the print recovers on its own after the reset and ends where it should;
   - a G-code from the stock PrusaSlicer MK3S profile (start G-code with M862, G28 W, G80, M900 K,
-    200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes: every
+    200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes (but warm:
+    the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
   - M593: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
@@ -107,8 +108,14 @@ RUNS = {
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
+# The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
+# mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
+# that mask the temperature interrupts the most).
+WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)']
 for b in ('stock',) + VARIANTS:
-    RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
+    RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
+for b in ('stock', 'fineharm', 'eventharm'):
+    RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
 for b in ('fine', 'fineharm', 'event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
 for b in ('harm', 'fineharm', 'eventharm'):
@@ -117,7 +124,7 @@ for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 # Seconds a run takes on 4 busy cores (measured 2026-12-19), to start the longest first and to
 # split the runs into --shard parts of about equal time. Runs not listed count 20 s.
-COST = {'profile': 205, 'pause': 51, 'pp': 36, 'crarc': 32, 'sdtime': 31, 'pparc': 29, 'sdname': 28,
+COST = {'profile': 97, 'warmup': 86, 'pause': 51, 'pp': 36, 'crarc': 32, 'sdtime': 31, 'pparc': 29, 'sdname': 28,
         'crash': 26, 'hcset': 21, 'settings': 20, 'home': 18, 'print': 15, 'pa': 15, 'hchome': 15,
         'garbage': 14, 'ringy': 10, 'ringx': 9, 'tmcee': 7, 'tmcff': 7, 'tmcgc': 6}
 def cost(name):
@@ -418,6 +425,22 @@ def main():
             e = o['E'][1].sum()
             check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
                   'E net %d, G-code %.1f' % (e, want_e))
+
+    # --- heat-up from cold (the profile prints start warm) ---
+    for b in ('stock', 'fineharm', 'eventharm'):
+        n = b + '_warmup'
+        if n not in done: continue
+        L = log(n)
+        m = re.findall(r'T:([\d.]+) */([\d.]+) B:([\d.]+) */([\d.]+)', L)
+        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|anomaly|kill', L)
+        r = vcd(n)
+        # homing (the first X / Y / Z step, in simulated seconds since power on) starts once M190 and M109 are done
+        t = min([r[ax][0][0] for ax in 'XYZ' if len(r[ax][0])] or [0])
+        ok = bool(m) and abs(float(m[-1][0]) - 215) <= 5 and abs(float(m[-1][2]) - 60) <= 2 and not bad
+        check('heat', '%s: heats to 215 / 60 C and homes, no thermal error' % b, ok,
+              'M105 %s, homing %.0f s after power on (simulated), %d TM warnings%s' % (
+                  'T%s B%s' % (m[-1][0], m[-1][2]) if m else 'missing', t, L.count('TM: error'),
+                  ', ' + ', '.join(sorted(set(bad))) if bad else ''))
 
     # --- the 1 ms tick is never held up (issue 75) ---
     for b in ('fine', 'fineharm', 'event', 'eventharm'):

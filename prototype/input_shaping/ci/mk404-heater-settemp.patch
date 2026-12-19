@@ -1,0 +1,38 @@
+diff --git a/parts/components/Heater.cpp b/parts/components/Heater.cpp
+index 7b8893c..7d8db12 100644
+--- a/parts/components/Heater.cpp
++++ b/parts/components/Heater.cpp
+@@ -131,6 +131,7 @@ Heater::Heater(float fThermalMass, float fAmbientTemp, bool bIsBed,
+ {
+ 	RegisterAction("SetPWM","Sets the raw heater PWM value",ActSetPWM, {ArgType::Int});
+ 	RegisterActionAndMenu("Resume", "Resumes auto PWM control and clears the 'stopheating' flag",ActResume);
++	RegisterAction("SetTemp","Sets the current temperature (a warm printer); the heater model goes on from it",ActSetTemp, {ArgType::Float});
+ 	RegisterActionAndMenu("StopHeating","Stops heating, as if a thermal runaway is happening due to loose heater or thermistor",ActStopHeating);
+ }
+ 
+@@ -150,6 +151,11 @@ Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vecto
+ 		case ActStopHeating:
+ 			m_bStopTicking = true;
+ 			return LineStatus::Finished;
++		case ActSetTemp:
++			m_fCurrentTemp = stof(vArgs.at(0));
++			RaiseIRQ(TEMP_OUT,static_cast<int>(m_fCurrentTemp*256.f));
++			RegisterTimerUsec(m_fcnTempTick, 300000, this);
++			return LineStatus::Finished;
+ 
+ 	}
+ 	return LineStatus::Unhandled;
+diff --git a/parts/components/Heater.h b/parts/components/Heater.h
+index 441009c..41d259d 100644
+--- a/parts/components/Heater.h
++++ b/parts/components/Heater.h
+@@ -73,7 +73,8 @@ public:
+ 		{
+ 			ActSetPWM,
+ 			ActResume,
+-			ActStopHeating
++			ActStopHeating,
++			ActSetTemp
+ 		};
+ 
+         // Hook for PWM change
