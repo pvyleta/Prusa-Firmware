@@ -144,6 +144,8 @@ for p in ring circle fast diag circlefast diagmax eunload; do
   echo "== $p, event-driven stepping"; echo "$avr_out"
   # no empty tick while blocks were left, no tick held back, no time line shift, no late step
   echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters (idle, held, shifts, resync shifts, late steps)"; fail=1; }
+  # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+  echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
   cmp_out=$(python3 host/compare_fine.py out/${p}_hostev.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
   echo "$cmp_out"
   echo "$cmp_out" | python3 -c "
@@ -172,6 +174,8 @@ for k in 500 10000; do
     avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DTEST_PA_K=$k -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
     echo "== $p, event-driven stepping, pressure advance K $k"; echo "$avr_out"
     echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters, pressure advance K $k"; fail=1; }
+    # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+    echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
     cmp_out=$(python3 host/compare_fine.py out/${p}_hostevpa.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
     echo "$cmp_out"
     echo "$cmp_out" | python3 -c "
@@ -204,6 +208,8 @@ for opt in "" "-DFTS_HC_ALWAYS"; do
     avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DFTS_HARMONICS -DFTS_HC_GATE_TEST $opt -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
     echo "== $p, event stepping + compensation $opt"; echo "$avr_out"
     echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters $opt"; fail=1; }
+    # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+    echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
     cmp_out=$(python3 host/compare_fine.py out/${p}_hostevhc.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
     echo "$cmp_out"
     echo "$cmp_out" | python3 -c "
