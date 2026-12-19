@@ -482,8 +482,9 @@ uint8_t fts_produce(void)
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
-    // advance that a limited rate has held back still has to come out
-    if (pa_given && !hist_busy) hist_busy = 1;
+    // advance that a limited rate has held back still has to come out, and the last of it then
+    // still has to get through the queue and the DDA (as motion entered now, see above)
+    if (pa_given && hist_busy < FTS_SEG_Q + 2) hist_busy = FTS_SEG_Q + 2;
     seg_head = next;
     ++fts_ticks;
     return 1;
