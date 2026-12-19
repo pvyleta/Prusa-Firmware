@@ -1576,24 +1576,26 @@ void st_isr_disable()
 
 void st_isr_enable()
 {
+  // One critical section for fts_mode and TIMSK1: compare B changes the path over (fts_mode and
+  // TIMSK1) and may come in at any instruction here. Read-modify-write around it would mask the
+  // stock interrupt it just switched on, and the motors would stop for good.
+  CRITICAL_SECTION_START;
   // Compare B is switched on by the step interrupt whenever a tick is used up.
 #if defined(FTS_FINE)
-  if (fts_mode) { fts_fine_resync(); return; } // no change while it runs on time
+  if (fts_mode) fts_fine_resync(); // no change while it runs on time
 #elif defined(FTS_EVENT)
   if (fts_mode) {
-    CRITICAL_SECTION_START;
     // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
     // to the frame, which lets it in again at its return. A stop from the crash hook (after that
     // part) switches it on here, so a nested compare B may run under the crash handler.
     TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
     fts_ev_resync();
-    CRITICAL_SECTION_END;
-    return;
   }
 #else
   if (fts_mode) TIMSK1 |= _BV(OCIE1C);
 #endif
   else TIMSK1 |= _BV(OCIE1A);
+  CRITICAL_SECTION_END;
 }
 
 bool st_fts_block_allowed()
