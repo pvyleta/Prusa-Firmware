@@ -349,6 +349,13 @@ if(CMAKE_CROSSCOMPILING)
   add_compile_options(-flto -fno-fat-lto-objects)
   add_link_options(-flto)
 
+  # Size: avr-gcc 15 (utils/avr-gcc, the CI's compiler) makes about 2.8 KB more code than 7.3, which
+  # does not fit the multi-language builds. Linker relaxation (shorter calls and jumps, no slower) and
+  # keeping 32-bit values whole in the register allocator (no change in the simavr step timing tests)
+  # give back about 5.8 KB with gcc 15 (about 3 KB with 7.3), measured on MK3S_ENGLISH.
+  add_compile_options(-mrelax -fno-split-wide-types)
+  add_link_options(-mrelax)
+
   # Create this target before we apply the GC options
   add_library(avr_core STATIC ${AVR_SOURCES})
   set_reproducible_target(avr_core)

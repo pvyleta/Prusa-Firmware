@@ -45,10 +45,16 @@ dependencies = {
             'Darwin': 'https://github.com/Kitware/CMake/releases/download/v3.22.5/cmake-3.22.5-macos-universal.tar.gz',
         },
     },
+    # Linux: GCC 15.3 with one fix, built by utils/avr-gcc/build-toolchain.sh (binutils and avr-libc as in
+    # Microchip's 3.7.0). Elsewhere still Microchip's 3.7.0 (avr-gcc 7.3), until a build exists for it.
     'avr-gcc': {
-        'version': '7.3.0',
+        'version': {
+            'Linux': '15.3.0-p1',
+            'Windows': '7.3.0',
+            'Darwin': '7.3.0',
+        },
         'url': {
-            'Linux': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-3.7.0.1796-linux.any.x86_64.tar.gz',
+            'Linux': 'https://github.com/pvyleta/Prusa-Firmware/releases/download/avr-gcc-15.3.0-p1/avr-gcc-15.3.0-p1-linux-x86_64.tar.xz',
             'Windows': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-3.7.0.1796-win32.any.x86_64.zip',
             'Darwin': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-osx-3.7.0.518-darwin.any.x86_64.tar.gz',
         },
@@ -64,6 +70,13 @@ dependencies = {
 }
 pip_dependencies = ["pyelftools","polib","regex"]
 # yapf: enable
+
+
+def version_of(dependency):
+    version = dependencies[dependency]['version']
+    if isinstance(version, dict):
+        version = version[platform.system()]
+    return version
 
 
 def directory_for_dependency(dependency, version):
@@ -123,7 +136,7 @@ def fix_executable_permissions(dependency, installation_directory):
 
 
 def recommended_version_is_available(dependency):
-    version = dependencies[dependency]['version']
+    version = version_of(dependency)
     directory = directory_for_dependency(dependency, version)
     return directory.exists() and directory.is_dir()
 
@@ -138,7 +151,7 @@ def get_installed_pip_packages():
 def install_dependency(dependency):
     specs = dependencies[dependency]
     installation_directory = directory_for_dependency(dependency,
-                                                      specs['version'])
+                                                      version_of(dependency))
     url = specs['url']
     if isinstance(url, dict):
         url = url[platform.system()]
@@ -147,11 +160,11 @@ def install_dependency(dependency):
 
 
 def get_dependency_version(dependency):
-    return dependencies[dependency]['version']
+    return version_of(dependency)
 
 
 def get_dependency_directory(dependency) -> Path:
-    version = dependencies[dependency]['version']
+    version = version_of(dependency)
     return Path(directory_for_dependency(dependency, version))
 
 
