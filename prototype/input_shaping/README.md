@@ -319,7 +319,7 @@ call scripts in `ci/`, which also run locally:
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS` and with both, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FTS_HARMONICS`, with both, with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS`, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
   --mk404 <MK404>` runs 25 MK404 runs in parallel (`--only <regex>` picks some), then checks:
