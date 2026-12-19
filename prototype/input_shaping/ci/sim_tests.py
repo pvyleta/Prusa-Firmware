@@ -24,6 +24,8 @@ and checks what can be checked without a printer:
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
   - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
+  - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
+    TMC_SET_CRASH change what they should and refuse an out-of-range current;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -90,6 +92,7 @@ RUNS = {
     'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
+    'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -522,6 +525,21 @@ def main():
         check('eeprom', '%s: %s' % (n, 'stored values, out-of-range Z and E iRun ignored' if 'tmcee' in n else 'blank: defaults'),
               got == cur and x == chop, 'M913 H/R %s, X chopper %s (want %s, %s)' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none', x,
               ' '.join('%s%d/%d' % ((a,) + v) for a, v in cur.items()), chop))
+
+    # --- RAM-only test commands: TMC_SET_CUR_, the sync field of TMC_SET_CHOP_, TMC_SET_CRASH ---
+    # tmc_gcode.txt sets X to run 12 / hold 9, sends Y 40 (refused), X chopper 3 5 1 2 with sync 6
+    # (bytes d3 d0), then crash detection off and on again.
+    if 'stock_tmcgc' in runs:
+        L = log('stock_tmcgc')
+        got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
+        m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
+        x = m.group(1) if m else None
+        crash = re.findall(r'crashdet (\d)', L)
+        ok = got.get('X') == (9, 12) and got.get('Y') == (20, 20) and x == 'd3 d0' and crash == ['0', '1'] and \
+            'X run 12 hold 9' in L and 'Y run 20 hold 20' in L
+        check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
+              'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
+              x, '/'.join(crash) or 'none'))
 
     # --- stack ---
     for b in elfs:

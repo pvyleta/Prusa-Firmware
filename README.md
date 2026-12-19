@@ -21,7 +21,12 @@ Notes:
 - TMC2130_STEALTH_Z was disabled by Clixter, I re-enabled it
 - TMC2130_DEDGE_STEPPING was removed by Guykuo - it almost seems like ommitment, as it was not mentioned anywhere in the original prusa thread
 - since XY_AXIS_FEEDRATE is being used at multiple places for both X and Y axes, it is desirable to use identical motor types on both X and Y (Though it would likely work anyways)
-- TMC_SET_CHOP_[X|Y|Z] can be used to set choper parameters instead of M919-M922 introduced originally by Guykuo
+- TMC_SET_CHOP_[X|Y|Z|E] toff hstr hend tbl [sync] can be used to set choper parameters instead of M919-M922 introduced originally by Guykuo
+- Test commands that change a setting until the next restart without writing the EEPROM (the menu stores them):
+  - `TMC_SET_CUR_[X|Y|Z|E] run [hold]`: run current 1-31 and hold current 0-31 in driver units
+  - `TMC_SET_CRASH 0|1`: crash detection off / on (also until the next crash recovery)
+  - `TMC_SET_WALG 0|1|254`: wave algorithm stock / constant torque / back to the stored one
+  - `TMC_SET_SGT_[X|Y|Z] n`: stallGuard threshold; `TMC_SG_START_[X|Y|Z|E]` ... `TMC_SG_STOP` prints stallGuard readings
 - Switching back to stock FW: Before you reflash, just set all 4 steppers to 'Prusa'. This erases all custom config in EEPROM and you can safely load stock FW. Note: clearing happens when Prusa stepper is selected, so in case you have custom chopper config on Prusa stepper, you need to click through the other steppers to ensure errasure.
 - If at some point you had FW newer than 3.14.1, you need to erase the eeprom, as there may be some leftover settings left at the addresses used by the newer FW
 
