@@ -38,8 +38,8 @@ jobs:
       group: pr-conflicts-check-${{ inputs.pr || github.ref }}
     permissions:
       contents: read
-      pull-requests: write
-      issues: write # the label, and the comment
+      pull-requests: read
+      issues: write # the label and the comment, also on a pull request
     outputs:
       resolve: ${{ steps.check.outputs.resolve }}
     steps:
@@ -76,29 +76,35 @@ jobs:
       group: pr-conflicts-resolve-${{ matrix.pr }}
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
       issues: write
       id-token: write # the action exchanges it for the Claude GitHub App's token, which pushes
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ matrix.pr }}
     steps:
+      # A run queued behind another for the same pull request finds the label when that one handed over.
       - name: Read the pull request
         id: pr
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"head=\(.head.ref)\nsha=\(.head.sha)\nbase=\(.base.ref)"' >>"$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '
+            "head=\(.head.ref)\nsha=\(.head.sha)\nbase=\(.base.ref)",
+            "skip=\([.labels[].name] | index("conflict") != null)"' >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        if: steps.pr.outputs.skip != 'true'
         with:
           ref: ${{ steps.pr.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
       - name: Take the script from the base branch
+        if: steps.pr.outputs.skip != 'true'
         env:
           BASE: ${{ steps.pr.outputs.base }}
         run: |
           git fetch --quiet --no-tags origin "$BASE"
           git show "origin/$BASE:$SCRIPT" >"$RUNNER_TEMP/pr_conflicts.sh"
       - name: Merge the base in
+        if: steps.pr.outputs.skip != 'true'
         id: merge
         env:
           BASE: ${{ steps.pr.outputs.base }}
@@ -149,7 +155,7 @@ jobs:
             --disallowedTools "Write,NotebookEdit,WebFetch,WebSearch,Task"
             --json-schema '{"type":"object","properties":{"resolved":{"type":"boolean"},"summary":{"type":"string"}},"required":["resolved","summary"],"additionalProperties":false}'
       - name: Report, or hand over to the pull request's owner
-        if: always() && steps.pr.outcome == 'success' && !(steps.merge.outcome == 'success' && steps.merge.outputs.files == '')
+        if: always() && steps.pr.outcome == 'success' && steps.pr.outputs.skip != 'true' && !(steps.merge.outcome == 'success' && steps.merge.outputs.files == '')
         env:
           RESULT: ${{ steps.claude.outputs.structured_output }}
           SHA: ${{ steps.pr.outputs.sha }}

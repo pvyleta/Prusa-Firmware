@@ -2,9 +2,9 @@
 # Finds open pull requests that GitHub cannot merge into their base branch. GitHub sends no event when a pull request
 # becomes conflicted, so the workflow pr-conflicts.yml runs this after every push.
 #
-#   pr_conflicts.sh branch <branch>     every open pull request into or from <branch>
-#   pr_conflicts.sh pr <number>         one pull request
-#   pr_conflicts.sh flag <number> TEXT  label <number> and comment TEXT, so that whoever owns it hears about it
+#   pr-conflicts.sh branch <branch>     every open pull request into or from <branch>
+#   pr-conflicts.sh pr <number>         one pull request
+#   pr-conflicts.sh flag <number> TEXT  label <number> and comment TEXT, so that whoever owns it hears about it
 #
 # branch and pr take the label off a pull request that merges cleanly again. A conflicted one that is not labelled yet
 # goes to the resolve job when it comes from this repository and its owner (RESOLVE=1), and is flagged otherwise. A
