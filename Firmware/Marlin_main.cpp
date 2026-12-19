@@ -1969,7 +1969,7 @@ void fts_shaper_print() {
              fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 }
 
-inline void gcode_M593() {
+static inline void gcode_M593() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
     // Values that could not be stored are refused
@@ -2001,7 +2001,7 @@ static int16_t fts_hc_par[2][4];
 static uint8_t fts_hc_rev;
 static uint8_t fts_hc_spd[2][3]; // F, S, H in mm/s
 
-inline void gcode_M594() {
+static inline void gcode_M594() {
     st_synchronize();
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
@@ -2048,7 +2048,7 @@ inline void gcode_M594() {
     *
     *  K<factor>                  Set advance K factor
     */
-inline void gcode_M900() {
+static inline void gcode_M900() {
     float newK = code_seen('K') ? code_value() : -2;
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)

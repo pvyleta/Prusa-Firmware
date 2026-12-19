@@ -15,7 +15,7 @@ inline bool IsInvalidTCode(char *const s, uint8_t i) {
     return ((s[i] < '0' || s[i] > '4') && s[i] != '?' && s[i] != 'x' && s[i] != 'c');
 }
 
-inline void TCodeInvalid() {
+static inline void TCodeInvalid() {
     SERIAL_ECHOLNPGM("Invalid T code.");
 }
 

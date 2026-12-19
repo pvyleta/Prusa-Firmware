@@ -254,7 +254,7 @@ void FORCE_INLINE mp_handle_rx_char_inner(const uint8_t c) {
 }
 
 //==========================================================================
-void FORCE_INLINE mp_echo_config_state() {
+static FORCE_INLINE void mp_echo_config_state() {
     SERIAL_ECHOPGM(" [MP] "); // Add space at idx 0 just in case first character is dropped due to timing/sync issues.
 
     // NOTE: if any configuration vars are added below, the outgoing sync text for host plugin
