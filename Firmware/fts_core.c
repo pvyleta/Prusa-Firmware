@@ -705,6 +705,9 @@ static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
 }
 
 #ifdef FTS_HARMONICS
+// how far back the first step of a tick may lie, in 1/256 count: 1000 counts (500 us)
+#define EV_HC_T1_MIN (1000UL << 8)
+
 // X or Y with the harmonic compensation, one tick: what the DDA (FTS_DDA_AXIS_HC) would do in
 // its 16 periods, worked out at once. The phase c carries the bias. Before step k of the tick
 // (k = 1, 2, ...) the phase is c + 16 m - 4096 (k - 1) + S(k - 1), S being the sum of the table
@@ -740,12 +743,15 @@ static uint8_t ev_hc_axis(uint8_t a, uint16_t m, fts_ev_out_t *o)
     if (!n) return 0;
     // c may lie above the top (after a reversal or a change of the gain): then the first step
     // is due before the tick starts (t1 negative, modulo 2^32); the step interrupt makes it at
-    // once, and the others keep their times
+    // once, and the others keep their times. At a small m that time lies far back (up to
+    // 4096 / m periods), past what the 24 bit time and the 16 bit compare in the step interrupt
+    // can hold: it is limited to EV_HC_T1_MIN (only its order matters for a step already due).
     const int16_t c0 = (int16_t)c - FTS_HC_BIAS;
     ev_times(m, (uint16_t)c0, &o->t1[a], &o->dt[a]);
     if (c0 > 4096) {
         uint32_t x;
         ev_times(m, (uint16_t)(8192 - c0), &o->t1[a], &x);
+        if (o->t1[a] > EV_HC_T1_MIN) o->t1[a] = EV_HC_T1_MIN;
         o->t1[a] = (uint32_t)-(int32_t)o->t1[a];
     }
     if (n < 2 || !g || !(hc_any & (uint8_t)(1 << a))) return n;

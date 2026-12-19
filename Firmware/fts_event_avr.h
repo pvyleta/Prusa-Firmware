@@ -84,7 +84,8 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // to go at that read the match is still ahead for certain (a write also blocks a match in the
 // following timer clock), anything closer is waited for here.
 // Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
-// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt.
+// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt;
+// with FTS_HARMONICS 4 more per step, and about 53 more (3.3 us) for a step the M594 table shifts.
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else

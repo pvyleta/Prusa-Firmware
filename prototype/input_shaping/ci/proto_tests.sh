@@ -184,7 +184,7 @@ b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
 sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p $opt"; fail=1; }
     cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
     w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
-    # limit 75 %: with the table on at every speed a 220 mm/s diagonal takes 73 % (2.6 us more per step)
+    # limit 75 %: with the table on at every speed a 220 mm/s diagonal takes 73 % (about 3.3 us more per shifted step)
     python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 75 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
     echo "| $p ${opt:+(at every speed)} | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
     rm -f out/avr_$p.elf

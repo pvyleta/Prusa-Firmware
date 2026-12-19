@@ -307,7 +307,7 @@ behind the axis is made at once.
   2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
   shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
   (power panic and pressure advance included).
-- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,286 B flash (374 B left in the English build),
+- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (458 B left in the English build),
   +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
   MK404. The other builds are byte-identical. Not tried on the printer.
 
