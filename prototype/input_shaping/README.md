@@ -128,8 +128,8 @@ build has the same size and the same functions as before (only the link order ch
   1.5. Cost: +1.1 KB flash, +32 B RAM; the producer takes about 20 us more per ms while it
   advances (+2.5 % CPU), nothing with K 0.
 
-Size of the English MK3S build: 242,768 B flash and 6,337 B RAM with `FTS_STEPPER`, against
-234,784 B and 5,817 B without.
+Size of the English MK3S build (with pressure advance, 2026-12): 248,014 B flash and 6,028 B static RAM with `FTS_STEPPER`, against
+237,406 B and 5,183 B without.
 
 ## Tests in MK404
 

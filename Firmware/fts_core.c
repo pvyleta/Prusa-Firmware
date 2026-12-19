@@ -645,11 +645,12 @@ void fts_init(void)
 #else
         fts_dda.cnt[a] = 2048;
 #endif
-        // pass-through: weight 256 at zero delay (stored as 2 x 128)
+        // pass-through: weight 256 (stored as 2 x 128), delayed as fts_compute_taps() does
+        // without a shaper, so that the pressure advance window fits
         taps[a].ntaps = 2;
-        taps[a].tap[0].delay = taps[a].tap[1].delay = 0;
+        taps[a].tap[0].delay = taps[a].tap[1].delay = FTS_PA_HALF;
         taps[a].tap[0].weight = taps[a].tap[1].weight = 128;
     }
-    pa_window(0);
+    pa_window(FTS_PA_HALF);
 }
 #endif // FTS_STEPPER || FTS_STANDALONE
