@@ -144,6 +144,8 @@ for p in ring circle fast diag circlefast diagmax eunload; do
   echo "== $p, event-driven stepping"; echo "$avr_out"
   # no empty tick while blocks were left, no tick held back, no time line shift, no late step
   echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters (idle, held, shifts, resync shifts, late steps)"; fail=1; }
+  # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+  echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
   cmp_out=$(python3 host/compare_fine.py out/${p}_hostev.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
   echo "$cmp_out"
   echo "$cmp_out" | python3 -c "
@@ -155,6 +157,35 @@ sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p"; fail
   python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 70 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
   echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
   rm -f out/avr_$p.elf
+done
+
+# 7b. event-driven stepping with pressure advance (M900 K 0.05 and the largest K, 1 s, whose advance
+#    is rate limited and still comes out after the delay lines are empty): the E steps of the host
+#    model, E as fast-path steps between the tick boundaries (FTS_EVENT_EFAST), none lost at the end.
+echo "" >> "$sum"; echo "| path, event stepping + pressure advance (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for k in 500 10000; do
+  for p in circle diag200; do
+    make -s out/simev_$p >/dev/null || { echo "host build failed"; exit 1; }
+    host=ok
+    FTS_PA_K=$k ./out/simev_$p 2 57 2 40.4 out/${p}_hostevpa.csv 2> out/${p}_hostevpa.err
+    grep -q "step counts exact" out/${p}_hostevpa.err || { echo "FAIL host $p event steps, pressure advance K $k"; host=FAIL; fail=1; }
+    rm -f out/avr_$p.elf
+    avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DTEST_PA_K=$k -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, event-driven stepping, pressure advance K $k"; echo "$avr_out"
+    echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters, pressure advance K $k"; fail=1; }
+    # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+    echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
+    cmp_out=$(python3 host/compare_fine.py out/${p}_hostevpa.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    echo "$cmp_out"
+    echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p pressure advance K $k"; fail=1; }
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    echo "| $p, K $k | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+    rm -f out/avr_$p.elf
+  done
 done
 
 # 8. event-driven stepping with the harmonic compensation (FTS_EVENT + FTS_HARMONICS): the host test
@@ -177,6 +208,8 @@ for opt in "" "-DFTS_HC_ALWAYS"; do
     avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DFTS_HARMONICS -DFTS_HC_GATE_TEST $opt -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
     echo "== $p, event stepping + compensation $opt"; echo "$avr_out"
     echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters $opt"; fail=1; }
+    # the E fast path never runs while an X / Y step waits (X, E, Y back to back: Y over 20 us late)
+    echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p E fast path ahead of a waiting X / Y step"; fail=1; }
     cmp_out=$(python3 host/compare_fine.py out/${p}_hostevhc.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
     echo "$cmp_out"
     echo "$cmp_out" | python3 -c "

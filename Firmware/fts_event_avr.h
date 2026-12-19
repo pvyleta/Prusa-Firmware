@@ -5,7 +5,8 @@
 // after the tick start, then every dt (fts_event_boundary, fts_core.c). The tick is planned
 // EV_AHEAD (1 ms) before it starts, into a small queue per axis. Timer1 runs free at 2 MHz.
 //   X: compare A, Y: compare C. Hand-written interrupts below, one step per entry, about 5.5 us.
-//   compare B: the tick boundary, Z and E steps (a few at a time), the producer.
+//   compare B: the tick boundary, Z and E steps (a few at a time), the producer. An E step
+//   between two tick boundaries takes a short assembler path (FTS_EVENT_EFAST, about 7 us).
 // Steps are pin toggles (TMC2130 double edge stepping). A tick has one direction per axis; the
 // direction pin is set when the tick is taken from the queue, before its first step.
 //
@@ -107,6 +108,10 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 #define EV_ASM_STALL_X "0"
 #define EV_ASM_STALL_Y "0"
 #endif
+#ifndef FTS_EVENT_EFAST
+#define FTS_EVENT_EFAST 1           // E steps between tick boundaries in assembler (compare B fast path)
+#endif
+#define EV_ASM_EFAST EV_STR(FTS_EVENT_EFAST)
 #ifdef FTS_EVENT_IMPLEMENTATION
 __asm__(R"(
 .equ EV_SPIN, 6
@@ -115,6 +120,11 @@ __asm__(R"(
 .equ EV_HC, )" EV_ASM_HC R"(
 .equ EV_QN, )" EV_STR(EV_Q) R"(
 .equ EV_KICKN, )" EV_STR(EV_KICK) R"(
+.equ EV_EFAST, )" EV_ASM_EFAST R"(
+.equ EV_EZ_EARLYN, )" EV_STR(EV_EZ_EARLY) R"(
+.equ EV_BMARGIN, 63                  ; fast path only with the tick boundary 31.5 us ahead or more
+.equ EV_STEPEN, )" EV_STR(EV_STEP_E) R"(
+.equ EV_DIREN, )" EV_STR(EV_DIR_E) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
 .macro EVAXIS k, vect, ocrl, ocrh, shared, stall
     .section .text.\vect, "ax", @progbits
@@ -347,11 +357,105 @@ EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
 ; set just ahead (real hardware would keep the flag and come back at once anyway; simavr drops
 ; a flag raised while masked).
     .section .text.__vector_18, "ax", @progbits
+.if EV_EFAST
+.Lbfull:                            ; (before the entry: in reach of the branches)
+    pop   r23
+    pop   r22
+    pop   r25
+    rjmp  .Lbslow
+.endif
     .global __vector_18
 __vector_18:
     push  r24
     in    r24, 0x3f
     push  r24
+.if EV_EFAST
+    ; Fast path for E steps between two tick boundaries (Z idle, the next tick boundary more than
+    ; EV_BMARGIN away, no X / Y step waiting): the E step that is due and the next compare, with
+    ; interrupts off, as in the X / Y interrupts. About 7 us instead of a whole entry (the frame with all registers and
+    ; ev_compb with interrupts on, about 16 us). The full path below does everything else: the
+    ; tick boundary, Z, and E steps closer together than EV_EZ_EARLY (a fast E move, batched).
+    ; After any full entry an idle axis (n = 0) has nothing queued (ev_slow_axis takes a queued
+    ; tick at once, after ev_plan_tick), and only a full entry queues: so Z with n = 0 is idle.
+    push  r25
+    push  r22
+    push  r23
+    in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare B outranks C only by
+    andi  r24, 0x0a                 ; vector order): the full path, which lets it in after about
+    brne  .Lbfull                   ; 2 us, rather than 7 us here
+    lds   r24, ev_act + EV_SZ * 2 + 6
+    tst   r24
+    brne  .Lbfull                   ; Z is stepping
+    lds   r22, 0x84                 ; r23:r22 = now
+    lds   r23, 0x85
+    lds   r24, ev_tick
+    lds   r25, ev_tick + 1
+    sub   r24, r22
+    sbc   r25, r23
+    sbiw  r24, EV_BMARGIN
+    brmi  .Lbfull                   ; the tick boundary is due, or nearly
+    lds   r24, ev_act + EV_SZ * 3 + 6
+    tst   r24
+    breq  .Lbfull                   ; E idle (an entry for the tick or a stale one)
+    lds   r24, ev_act + EV_SZ * 3 + 1 ; E's step time against now, as ev_slow_axis
+    lds   r25, ev_act + EV_SZ * 3 + 2
+    sub   r24, r22
+    sbc   r25, r23
+    subi  r24, lo8(EV_EZ_EARLYN + 1)
+    sbci  r25, hi8(EV_EZ_EARLYN + 1)
+    brpl  .Lbewait                  ; not due (a stale match)
+    ldi   r24, 1 << EV_STEPEN
+    out   0x06, r24                 ; the step (PINC toggle)
+    lds   r24, ev_act + EV_SZ * 3 + 6
+    dec   r24
+    sts   ev_act + EV_SZ * 3 + 6, r24
+    breq  .Lbetick                  ; E's tick is done
+    lds   r24, ev_act + EV_SZ * 3 + 0 ; t += dt
+    lds   r25, ev_act + EV_SZ * 3 + 3
+    add   r24, r25
+    sts   ev_act + EV_SZ * 3 + 0, r24
+    lds   r24, ev_act + EV_SZ * 3 + 1
+    lds   r25, ev_act + EV_SZ * 3 + 4
+    adc   r24, r25
+    sts   ev_act + EV_SZ * 3 + 1, r24
+    lds   r24, ev_act + EV_SZ * 3 + 2
+    lds   r25, ev_act + EV_SZ * 3 + 5
+    adc   r24, r25
+    sts   ev_act + EV_SZ * 3 + 2, r24
+    lds   r24, ev_act + EV_SZ * 3 + 1 ; the next step due within EV_EZ_EARLY (a fast E move,
+    lds   r25, ev_act + EV_SZ * 3 + 2 ; or this entry was late): the full path, which batches
+    sub   r22, r24
+    sbc   r23, r25                  ; now - t
+    subi  r22, lo8(-EV_EZ_EARLYN)
+    sbci  r23, hi8(-EV_EZ_EARLYN)
+    brpl  .Lbfull2
+.Lbeset0:                           ; r25:r24 = E's next step time
+    lds   r22, ev_tick              ; the next compare: E's step or the tick, the earlier
+    lds   r23, ev_tick + 1
+    cp    r24, r22
+    cpc   r25, r23
+    brmi  .Lbeset
+.Lbetick:                           ; (the next tick of E starts at the tick boundary or later)
+    lds   r24, ev_tick
+    lds   r25, ev_tick + 1
+.Lbeset:                            ; both are far enough ahead (EV_BMARGIN, EV_EZ_EARLY)
+    sts   0x8b, r25
+    sts   0x8a, r24
+    pop   r23
+    pop   r22
+    pop   r25
+    pop   r24
+    out   0x3f, r24
+    pop   r24
+    reti
+.Lbewait:                           ; a stale match: only the compare
+    lds   r24, ev_act + EV_SZ * 3 + 1
+    lds   r25, ev_act + EV_SZ * 3 + 2
+    rjmp  .Lbeset0
+.Lbfull2:
+    rjmp  .Lbfull
+.Lbslow:
+.endif
     lds   r24, 0x6f
     andi  r24, 0xfb                 ; ~(1 << OCIE1B)
     sts   0x6f, r24
@@ -441,7 +545,7 @@ __attribute__((used)) fts_evax_t ev_q[4][EV_Q];
 __attribute__((used)) uint8_t ev_qh[4], ev_qt[4];
 __attribute__((used)) uint16_t fts_ev_late_steps;
 __attribute__((used)) volatile uint8_t ev_compb_on; // compare B is ours (fts_mode)
-uint16_t ev_tick;
+__attribute__((used)) uint16_t ev_tick; // (the compare B fast path reads it)
 volatile uint8_t ev_producing, ev_in_b;
 volatile uint8_t fts_ev_stat[4];
 uint16_t fts_ev_late_max[2];

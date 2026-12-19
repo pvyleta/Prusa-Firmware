@@ -15,6 +15,33 @@
 #define pgm_read_word(p) (*(p))
 #endif
 
+// a * b, 16 x 16 -> 32 bits, unsigned: inline with four MUL on the AVR (18 cycles), where gcc
+// calls __umulhisi3 (about 30 cycles with the call), which also makes the caller save registers
+#ifdef __AVR__
+static inline __attribute__((always_inline)) uint32_t fts_mul16(uint16_t a, uint16_t b)
+{
+    uint32_t r;
+    __asm__("mul  %A1, %A2\n\t"
+            "movw %A0, r0\n\t"
+            "mul  %B1, %B2\n\t"
+            "movw %C0, r0\n\t"
+            "mul  %A1, %B2\n\t"
+            "add  %B0, r0\n\t"
+            "adc  %C0, r1\n\t"
+            "clr  r1\n\t"           // (leaves the carry)
+            "adc  %D0, r1\n\t"
+            "mul  %B1, %A2\n\t"
+            "add  %B0, r0\n\t"
+            "adc  %C0, r1\n\t"
+            "clr  r1\n\t"
+            "adc  %D0, r1"
+            : "=&r"(r) : "r"(a), "r"(b));
+    return r;
+}
+#else
+static inline uint32_t fts_mul16(uint16_t a, uint16_t b) { return (uint32_t)a * b; }
+#endif
+
 #ifndef FTS_STEPPER
 volatile int32_t fts_position[FTS_NUM_AXIS];
 #endif
@@ -108,7 +135,7 @@ static inline __attribute__((always_inline)) void gen_share_axis(const uint8_t a
         // dp * ratio / 2^24, the lowest ratio byte only roughly: what gets lost here is
         // less than 1/65536 of 1/256 step per tick and comes out at the block end.
         const uint32_t ra = gen.ratio[a];
-        uint32_t m = (uint32_t)dp * (uint16_t)(ra >> 8);
+        uint32_t m = fts_mul16(dp, (uint16_t)(ra >> 8));
         m += (uint16_t)(((uint32_t)dp * (uint8_t)ra) >> 8);
         m += gen.carry[a];
         gen.carry[a] = (uint16_t)m;
@@ -482,8 +509,9 @@ uint8_t fts_produce(void)
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
-    // advance that a limited rate has held back still has to come out
-    if (pa_given && !hist_busy) hist_busy = 1;
+    // advance that a limited rate has held back still has to come out, and the last of it then
+    // still has to get through the queue and the DDA (as motion entered now, see above)
+    if (pa_given && hist_busy < FTS_SEG_Q + 2) hist_busy = FTS_SEG_Q + 2;
     seg_head = next;
     ++fts_ticks;
     return 1;
@@ -683,7 +711,7 @@ static const uint16_t ev_k125[7] PROGMEM = {1000, 2000, 4000, 8000, 16000, 32000
 
 // r with 1/m = r * 2^s / 2^31 for m shifted left s places (top bit set), r 16 bits: table and
 // linear interpolation, relative error about 2e-6. No division.
-static inline uint16_t ev_recip_norm(uint16_t m)
+static inline __attribute__((always_inline)) uint16_t ev_recip_norm(uint16_t m)
 {
     const uint8_t i = (uint8_t)(m >> 7);           // 256..511 -> 0..255 after the top bit
     const uint8_t f = (uint8_t)m & 0x7F;
@@ -743,12 +771,12 @@ static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
     const uint16_t k = pgm_read_word(&ev_k125[s - 3]);
     const uint16_t r = ev_recip_norm(m);
     // dt = r * 1000 >> (14 - s) = r k >> 11 = r (k / 8) >> 8 (k / 8 is whole from s = 3 on)
-    *dt = (ev_u24)(((uint32_t)r * (uint16_t)(k >> 3)) >> 8);
+    *dt = (ev_u24)(fts_mul16(r, (uint16_t)(k >> 3)) >> 8);
     // t1 = ((y >> 7) * 125) >> (16 - s) = z k >> 16 with z = y >> 7 (22 bits), in two parts
-    const uint32_t y2 = ((uint32_t)(uint16_t)(4096 - c) * r) << 1;
+    const uint32_t y2 = fts_mul16((uint16_t)(4096 - c), r) << 1;
     const uint16_t zl = (uint16_t)(y2 >> 8);
     const uint8_t zh = (uint8_t)(y2 >> 24);
-    const uint16_t lo = (uint16_t)(((uint32_t)zl * k) >> 16);
+    const uint16_t lo = (uint16_t)(fts_mul16(zl, k) >> 16);
     const uint16_t h0 = (uint16_t)(zh * (uint8_t)k), h1 = (uint16_t)(zh * (uint8_t)(k >> 8));
     *t1 = (uint32_t)lo + h0 + ((uint32_t)h1 << 8);
 }
