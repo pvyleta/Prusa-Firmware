@@ -6,7 +6,7 @@
 // EV_AHEAD (1 ms) before it starts, into a small queue per axis. Timer1 runs free at 2 MHz.
 //   X: compare A, Y: compare C. Hand-written interrupts below, one step per entry, about 5.5 us.
 //   compare B: the tick boundary, Z and E steps (a few at a time), the producer. An E step
-//   between two tick boundaries takes a short assembler path (FTS_EVENT_EFAST, about 5 us).
+//   between two tick boundaries takes a short assembler path (FTS_EVENT_EFAST, about 7 us).
 // Steps are pin toggles (TMC2130 double edge stepping). A tick has one direction per axis; the
 // direction pin is set when the tick is taken from the queue, before its first step.
 //
@@ -366,8 +366,8 @@ __vector_18:
     push  r24
 .if EV_EFAST
     ; Fast path for E steps between two tick boundaries (Z idle, the next tick boundary more than
-    ; EV_BMARGIN away): the E step that is due and the next compare, with interrupts off, as in
-    ; the X / Y interrupts. About 7 us instead of a whole entry (the frame with all registers and
+    ; EV_BMARGIN away, no X / Y step waiting): the E step that is due and the next compare, with
+    ; interrupts off, as in the X / Y interrupts. About 7 us instead of a whole entry (the frame with all registers and
     ; ev_compb with interrupts on, about 16 us). The full path below does everything else: the
     ; tick boundary, Z, and E steps closer together than EV_EZ_EARLY (a fast E move, batched).
     ; After any full entry an idle axis (n = 0) has nothing queued (ev_slow_axis takes a queued
@@ -375,6 +375,9 @@ __vector_18:
     push  r25
     push  r22
     push  r23
+    in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare B outranks C only by
+    andi  r24, 0x0a                 ; vector order): the full path, which lets it in after about
+    brne  .Lbfull                   ; 2 us, rather than 7 us here
     lds   r24, ev_act + EV_SZ * 2 + 6
     tst   r24
     brne  .Lbfull                   ; Z is stepping
