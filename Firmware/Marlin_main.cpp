@@ -1996,6 +1996,8 @@ static void gcode_M957() {
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
+    // the menu the command was started from stays on the screen while homing: replace it
+    lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
     // home (Z too if it isn't known), lift to 50 mm (room for the sensor on the bed) and go to the
     // bed centre before the sensor is put anywhere: homing Z probes the bed
     gcode_G28(true, true, !axis_known_position[Z_AXIS]);
