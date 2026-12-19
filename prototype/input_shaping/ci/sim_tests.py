@@ -410,12 +410,18 @@ def main():
         # The motors stop when X and Y make no step for 20 ms after the panic (tp). -> the time,
         # and the net steps per axis up to then; first: the sign of each axis' first step (the
         # trace does not show the level of a dir pin before it changes).
+        # The steps are counted up to 0.5 ms past the last X or Y step: the INT4 handler that saves
+        # the position runs only after the stepper interrupt it arrived in has finished, and that
+        # interrupt can still step E (linear advance) some 20-30 us after its last X/Y step, or
+        # after the panic edge with no X/Y step at all. The firmware counts that step, and so must
+        # this. The retract that follows the save starts more than 3 ms later.
         ev = np.sort(np.concatenate([r['X'][0], r['Y'][0]])); ev = ev[ev > tp]
         tstop = tp
         for t in ev:
             if t - tstop > 0.02: break
             tstop = t
-        return tstop, {ax: r[ax][1][r[ax][0] <= tstop].sum() * (r[ax][1][0] * first[ax] if len(r[ax][1]) else 1)
+        tend = tstop + 0.0005
+        return tstop, {ax: r[ax][1][r[ax][0] <= tend].sum() * (r[ax][1][0] * first[ax] if len(r[ax][1]) else 1)
                        for ax in first}
     # The script starts the trace right after the print reported X60 Y60 E0. The position the
     # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
