@@ -1514,6 +1514,15 @@ bool st_fts_block_allowed()
   return fts_on && !check_endstops && !check_z_endstop && !homing_flag && !mesh_bed_leveling_flag;
 }
 
+void st_fts_after_isr_abort()
+{
+  // Only for a caller that never returns to the code it interrupted (uvlo_ ends in a reset).
+  fts_producing = 0;
+  // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
+  // so the handler gets to its EEPROM writes as soon as stock does.
+  fts_on = false;
+}
+
 bool st_fts_busy()
 {
   return fts_mode && fts_busy();
