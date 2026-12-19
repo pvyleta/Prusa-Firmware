@@ -1,8 +1,10 @@
-; Issue 75: the 1 ms tick of event stepping must never be held up. 33 Y passes at 40-260 mm/s
-; (20-130 mm/s at the printer's 100 steps/mm) with tone cancelling on, M593 after each pass (it
-; reports and clears the time line shifts and the latest tick boundary). Before the fix, the
-; temperature manager interrupt (1.8 ms, every 0.27 s) nested where compare B was masked about once
-; per three passes here: a shift, a 1 ms pause in the motion. ci/sim_tests.py checks the reports.
+; Issue 75: the 1 ms tick of the time-sliced stepper must never be held up. 33 Y passes at
+; 40-260 mm/s (20-130 mm/s at the printer's 100 steps/mm), M593 after each pass (on the event
+; builds it reports and clears the time line shifts and the latest tick boundary). M594 turns on
+; tone cancelling in the *harm builds; the others answer it with "Unknown command". Before #90 the
+; temperature manager interrupt (1.8 ms, every 0.27 s) nested where compare B was masked: 7-8 of
+; the 33 passes paused for about 1 ms on the event builds. ci/sim_tests.py checks the reports and
+; the step trace.
 M201 X2500 Y2500
 M204 P2500 T2500
 G28 W
