@@ -376,7 +376,8 @@ void sg_thr_load_settings(uint8_t axis) {
 }
 
 // Convert velocity in mm/s to TCOOLTHRS register value
-uint16_t __tcoolthrs(uint8_t axis)
+// crash: the threshold for crash detection on X and Y, otherwise the one for homing and Z.
+uint16_t __tcoolthrs(uint8_t axis, bool crash = false)
 {
     // Define speeds in mm/s for each axis
     static const uint16_t coolstep_speed_threshold_mms[NUM_AXIS] PROGMEM = {
@@ -390,6 +391,11 @@ uint16_t __tcoolthrs(uint8_t axis)
     uint16_t steps_per_mm = cs.axis_steps_per_mm[axis];
     uint16_t microsteps = tmc2130_mres2usteps(tmc2130_mres[axis]);
     uint16_t velocity_mms = pgm_read_word(&coolstep_speed_threshold_mms[axis]);
+#ifdef TMC2130_CRASH_MIN_SPEED_0_9
+    if (crash && axis <= Y_AXIS && cs.stepper_type[axis] != STEPPER_DEFAULT) velocity_mms = TMC2130_CRASH_MIN_SPEED_0_9;
+#else
+    (void)crash;
+#endif
     
     // Formula from datasheet, adjusted for microstepping:
     // TSTEP = (fCLK × microstepping) ÷ (velocity × steps_per_mm × 256)
@@ -420,7 +426,7 @@ static void tmc2130_XYZ_reg_init(uint8_t axis)
 #endif // TMC2130_STEALTH_Z
 	} else { // X Y
 		tmc2130_wr(axis, TMC2130_REG_COOLCONF, (((uint32_t)tmc2130_sg_thr[axis]) << 16) | ((uint32_t)1 << 24));
-		tmc2130_wr(axis, TMC2130_REG_TCOOLTHRS, isStealth ? 0 : __tcoolthrs(axis));
+		tmc2130_wr(axis, TMC2130_REG_TCOOLTHRS, isStealth ? 0 : __tcoolthrs(axis, true));
 		tmc2130_wr(axis, TMC2130_REG_GCONF, isStealth ? TMC2130_GCONF_SILENT : TMC2130_GCONF_SGSENS);
 		tmc2130_wr(axis, TMC2130_REG_PWMCONF, pwmconf[axis].dw);
 		tmc2130_wr(axis, TMC2130_REG_TPWMTHRS, TMC2130_TPWMTHRS);
@@ -545,7 +551,7 @@ bool tmc2130_update_sg()
 		uint32_t val32 = 0;
 		// TSTEP is read before and after, so that readings taken while the speed crosses
 		// the stallGuard threshold are left out.
-		const uint16_t thr = __tcoolthrs(tmc2130_sg_measure);
+		const uint16_t thr = __tcoolthrs(tmc2130_sg_measure, true);
 		const uint32_t tstep0 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
 		tmc2130_rd(tmc2130_sg_measure, TMC2130_REG_DRV_STATUS, &val32);
 		const uint32_t tstep1 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
