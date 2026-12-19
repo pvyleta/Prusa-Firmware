@@ -1942,20 +1942,45 @@ static void gcode_M955() {
 #endif //ACCEL_ADXL345
 
 #ifdef FTS_EXCITE
-// M957: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
+// Y frequency on a heavier bed (M74): f = f0 sqrt(M / (M + m)), M the moving mass of the bed
+// carriage (EEPROM, M74 M or M957 W), m what is printed on it so far (M74 W, from the slicer).
+static uint16_t fts_carriage_g = FTS_CARRIAGE_G_DEF;
+static uint16_t fts_bed_g;
+static float fts_freq_y() {
+    return fts_shaper_freq[Y_AXIS] * sqrtf((float)fts_carriage_g / (fts_carriage_g + fts_bed_g));
+}
+
+// M74 [W<g on the bed>] [M<g bed carriage>]: the shaper changes only once Y moves 0.5 Hz, since a
+// change waits for the moves to finish.
+static void gcode_M74() {
+    if (code_seen('M')) {
+        const uint16_t m = code_value_long();
+        if (m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX) fts_carriage_g = m;
+    }
+    const float was = fts_freq_y();
+    const uint16_t bed = fts_bed_g;
+    if (code_seen('W')) fts_bed_g = constrain(code_value_long(), 0, 20000);
+    if (fabsf(fts_freq_y() - was) >= 0.5f) fts_shaper_apply();
+    else fts_bed_g = bed;
+    if (!code_seen('W')) printf_P(PSTR("M74 W%u M%u: Y %.1f Hz\n"), fts_bed_g, fts_carriage_g, (double)fts_freq_y());
+}
+
+// M957 [W<g>]: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
 // X and Y, moves to the bed centre, sweeps X with the sensor on the extruder and Y with it on the
 // bed (the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
 // method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
+// With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
 static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
     res_fit_t fit[2];
-    lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on extruder"));
+    const uint16_t w = code_seen('W') ? code_value_long() : 0;
+    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed") : PSTR("Sensor on extruder"));
     gcode_G28(true, true, false);
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
-    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
-        if (axis == Y_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
+    for (uint8_t axis = w ? Y_AXIS : X_AXIS; axis <= Y_AXIS; ++axis) {
+        if (axis == Y_AXIS && !w) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
         lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
         uint8_t detail;
         const uint8_t r = res_sweep(axis, 75, amp, true, &detail);
@@ -1968,10 +1993,27 @@ static void gcode_M957() {
         res_fit(amp, RES_POINTS, &fit[axis]);
     }
     const float fx = fit[X_AXIS].freq10 * 0.1f, fy = fit[Y_AXIS].freq10 * 0.1f;
+    lcd_clear();
+    if (w) {
+        // f1^2 (M + w) = f0^2 M, f0 the stored (empty bed) Y frequency
+        const float f0 = fts_shaper_freq[Y_AXIS], d = f0 * f0 - fy * fy;
+        const float m = d > 0 ? w * fy * fy / d : 0;
+        printf_P(PSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
+        if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
+            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
+        } else {
+            lcd_printf_P(PSTR("Carriage %.0f g\nSave?"), (double)m);
+            if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
+                fts_carriage_g = (uint16_t)m;
+                fts_shaper_store();
+            }
+        }
+        lcd_update_enable(true);
+        return;
+    }
     printf_P(PSTR("MZV X %.1f Hz (%u %% left) Y %.1f Hz (%u %% left)\n"), (double)fx, fit[X_AXIS].vibr, (double)fy, fit[Y_AXIS].vibr);
     // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
     const bool odd = fx < 35 || fx > 70 || fy < 35 || fy > 70;
-    lcd_clear();
     lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)fx, (double)fy, odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
@@ -1991,8 +2033,13 @@ float fts_shaper_freq[2] = { 0, 0 };
 
 // Sends the shaper settings to the stepper.
 void fts_shaper_apply() {
+#ifdef FTS_EXCITE
+    const float fy = fts_freq_y(); // lower with the print's weight (M74)
+#else
+    const float fy = fts_shaper_freq[Y_AXIS];
+#endif
     if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
-                           fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
+                           fy > 0 ? fts_shaper_type : 0, fy)) {
         SERIAL_ERROR_START;
         SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
     }
@@ -2016,6 +2063,9 @@ void fts_shaper_store() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
                                   (uint16_t)constrain(lroundf(fts_shaper_freq[axis] * 10), 0, FTS_SHAPER_FREQ_MAX * 10));
+#ifdef FTS_EXCITE
+    eeprom_update_word_notify((uint16_t*)EEPROM_FTS_CARRIAGE_G, fts_carriage_g);
+#endif
 }
 
 void fts_shaper_load() {
@@ -2031,6 +2081,10 @@ void fts_shaper_load() {
         fts_shaper_freq[axis] = ok ? f * 0.1f : 0;
         stored |= ok;
     }
+#ifdef FTS_EXCITE
+    const uint16_t m = eeprom_read_word((uint16_t*)EEPROM_FTS_CARRIAGE_G);
+    fts_carriage_g = m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX ? m : FTS_CARRIAGE_G_DEF;
+#endif
     // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
     if (en <= 1) st_fts_set_enabled(en == 1);
     // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
@@ -7368,6 +7422,9 @@ void process_commands()
         st_fts_set_enabled(true);
         fts_shaper_type = 0;
         fts_shaper_freq[X_AXIS] = fts_shaper_freq[Y_AXIS] = 0;
+#ifdef FTS_EXCITE
+        fts_carriage_g = FTS_CARRIAGE_G_DEF;
+#endif
         fts_shaper_apply();
 #ifdef FTS_HARMONICS
         fts_hc_defaults();
@@ -8035,6 +8092,22 @@ void process_commands()
     */
     case 957:
         gcode_M957();
+    break;
+
+    /*!
+    ### M74 - Weight on the bed (FTS_EXCITE builds) <a href="https://reprap.org/wiki/G-code#M74:_Set_weight_on_print_bed">M74: Set weight on print bed</a>
+    Lowers the Y shaper frequency for the weight printed so far, like Prusa's MK4 firmware. PrusaSlicer
+    sends it after each layer change on MK4 profiles: `M74 W[extruded_weight_total]`.
+    #### Usage
+
+        M74 [ W | M ]
+
+    #### Parameters
+    - `W` - grams on the bed (RAM only)
+    - `M` - moving mass of the bed carriage in grams (`M500` stores it; `M957 W` measures it)
+    */
+    case 74:
+        gcode_M74();
     break;
 #endif //FTS_EXCITE
 #endif //ACCEL_ADXL345
