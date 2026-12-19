@@ -10,11 +10,28 @@ and checks what can be checked without a printer:
   - pressure advance (M900 K): with linear advance on, FTS makes the same net E steps as stock,
     and its E leads by K times the E speed (averaged over 40 ms), as stock LA 1.5 roughly does;
   - crash detection: a stalled X motor is detected, the printer recovers and keeps going;
+  - power panic in an SD print at speed: the position saved to EEPROM is where the motors
+    stopped (step trace), the print recovers on its own after the reset and ends where it should;
+  - a G-code from the stock PrusaSlicer MK3S profile (start G-code with M862, G28 W, G80, M900 K,
+    200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes: every
+    FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
+    steps the G-code asks for;
+  - M593: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
+    garbage in its EEPROM bytes boots with no shaper and prints like stock;
+  - SD card: the 'Print from SD' menu lists 34 entries with long shared name prefixes in order,
+    by name and by time;
+  - power panic, and a crash, on a curve of short moves: the print resumes from the move the
+    motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
+  - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
+    values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
-usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--mk404 MK404] [--jobs N]
-Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock runs and checks are done.
+usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
+                    [--fineharm <.elf>] [--mk404 MK404] [--jobs N]
+--fine, --harm, --fineharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS or both (stock
+profile print only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
+runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 Exit code 0 when every check passed."""
@@ -35,7 +52,13 @@ RING_RATIO = 0.25             # shaped ringing must be below this fraction of st
 PA_K = 0.05                   # M900 K for the pressure advance runs
 PA_HALF = 0.020               # half the averaging window of the FTS pressure advance (FTS_PA_HALF)
 
-# name -> (build, test file, setup G-code)
+# M593 bytes in the EEPROM (Firmware/eeprom.h, EEPROM_FTS_SHAPER_*) filled with values out of range:
+# enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
+GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
+           'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm')
+
+# name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
     'stock_print': ('stock', 'print.gcode', []),
     'fts0_print':  ('fts', 'print.gcode', ['M593 T0']),
@@ -51,32 +74,124 @@ RUNS = {
     'fts_pa':      ('fts', 'print.gcode', ['M900 K%g' % PA_K, MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
+    'stock_pp':    ('stock', 'power_panic.txt', []),
+    'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
+    'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
+    'fts_settings': ('fts', 'm593_settings.txt', []),
+    'stock_sdname': ('stock', 'sd_sort_name', []),
+    'fts_sdname':  ('fts', 'sd_sort_name', []),
+    'stock_sdtime': ('stock', 'sd_sort_time', []),
+    'fts_sdtime':  ('fts', 'sd_sort_time', []),
+    'stock_pparc': ('stock', 'power_panic_arc.txt', []),
+    'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
+    'stock_crarc': ('stock', 'crash_arc.txt', []),
+    'fts_crarc':   ('fts', 'crash_arc.txt', [MZV]),
+    'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
+    'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
+    'stock_tmcff': ('stock', 'tmc_blank.txt', []),
+    'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
 }
+# A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
+SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
+for b in ('stock',) + VARIANTS:
+    RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
 
 results = []   # (section, check, ok, detail)
+symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
 def check(section, name, ok, detail=''):
     results.append((section, name, bool(ok), detail))
     print('%s  %-10s %-45s %s' % ('PASS' if ok else 'FAIL', section, name, detail), flush=True)
 
+WIZARD_OFF = ['EEPROM::Poke(3935,0)', 'EEPROM::Poke(3238,31)', 'EEPROM::Poke(4087,1)']
+
+def sd_image(d, files, mk404):
+    """An SD card image in d with files {name: (content, mtime)}, copied in the order given."""
+    img = os.path.join(d, 'Prusa_MK3S_SDcard.bin')
+    # 128 MB: MK404's smaller images are FAT32 with too few clusters, which the firmware cannot read
+    subprocess.run(XVFB + [mk404, '--sdimage', img, '--image-size', '128M'], cwd=d,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, check=True)
+    src = os.path.join(d, 'sd'); os.makedirs(src, exist_ok=True)
+    for n, (text, mtime) in files.items():
+        f = os.path.join(src, n.rstrip('/'))
+        if n.endswith('/'):
+            subprocess.run(['mmd', '-i', img, '::' + n.rstrip('/')], check=True)
+            continue
+        open(f, 'w').write(text); os.utime(f, (mtime, mtime))
+        subprocess.run(['mcopy', '-m', '-i', img, f, '::' + n], check=True)
+
+def sd_sort_script(d, mk404, by):
+    """SD card with 34 entries in shuffled directory order, names sharing long prefixes (the sort
+    compares 13 characters per pass, so most need a second pass and two a fourth). Checks the
+    list in the 'Print from SD' menu, sorted by name or by time (newest first)."""
+    import random
+    rnd = random.Random(7)
+    names = ['sd_sort_prefix_%02d_tail.gcode' % i for i in range(1, 29)]
+    names += ['sd_sort_prefix_29_shared_long_tail_part_%s.gcode' % c for c in 'BA']
+    names += ['A_first.gcode', 'zz_last.gcode', 'sd_sort_folder/', 'Sd_Sort_Prefix_05_upper.gcode']
+    rnd.shuffle(names)
+    t0 = 1700000000
+    times = dict(zip(names, rnd.sample(range(len(names)), len(names))))
+    sd_image(d, {n: ('M117 %s\n' % n, t0 + 120 * times[n]) for n in names}, mk404)
+    def listed(order):
+        # folders first, then files; each entry checked when the cursor is on it
+        out = []
+        for k, n in enumerate([n for n in order if n.endswith('/')] + [n for n in order if not n.endswith('/')]):
+            # a folder has a symbol between the cursor and its name: look for it on its line
+            out += ['Encoder::TwistCW()', 'LCD::WaitForText(%s,%d)' % (n[:-1], min(k + 1, 3)) if n.endswith('/')
+                    else 'LCD::WaitForText(>%s,-1)' % n[:18]]
+            if len(n) > 30:  # the end of the name shows only when the line scrolls
+                out += ['LCD::WaitForText(%s,-1)' % n[-12:]]
+        return out
+    def menu():
+        return ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
+                'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
+    order = sorted(names, key=lambda n: n.lower()) if by == 'name' else sorted(names, key=lambda n: -times[n])
+    return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(3849,%d)' % (by == 'name'),   # EEPROM_SD_SORT: 0 time, 1 name
+         'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + menu() + listed(order) + \
+        ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
+           'sd_sort_time': lambda d, mk404: sd_sort_script(d, mk404, 'time')}
+XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
+
 def run(name, hexes, mk404):
-    build, test, setup = RUNS[name]
+    build, test, setup = RUNS[name][:3]
     hexf = hexes[build]
     d = os.path.join(MK, 'out', name)
     if test.endswith('.gcode'):
+        env = dict(os.environ, MK404=mk404)
+        if len(RUNS[name]) > 3: env['SD'] = RUNS[name][3]
         subprocess.run([os.path.join(MK, 'run.sh'), name, hexf, os.path.join(MK, 'tests', test)] + setup,
-                       env=dict(os.environ, MK404=mk404), stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     else:
         # a raw MK404 script; the setup G-code goes in right after the wizard is skipped
-        os.makedirs(d, exist_ok=True)
-        lines = open(os.path.join(MK, 'tests', test)).read().splitlines()
+        subprocess.run(['rm', '-rf', d]); os.makedirs(d)
+        if test in SCRIPTS:
+            lines = SCRIPTS[test](d, mk404)
+        else:
+            lines = open(os.path.join(MK, 'tests', test)).read().format(**symbols.get(build, {})).splitlines()
         i = next(k for k, l in enumerate(lines) if l.startswith('Board::WaitMs')) + 1
         for g in reversed(setup):
             lines[i:i] = ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)']
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
-        cmd = ['timeout', '600'] + (['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []) + \
+        cmd = ['timeout', '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
+        if any(l.startswith('TelHost::StartTrace') for l in lines):
+            cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
+            cmd += ['-t', 'Power Panic_Power Panic']
+        sd = os.path.join(MK, 'tests', SD_FILE.get(test, os.path.splitext(test)[0] + '.sd.gcode'))
+        img = os.path.join(d, 'Prusa_MK3S_SDcard.bin')
+        if os.path.exists(sd):
+            if os.path.exists(img): os.remove(img)
+            # FAT32 image with the file as PP.GCO (a 32 MB image does not open files in MK404)
+            with open(img, 'wb') as f: f.truncate(64 << 20)
+            subprocess.run(['mformat', '-i', img, '-F', '::'], check=True)
+            subprocess.run(['mcopy', '-i', img, sd, '::pp.gco'], check=True)
         with open(os.path.join(d, 'run.log'), 'wb') as f:
             subprocess.run(cmd, cwd=d, stdout=f, stderr=subprocess.STDOUT)
+        for f in ('Prusa_MK3S_SDcard.bin',):
+            if os.path.exists(os.path.join(d, f)): os.remove(os.path.join(d, f))
         raw = open(os.path.join(d, 'run.log'), 'rb').read().replace(b'\0', b'').decode(errors='replace')
         raw = re.sub(r'\x1b\[[0-9;]*m', '', raw)
         open(os.path.join(d, 'clean.log'), 'w').write(
@@ -98,18 +213,37 @@ def xy_path_dist(ref, oth):
     d, _ = cKDTree(np.unique(path(ref), axis=0)).query(path(oth))
     return d.max()
 
+def gcode_e_steps(path):
+    """E steps the G-code asks for: relative or absolute E, G92, M221 flow."""
+    e = pos = 0.0; rel = False; flow = 1.0
+    for l in open(path):
+        l = l.split(';')[0].split()
+        if not l: continue
+        a = {w[0]: float(w[1:]) for w in l[1:] if len(w) > 1 and w[0] in 'ESP' and re.match(r'-?[\d.]+$', w[1:])}
+        if l[0] in ('M82', 'M83'): rel = l[0] == 'M83'
+        elif l[0] == 'M221' and 'S' in a: flow = a['S'] / 100
+        elif l[0] == 'G92' and 'E' in a: pos = a['E']
+        elif l[0] in ('G0', 'G1') and 'E' in a:
+            d = a['E'] if rel else a['E'] - pos
+            pos = pos + d; e += d * flow
+    return e * V.SPM['E']
+
 def tool(name):
     return os.environ.get('AVR_PREFIX', 'avr-') + name
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--fts')
+    ap.add_argument('--fine'); ap.add_argument('--harm'); ap.add_argument('--fineharm')
+    ap.add_argument('--only', help='run only the runs whose name matches this regular expression')
     ap.add_argument('--mk404', default='MK404'); ap.add_argument('--jobs', type=int, default=os.cpu_count())
     a = ap.parse_args()
     elfs = {'stock': os.path.abspath(a.stock)}
-    if a.fts: elfs['fts'] = os.path.abspath(a.fts)
+    for b in VARIANTS:
+        if getattr(a, b): elfs[b] = os.path.abspath(getattr(a, b))
     runs = [n for n in RUNS if RUNS[n][0] in elfs]
     if 'fts' not in elfs: runs.remove('stock_pa') # only the reference for fts_pa
+    if a.only: runs = [n for n in runs if re.search(a.only, n)]
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
@@ -123,6 +257,7 @@ def main():
         nm = subprocess.run([tool('nm'), e], capture_output=True, text=True).stdout
         m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
         heap[b] = int(m.group(1), 16) & 0xFFFF if m else 0x200 + ram
+        symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
 
@@ -130,13 +265,14 @@ def main():
     with ThreadPoolExecutor(a.jobs) as ex:
         list(ex.map(lambda n: run(n, hexes, mk404), runs))
 
-    minsp = {}
+    minsp, done = {}, set()
     for n in runs:
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = bool(m) and 'TIMED OUT' not in L and bool(counts)
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
+        if ok: done.add(n)
         if m: minsp[n] = int(m[-1], 16)
 
     # --- step traces ---
@@ -175,7 +311,21 @@ def main():
             p = np.cumsum(run['X'][1]); return run['X'][0][np.argmax(p)]
         dt = t_xmax(o) - t_xmax(r)
         t = np.arange(V.span(r)[0], V.span(r)[1] + 0.2, 1e-3)
-        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', t + dt).astype(float)
+        # The two runs can restart a millisecond or two apart after a pause (when the next move
+        # starts depends on the 1 ms tick phase), so align each stretch between X/Y pauses of
+        # 50 ms or more on its own: the offset that best matches X and Y there.
+        xr, yr = V.position(r, 'X', t), V.position(r, 'Y', t)
+        still = (np.diff(xr, prepend=xr[0]) == 0) & (np.diff(yr, prepend=yr[0]) == 0)
+        cut = np.convolve(still.astype(float), np.ones(50), mode='same') >= 50
+        part = np.cumsum(np.diff(cut.astype(int), prepend=1) == -1)
+        tw = t + dt
+        for k in np.unique(part[~cut]):
+            m = (part == k) & ~cut
+            c = [(np.abs(V.position(o, 'X', t[m] + dt + d) - xr[m]).sum()
+                  + np.abs(V.position(o, 'Y', t[m] + dt + d) - yr[m]).sum(), d)
+                 for d in np.arange(-3e-3, 3.05e-3, 1e-4)]
+            tw[part == k] = t[part == k] + dt + min(c)[1]
+        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', tw).astype(float)
         v = np.clip(np.diff(e0, prepend=e0[0]), 0, None)             # steps per ms, no retracts
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
         eonly = (v > 0) & ~xy
@@ -202,6 +352,50 @@ def main():
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
               % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
 
+    # --- stock PrusaSlicer profile, printed from the SD card with a blank EEPROM ---
+    if 'stock_profile' in done:
+        want_e = gcode_e_steps(os.path.join(MK, 'tests', 'stock_profile.gcode'))
+        rs = vcd('stock_profile')
+        check('profile', 'stock: E steps vs G-code (reference only)', True,   # stock LA 1.5 drifts a little
+              'E net %d, G-code %.1f (%+.1f)' % (rs['E'][1].sum(), want_e, rs['E'][1].sum() - want_e))
+        for b in VARIANTS:
+            n = b + '_profile'
+            if n not in done: continue
+            o = vcd(n)
+            bad = ['%s net %d vs %d, count %d vs %d' % (ax, rs[ax][1].sum(), o[ax][1].sum(), len(rs[ax][0]), len(o[ax][0]))
+                   for ax in 'XYZ' if rs[ax][1].sum() != o[ax][1].sum() or len(rs[ax][0]) != len(o[ax][0])]
+            dist = xy_path_dist(rs, o)
+            check('profile', '%s: X, Y, Z steps = stock' % b, not bad and dist <= 1.0,
+                  '; '.join(bad) or 'XY path within %.1f step' % dist)
+            e = o['E'][1].sum()
+            check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
+                  'E net %d, G-code %.1f' % (e, want_e))
+
+    # --- M593 settings and their EEPROM bytes ---
+    if 'fts_settings' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_settings'))
+        want = ['S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4', 'S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4',
+                'S1 T2 X57.0 Y40.4', 'S1 T2 X57.0 Y40.4', 'S0 T2 X57.0 Y40.4', 'S0 T2 X57.0 Y40.4',
+                'S1 T2 X57.0 Y40.4', 'S1 T3 X60.0 Y40.4', 'S1 T3 X60.0 Y40.4']
+        rep += [''] * (len(want) - len(rep))
+        for what, i in (('blank EEPROM: S1, no shaper', [0]), ('M500, change, M501 restores', [1, 2, 3]),
+                        ('T7, X4.9, Y500.1, X-1, Y1000 refused', [4, 5]), ('stored S0 kept over a reset', [6, 7]),
+                        ('Settings menu: type and X Hz stored', [9, 10])):
+            check('eeprom', 'M593 ' + what, all(rep[k] == want[k] for k in i),
+                  ', '.join(rep[k] or 'missing' for k in i))
+        check('eeprom', 'M503 lists M593', 'M593 S1 T2 X57.0 Y40.4' in log('fts_settings'))
+    if 'fts_garbage' in done and 'stock_print' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))
+        check('eeprom', 'garbage EEPROM: no shaper', rep == ['S1 T0 X0.0 Y0.0'], ', '.join(rep) or 'no report')
+        bad, dist, dur = same_motion('stock_print', 'fts_garbage', True)
+        check('eeprom', 'garbage EEPROM: print = stock', not bad and dist <= 1.0,
+              '; '.join(bad) or 'XY path within %.1f step' % dist)
+
+    # --- SD card menu sorting ---
+    for n in [n for n in runs if RUNS[n][1].startswith('sd_sort_')]:
+        check('sd', '%s: menu sorted by %s' % (n, RUNS[n][1][8:]), n in done,
+              '34 entries in order' if n in done else 'see out/%s/clean.log' % n)
+
     # --- crash detection ---
     for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
         L = log(n)
@@ -210,6 +404,124 @@ def main():
              abs(float(counts[-1][0]) - 50) < 0.01 and abs(float(counts[-1][1]) - 50) < 0.01
         check('crash', '%s: X stall detected, recovered' % n, ok,
               'final X%s Y%s' % counts[-1] if counts else 'no position reported')
+
+    # --- power panic ---
+    def motor_stop(r, tp, first):
+        # The motors stop when X and Y make no step for 20 ms after the panic (tp). -> the time,
+        # and the net steps per axis up to then; first: the sign of each axis' first step (the
+        # trace does not show the level of a dir pin before it changes).
+        # The steps are counted up to 0.5 ms past the last X or Y step: the INT4 handler that saves
+        # the position runs only after the stepper interrupt it arrived in has finished, and that
+        # interrupt can still step E (linear advance) some 20-30 us after its last X/Y step, or
+        # after the panic edge with no X/Y step at all. The firmware counts that step, and so must
+        # this. The retract that follows the save starts more than 3 ms later.
+        ev = np.sort(np.concatenate([r['X'][0], r['Y'][0]])); ev = ev[ev > tp]
+        tstop = tp
+        for t in ev:
+            if t - tstop > 0.02: break
+            tstop = t
+        tend = tstop + 0.0005
+        return tstop, {ax: r[ax][1][r[ax][0] <= tend].sum() * (r[ax][1][0] * first[ax] if len(r[ax][1]) else 1)
+                       for ax in first}
+    # The script starts the trace right after the print reported X60 Y60 E0. The position the
+    # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
+    # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
+    for n in [n for n in ('stock_pp', 'fts_pp') if n in minsp]:
+        L = log(n)
+        sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
+        se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
+        ue = re.search(r'UVLO - end (\d+)', L)
+        counts = re.findall(r'Count X: ?(-?\d+\.\d+) Y:(-?\d+\.\d+) Z:(-?\d+\.\d+) E:(-?\d+\.\d+)', L)
+        try:
+            r, panic = V.load_reset(os.path.join(MK, 'out', n, 'Prusa_MK3S_VCD.vcd'))
+        except OSError:
+            r, panic = None, []
+        if not (sv and se and panic and r):
+            check('power', '%s: saved position = motor position' % n, False, 'no panic or no recovery, see out/%s/clean.log' % n)
+            continue
+        tp = panic[0]
+        tstop, net = motor_stop(r, tp, {'X': 1, 'Y': 1, 'E': 1})
+        motor = (60 + net['X'] / 100.0, 60 + net['Y'] / 100.0, net['E'] / 280.0)
+        saved = (float(sv.group(1)), float(sv.group(2)), float(se.group(1)))
+        err = [abs(m - s_) for m, s_ in zip(motor, saved)]
+        check('power', '%s: saved position = motor position' % n, err[0] < 0.006 and err[1] < 0.006 and err[2] < 0.002,
+              'saved X%.3f Y%.3f E%.3f, motors X%.3f Y%.3f E%.3f, stopped %.1f ms after the panic, UVLO handler %s ms'
+              % (saved + motor + ((tstop - tp) * 1e3, ue.group(1) if ue else '?')))
+        ok = 'Done printing file' in L and counts and \
+             [float(v) for v in counts[-1]] == [30.0, 40.0, 0.3, 76.8]
+        check('power', '%s: recovered, print finished' % n, ok,
+              'final X%s Y%s Z%s E%s' % counts[-1] if counts else 'no position reported')
+
+    # Power panic on a circle of 0.4 mm moves at 45 mm/s (absolute E, G92 E0 every 4 moves), and
+    # a crash there with a power panic during the re-homing that follows (it saves the print as
+    # the crash left it). The print must resume from the move the motors were in (the file
+    # position in 'M26 S..'), as stock does: not from one that the input shaper had taken already
+    # but not stepped (that cuts a chord), nor from one that was finished. The saved E must be in
+    # that move's E frame.
+    for n in [n for n in ('stock_pparc', 'fts_pparc', 'stock_crarc', 'fts_crarc') if n in minsp]:
+        L = log(n)
+        sd = open(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'), 'rb').read()
+        moves, off, pos, ef = {}, 0, None, 0.0  # file offset -> (start XY, end XY, start E, end E)
+        for l in sd.split(b'\n'):
+            m = re.match(rb'G1 X([-\d.]+) Y([-\d.]+)(?: E([-\d.]+))?', l)
+            if m:
+                end = (float(m.group(1)), float(m.group(2)))
+                if m.group(3) and pos: moves[off] = (pos, end, ef, float(m.group(3)))
+                pos, ef = end, float(m.group(3) or ef)
+            elif l.startswith(b'G92 E0'): ef = 0.0
+            off += len(l) + 1
+        fp = re.search(r'enqueing "M26 S(\d+)"', L)
+        se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
+        try:
+            r, panic = V.load_reset(os.path.join(MK, 'out', n, 'Prusa_MK3S_VCD.vcd'))
+        except OSError:
+            r, panic = None, []
+        if not (fp and se and panic and r and int(fp.group(1)) in moves and ('pparc' in n or 'CRASH_DETECTED' in L)):
+            check('power', '%s: resumes in the move it stopped in' % n, False,
+                  'no crash, no panic, no recovery or not on the circle, see out/%s/clean.log' % n)
+            continue
+        # The power panic stops the motors, or the crash before it: the first pause of X and Y.
+        tp = panic[0] if 'pparc' in n else min(r['X'][0][0], r['Y'][0][0])
+        _, net = motor_stop(r, tp, {'X': -1, 'Y': 1})
+        mx, my = 130 + net['X'] / 100.0, 100 + net['Y'] / 100.0
+        # Walk the moves around the one resumed: the distance along the circle to the point
+        # nearest to the motors, and to the start and the end of the move resumed.
+        offs = sorted(moves); k = offs.index(int(fp.group(1)))
+        s0, best = 0.0, (1e9, 0.0)
+        for o in offs[max(k - 40, 0):k + 40]:
+            a, b = moves[o][:2]
+            dx, dy = b[0] - a[0], b[1] - a[1]; ln = np.hypot(dx, dy)
+            f = min(max(((mx - a[0]) * dx + (my - a[1]) * dy) / ln ** 2, 0), 1)
+            d = np.hypot(a[0] + f * dx - mx, a[1] + f * dy - my)
+            if d < best[0]: best = (d, s0 + f * ln)
+            if o == offs[k]: start, end = s0, s0 + ln
+            s0 += ln
+        skipped, replayed = start - best[1], best[1] - end
+        e0, e1 = moves[offs[k]][2], moves[offs[k]][3]
+        es = float(se.group(1))
+        if skipped > 0: where = 'motors %.2f mm before the start of the move resumed' % skipped
+        elif replayed > 0: where = 'motors %.2f mm past the end of the move resumed' % replayed
+        else: where = 'motors inside the move resumed'
+        ok = skipped <= 0.1 and replayed <= 0.1 and e0 - 0.02 <= es <= e1 + 0.02
+        check('power', '%s: resumes in the move it stopped in' % n, ok,
+              '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
+
+    # --- motor currents and chopper config from EEPROM ---
+    # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (an iRun above 31 or 0, which the
+    # menu never writes, keeps its default; the valid iHold next to it is used) and
+    # X chopper toff 3, hstr 5, hend 1, tbl 2, sync 5 (bytes d3 b0); tmc_blank.txt stores none.
+    # M913 prints hold and run current per axis (the log shows its tabs as dots); D2 dumps tmc2130_chopper_config (4 x 2 bytes).
+    want = {'tmcee': ({'X': (20, 22), 'Y': (24, 24), 'Z': (20, 34), 'E': (10, 30)}, 'd3 b0'),
+            'tmcff': ({'X': (16, 16), 'Y': (20, 20), 'Z': (34, 34), 'E': (30, 30)}, 'd3 10')}
+    for n in [n for n in runs if n.split('_')[1] in want]:
+        L = log(n)
+        cur, chop = want[n.split('_')[1]]
+        got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
+        m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
+        x = m.group(1) if m else None
+        check('eeprom', '%s: %s' % (n, 'stored values, out-of-range Z and E iRun ignored' if 'tmcee' in n else 'blank: defaults'),
+              got == cur and x == chop, 'M913 H/R %s, X chopper %s (want %s, %s)' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none', x,
+              ' '.join('%s%d/%d' % ((a,) + v) for a, v in cur.items()), chop))
 
     # --- stack ---
     for b in elfs:

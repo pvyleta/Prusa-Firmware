@@ -1,0 +1,388 @@
+# Input shaping for the 8-bit MK3S: fixed-time-slice stepper prototype
+
+This directory is a self-contained prototype. It does not change the firmware build.
+
+## The idea
+
+The stock stepper interrupt is event driven: every interrupt is one step of the fastest axis,
+and the interrupt itself works out the trapezoid, the timer value and linear advance. An input
+shaper has to add delayed copies of the motion, which does not fit that structure. Marlin's AVR
+shaper solves it by remembering the time of every single step for the length of the delay,
+which is why it is RAM hungry, limited to ZV and slows the step rate.
+
+This prototype turns the stepper around into three small stages:
+
+1. **Generator** (once per millisecond): turns the planner's trapezoid blocks into the
+   distance each axis covers in this millisecond, in 1/256 step. Every axis follows the
+   dominant one by a ratio worked out once per block, and the block end hands on exactly
+   what is left, so every block adds exactly its step count. (An earlier version handed on
+   whole steps per millisecond. A speed of 2.8 steps per millisecond then left the generator
+   as 3, 3, 3, 2, ... steps, which was audible on the real printer, most of all on diagonals.)
+2. **Shaper** (once per millisecond): a delay line of those per-millisecond distances, two
+   bytes per axis and millisecond. Any shaper is a handful of taps into that delay line, each
+   two 8 x 8 bit multiplies and adds. The tap weights sum to exactly 256 and the part of the
+   sum that cannot be handed on yet is kept for the next millisecond, so the output contains
+   exactly the same number of steps as the input. X and Y get their own shaper; Z and E get a
+   plain delay equal to the shapers' centre, so all four axes stay in step.
+3. **Step interrupt** (16 kHz while moving, 1 kHz while idle): a tiny fixed-rate DDA that
+   spreads the shaped step count of the current millisecond evenly over 16 slots. It carries
+   the sub-step phase across milliseconds and through direction changes, so it never gains
+   or loses a step.
+
+Because the shaper works on step counts per millisecond and not on individual steps, its cost
+does not depend on the step rate, and a stronger shaper only costs a few more taps:
+
+| Shaper | taps per axis |
+| --- | --- |
+| ZV | 3 |
+| MZV, ZVD, EI | 5 |
+| 2HUMP_EI | 7 |
+| 3HUMP_EI | 9 |
+
+## Files
+
+- `../../Firmware/fts_core.[ch]`: the core (generator, delay lines and taps, segment queue,
+  DDA). Plain C, the same source is used on the host, in the AVR harness and in the firmware.
+- `../../Firmware/fts_shapers.[ch]`: shaper definitions (same pulse definitions as Klipper)
+  to integer taps.
+- `host/`: block generator that mimics `planner.cpp`, host harness, analysis scripts.
+- `avr/main.c`: ATmega2560 harness with the Timer1 wiring the firmware would use.
+- `avr/simrun.c`: simavr runner. Logs every step edge and times the interrupts exactly.
+- `mk404/`: tests of the whole firmware in the MK404 printer simulator (see below).
+- `avr/stock_ref/`: harness around the *unmodified stock stepper interrupt*, cut out of
+  `Firmware/stepper.cpp` at build time, as the reference for CPU load and for the path.
+
+## Running it
+
+Needs `gcc`, `python3` with numpy and scipy, `avr-gcc`, `libsimavr-dev` and `libelf-dev`.
+
+```
+make                 # host harnesses for the test paths ring, ringxy, square, circle, fast
+make report          # shaper quality tables
+./run_avr.sh circle 2 57 2 40.4     # AVR run: MZV on X at 57 Hz and on Y at 40.4 Hz
+make out/stock_circle.elf && ./out/simrun out/stock_circle.elf out/stock_circle.csv
+./out/sim_circle 2 57 2 40.4 out/circle_host.csv
+python3 host/compare_traces.py out/circle_host.csv out/avr_circle.csv
+```
+
+Shaper numbers: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI.
+
+## Results (ATmega2560 at 16 MHz in simavr, avr-gcc 7.3 -Os -flto)
+
+CPU time taken by the stepper, interrupt entry to return:
+
+| Test path | Stock interrupt, no shaping | This core, MZV on X and Y |
+| --- | --- | --- |
+| ring: 60 mm on X at 150 mm/s (15 kHz) | 32 % mean, 36 % worst 10 ms | 28 %, 28 % |
+| square: 40 mm perimeters at 100 mm/s with E | 33 %, 39 % | 31 %, 34 % |
+| circle: 0.5 mm segments at 80 mm/s, X Y Z E | 26 %, 38 % | 39 %, 43 % |
+| fast: 200 mm travels at 300 mm/s (30 kHz) | 42 %, 54 % | 30 %, 32 % |
+| fast at 200 steps/mm (60 kHz) | not possible, capped at 40 kHz | 26 %, 28 % |
+
+The stock numbers are without linear advance activity and without endstop checks, so they are
+a lower bound. The new core's numbers are with the generator working in 1/256 step; with whole
+steps per millisecond (the first version) they were 5 to 8 points lower (circle 31 %, fast
+25 %), and the 60 kHz row is still from that version. The producer has not been tuned since:
+most of the added time is 32 bit arithmetic that avr-gcc 7 handles poorly.
+
+Longest time with interrupts off: stock 63 to 85 us; this core 12 us in the step interrupt and
+about 25 us at the millisecond boundary.
+
+Size of the core on the AVR: about 3.0 KB of flash and 450 bytes of RAM (256 of them the
+delay lines). The stock interrupt it would replace is 5.4 KB plus 2.0 KB of speed tables.
+
+Correctness:
+
+- Step counts are exact on every test path, with every shaper.
+- The AVR run produces the same steps in the same order as the host model, within 7 us.
+- Without a shaper the path is the same as the stock interrupt's within one step.
+- The integer 1 ms taps match the ideal shapers within about 0.5 percentage points of
+  residual vibration over 0.7 to 1.3 times the tuned frequency (`make report`).
+
+## In the firmware (build option `FTS_STEPPER`)
+
+`cmake -DFTS_STEPPER=ON` builds the firmware with both steppers. The default is OFF: that
+build has the same size and the same functions as before (only the link order changes).
+
+- Blocks planned while the endstops are off (print moves) are flagged `BLOCK_FLAG_FTS` and run
+  on the time-sliced path. Homing, bed levelling and calibration stay on the stock interrupt.
+- Timer1 is shared: `TIMER1_COMPA` is the stock interrupt, `TIMER1_COMPC` the 16 kHz step
+  interrupt of the new path and `TIMER1_COMPB` its tick boundary and producer. The two paths
+  hand over only when the motors stand still (the pipeline has to run empty first).
+- `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
+  `count_position` stays exact.
+- `M593 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
+  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. `M500`
+  stores the settings in EEPROM (also the Settings menu); X and Y take 0 (none) or 5 to 500 Hz.
+- Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
+  the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
+  the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY
+  moves, no retracts, no Z hops). The speed is averaged over 40 ms (`FTS_PA_HALF`, Klipper's
+  default smooth time) centred on the delay of E, so every axis is delayed by at least 20 ms
+  (also without a shaper). The averaged speed is a running sum over the delay line, so the
+  advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
+  way. A change of K takes effect when the next block starts, without a stop; the advance moves
+  at most 20 steps per ms. K is capped at 1 s (stock accepts up to 10). Measured: host model
+  and simavr exact on every path; lead within 2.75 steps of K x averaged speed (K 0.05); in
+  MK404 (print test, K 0.05, MZV) same net E as stock, lead 35 steps against 33 for stock LA
+  1.5. Cost: +1.2 KB flash, +96 B RAM (E keeps a 64-tick delay line for the window); the producer takes about 20 us more per ms while it
+  advances (+2.5 % CPU), nothing with K 0.
+
+Size of the English MK3S build (with pressure advance, 2026-12): 248,616 B flash and 5,930 B static RAM with `FTS_STEPPER`, against
+237,406 B and 5,183 B without.
+
+## Tests in MK404
+
+MK404 runs the complete firmware on a simulated Einsy. `mk404/run.sh` runs a G-code file,
+waits for every `ok`, and traces the step and dir pins of the four drivers;
+`mk404/vcd_tool.py` compares two traces.
+
+```
+# MK404: https://github.com/vintagepc/MK404 (cmake build; with a recent g++ add
+#   -DBUILD_WERROR=0 -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio")
+export MK404=/path/to/MK404
+cd mk404
+./run.sh stock_print ../../../build/build_gen/MK3S/MK3S_ENGLISH.hex tests/print.gcode
+./run.sh fts_print   <FTS build>/build_gen/MK3S/MK3S_ENGLISH.hex    tests/print.gcode "M593 T2 X57 Y40.4"
+python3 vcd_tool.py compare out/stock_print/Prusa_MK3S_VCD.vcd out/fts_print/Prusa_MK3S_VCD.vcd
+python3 vcd_tool.py ringing out/fts_print/Prusa_MK3S_VCD.vcd X 57
+```
+
+Results, stock firmware against the `FTS_STEPPER` build:
+
+| Test | Result |
+|---|---|
+| `print.gcode` (two layers, extrusion, retractions, E resets, Z hops), no shaper | same step count on X, Y, Z and E, XY path within 1 step of stock |
+| same with MZV (57 / 40.4 Hz) and with 3HUMP_EI | same final position on all axes, corners rounded by up to 40 um and 90 um |
+| `home_between.gcode` (print moves, `G28`, print moves, `G28`), with and without shaper | same step counts, same positions, both hand-overs work |
+| `crash.txt` (X stall in the middle of a move) | crash detection, re-homing and recovery run as on stock |
+| `power_panic.txt` (SD print of `power_panic.sd.gcode` at 80-100 mm/s, power cut, reset, automatic recovery), with MZV | saved X/Y/E = where the motors stopped, to the step, on stock, FTS and FTS_FINE; the print recovers and ends where it should; the handler takes 164 ms as on stock |
+| `power_panic_arc.txt` (power cut on a circle of 0.4 mm moves at 45 mm/s, absolute E with a `G92 E0` every 4 moves), with MZV | the print resumes from the move the motors were in (file position in the recovery's `M26`), with E in that move's frame, as on stock. Before the fix FTS resumed 0.7-1.0 mm (2-3 moves) further on, with E up to 0.35 mm off |
+| `tmc_eeprom.txt` (motor currents and X chopper config poked into EEPROM at 0x0C0F and 0x0C18 before boot), `tmc_blank.txt` (none) | `M913` and the chopper config in RAM show the stored X 22/20, Y 24/24 and sync 5; Z and E currents the menu cannot write (iRun 40, iRun 0) and a blank EEPROM give the compile-time defaults |
+| `ring_x.gcode` (60 mm at 150 mm/s, 2500 mm/s^2), ringing left at 57 Hz | stock 45 um, new path without shaper 27 um, ZV 1.2, MZV 0.6, ZVD 1.4, EI 3.1, 2HUMP_EI 1.5, 3HUMP_EI 3.9 um |
+| `ring_y.gcode`, ringing left at 40.4 Hz | stock 76 um, without shaper 54 um, MZV 0.3 um |
+
+The ringing figures come from a simulated resonator fed with the traced steps, not from a
+real frame.
+
+## Stack depth and a newer compiler
+
+Measured in MK404 with a local stack low-water tracker, during a fast SD print (6,600 lines, 200 mm/s
+travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from the top.
+
+| build | static RAM | deepest stack while printing | RAM never touched |
+|---|---|---|---|
+| stock, avr-gcc 7.3 | 5,817 B | 764 B | 1,610 B |
+| FTS_STEPPER, avr-gcc 7.3 | 6,337 B | 1,022 B | 832 B |
+| stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
+| FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
+
+Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
+Z and E only need a delay to the centre of the X/Y shapers, so they keep two taps instead of
+ten, and Z's delay line is 32 ticks instead of 64. (E's line stays 64 ticks since pressure
+advance, #39: its averaging window reaches 20 ticks beyond E's delay. The numbers below are
+from before that, which added 64 B to the static RAM.) `M593` rounds the tap weights without a
+64-entry float table on the stack, which was the deepest point of the whole run:
+
+| FTS_STEPPER build | static RAM | deepest stack | RAM never touched |
+|---|---|---|---|
+| before | 5,996 B | 951 B (in `M593`) | 1,244 B |
+| after | 5,834 B | 767 B (while printing, same as stock: 766 B) | 1,590 B |
+
+Taps and step traces are identical: `fts_compute_taps` gives the same taps for 7,497 shaper
+configurations (all types, 5 to 500 Hz), and the host model gives identical step traces on all
+5 paths for all shapers, also with FTS_FINE and FTS_HARMONICS. Flash +520 B, producer +1.5 to
+1.8 us per tick in the simavr harness (about 1 %).
+
+avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2.26 and avr-libc 2.0.0):
+
+- needs the one-line change in `mmu2_reporting.cpp` (a `constexpr` pointer made from a cast),
+- hits an internal compiler error in `SdBaseFile::open` (a peephole in `avr.md` accepts a symbol where
+  the instruction wants an integer); the build here used a compiler with that peephole restricted to
+  integer constants,
+- flash: 237,466 B stock and 245,110 B with FTS_STEPPER, which is 2.7 KB and 2.3 KB more than 7.3;
+  with `FW_SIZE_OPT=2` the FTS build is 232,550 B against 232,026 B,
+- the shaping producer is 12 to 15 % faster in the simavr harness (circle: 167.6 to 147.1 us per tick),
+  the step interrupt is unchanged,
+- step traces of `print.gcode` and `home_between.gcode` in MK404 are identical to the 7.3 builds.
+
+## Exact step times (build option `FTS_FINE`, experimental)
+
+The DDA works on a 62.5 us grid, so each step is rounded to it. With the tone cancelling of
+`FTS_HARMONICS` (M594) that rounding mixes with the step shifts and makes new tones at low
+speed (438 Hz at 30 mm/s in MK404, 440 Hz on the printer). `-DFTS_FINE=ON` (with
+`FTS_STEPPER`) makes X and Y steps at their exact time instead:
+
+- Timer1 runs free. The DDA event (compare C, every 125 counts) runs one slot ahead and works
+  out where inside the next slot the phase crosses a step: (top - cnt) * 125 / mag with two
+  multiplies and a 256-byte table, error at most 0.88 us (`host/fine_test.c`).
+- It queues the step in an 8-entry queue; compare A (assembler, `Firmware/fts_fine_avr.h`)
+  toggles the step pin and sets the direction pin at that time. In the firmware the vector is
+  shared with the stock stepper interrupt through a jump on `fts_mode`.
+- At 8 kHz and above (mag >= 2048, `FTS_FINE_FAST`) X and Y step on the grid again: one
+  interrupt per step costs too much there (both axes timed up to 16 kHz: a 220 mm/s diagonal
+  took 93 % of the CPU with MZV), and the rounding is a smaller share of the step period.
+- Z and E still step in the DDA event.
+- The DDA event and the tick boundary run with interrupts on (the timed steps must not wait
+  for them). The DDA event masks its own compare meanwhile: after a resync its compare can
+  match again while it runs, and a nested DDA event corrupts the step counts. The temperature manager (about 1.4 ms of CPU every 0.27 s) and the soft PWM also
+  re-enable interrupts, so they are masked during those two; otherwise they hold up the DDA.
+- The segment queue is 8 ticks deep with the option (4 without): with the higher interrupt
+  load the producer can otherwise run dry while the temperature manager preempts it.
+
+Cost (avr-gcc 7.3, MK3S English): +2,340 B flash and +139 B RAM against `FTS_STEPPER` alone.
+CPU in the simavr harness with MZV, worst 10 ms (plain FTS in brackets, roughly): ring 50 % (28),
+circle 72 % (43), fast 63 % (31), diagonal at 220 mm/s with extrusion 67 % (36), fast circle
+(200 mm/s, r 30 mm) 72 % (43). The DDA event takes 20-28 us instead of 8-10 us, mostly saving
+and restoring registers; the timed step interrupt about 7-8 us. The tick boundary has
+interrupts off for only 5.7 us. Next lever: 125 us slots (the DDA event at 8 kHz), which needs
+every step of a slot timed.
+
+Timing in the harness: same steps and directions as the host model, about 1.1 us rms from the
+exact time, at most 7.4 us. In MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.gcode`,
+`mk404/tone.py`, 1/1000 step):
+
+| steps/s | grid, no M594 | exact, no M594 | grid, M594 C150 | exact, M594 C150 |
+|---|---|---|---|---|
+| 2000 | rms 1.3 | rms 2.5 | rms 33.1, 1000 Hz 19.1 | rms 2.9, top tone 1.4 |
+| 3000 | rms 53.6, 1000 Hz 55.6 | rms 4.2 | rms 54.1, 438 Hz 21.3 | rms 4.5, top tone 1.3 |
+| 5000 | rms 90.2, 1000 Hz 87.3 | rms 7.4 | rms 89.6, 375 Hz 47.0 | rms 7.6, top tone 2.6 |
+
+`ci/proto_tests.sh` step 5 checks the option in simavr (also CPU at most 80 % in the worst
+10 ms); `ci/sim_tests.py` passes all 24 checks
+with an `FTS_FINE` build (with and without `FTS_HARMONICS`). Not tried on the printer.
+
+## Event-driven stepping (build option `FTS_EVENT`, experimental)
+
+No fixed-rate DDA at all ("interrupt to interrupt"): once per 1 ms tick, compare B turns the next
+segment into n steps per axis, the first at t1 after the tick start, then every dt (1/256 timer
+count, a reciprocal table, no division), and queues them 1 ms ahead. X steps from compare A, Y from
+compare C, each a hand-written interrupt with one step per entry (5.5 us); Z and E from compare B,
+a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
+(`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; with `FTS_HARMONICS` it shifts every step (M594), see below.
+
+simavr, MZV, worst 10 ms of stepper CPU: ring 29 %, circle 45 %, fast 48 %, diag 50 %, fast circle
+54 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 58 %, E alone at the unload speed of 32.7 kHz
+(`eunload`) 43 %. Every X / Y step within 0.15-0.9 us rms of its exact time; up to about 10 us when
+X and Y fall due together. Step counts equal to the host model on all paths (`ci/proto_tests.sh`
+step 6).
+
+What the firmware part adds (stepper.cpp):
+- A tick is counted into the position when it is planned, 1-2 ms before its steps:
+  `st_get_position` takes off the steps still queued, and a quick stop (crash, pause, power panic)
+  drops them and takes them off the position, so the saved position is the motors'.
+- Nothing bursts to catch up: a tick boundary more than 0.5 ms late, or the step interrupts being
+  masked, moves every queued time later as a whole. The temperature manager, the soft PWM and power
+  panic are held off during the tick boundary (as in `FTS_FINE`).
+- The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
+  too; `st_synchronize` waits for them.
+
+Cost against `FTS_STEPPER` alone (avr-gcc 15): +4,002 B flash, +218 B RAM. MK404: all 28 checks of
+`ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,286 B of stack never touched).
+Not tried on the printer.
+Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
+out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
+`M593` reports, and then clears, how often this happened since its last report: X / Y steps made
+more than 20 us late, time line shifts (of them at a resync), ticks held back, and the latest tick
+boundary and resync. The harness checks that all of these stay 0 (`run_avr.sh` with `EV_REPORT=1`).
+
+### Tone cancelling (M594) with event stepping (`FTS_EVENT` + `FTS_HARMONICS`)
+
+Every X / Y step at the time the ideal position crosses its cell boundary shifted by the M594
+table, the same thing the DDA does in `FTS_DDA_AXIS_HC` but without the 62.5 us grid. Per tick
+(`ev_hc_axis` in `fts_core.c`): the shifts so far add up to a difference of two table values, so
+the number of steps follows from the phase with one table look-up, and the phase, the electrical
+index, the reversal and the speed band (F/S/H, one axis per tick) carry over exactly as in the DDA.
+The steps of a tick are no longer evenly spaced: step k + 1 comes `dt - dd[j] q` after step k
+(`q = gain dt / 4096`), which the step interrupt works out with two 8 x 8 bit multiplications. A
+tick with two steps gets its one spacing exactly; a step that a reversal or a change of the gain left
+behind the axis is made at once.
+
+- Host test `make evhc_test` (random speeds up to the fastest, reversals, gain changes, 79 M steps):
+  every step within 0.38 us of its ideal time (rms 0.06 us), steps exact at every stop.
+- simavr: the AVR makes the host model's steps at their times (`ci/proto_tests.sh` step 8). A
+  shifted step takes 8.9 us instead of 5.5. Worst 10 ms of stepper CPU with the table on at every
+  speed: circle 66 %, 220 mm/s diagonal 73 %, 200 mm/s diagonal with E (`diagmax`) 84 %, fast circle
+  76 %. With the speed band of `hc_gate_setup.h` (off from 1700/256 steps per ms): 62 %. So keep H
+  (M594 ... H) at or below about 150 mm/s.
+- MK404, Y with `M594 Y C150 D11 R1` (`mk404/tone.py`, biggest extra tone in 1/1000 step at
+  2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
+  shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
+  (power panic and pressure advance included).
+- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (458 B left in the English build),
+  +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
+  MK404. The other builds are byte-identical. Not tried on the printer.
+
+## Continuous integration
+
+`.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`). Both jobs
+call scripts in `ci/`, which also run locally:
+
+- `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
+  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
+  100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
+- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
+  `FTS_HARMONICS` and with both, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
+- `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
+  --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
+  - flash size of every build;
+  - FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends where
+    stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, pressure advance (M900 K);
+  - `mk404/tests/stock_profile.gcode`, a 20 x 20 x 0.6 mm box sliced with the stock PrusaSlicer
+    profiles (MK3S, 0.20mm SPEED, Prusament PLA: M862 checks, heating, G28 W, G80, intro line,
+    M221 S95, M900 K0.05, 200 mm/s solid infill, retractions, end G-code), printed from the SD card
+    with a blank EEPROM: every FTS build makes the X, Y and Z steps of stock (XY path within 1
+    step) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
+    16 steps, 0.06 mm, ahead);
+  - `mk404/tests/m593_settings.txt`: M593 on a blank EEPROM, M500 / M501, values out of range
+    refused, a stored S0 kept over a reset, the Settings > Input shaping menu (type and X Hz)
+    stored, M503; and a boot with garbage in the M593 EEPROM bytes: no shaper, and
+    `print.gcode` makes the steps of stock;
+  - SD card sorting: 34 entries (a folder, names sharing up to 40 characters, upper and lower
+    case) in shuffled directory order; the 'Print from SD' menu must list them in order, by name
+    and by time, on both builds. The list is identical, screen by screen, to the one of the
+    firmware before the sort speed-ups (#35, #36);
+  - crash detection on a stalled X motor (detected, recovered, final position right);
+  - power panic in an SD print (saved position = motor position from the step trace, automatic
+    recovery finishes the print);
+  - power panic, and a crash, on a curve of short moves: the print resumes from the move the
+    motors were in, in its E frame;
+  - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
+
+  Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
+  sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
+- MK404 is pinned to one commit and built with two patches. `ci/mk404-stack.patch` prints the
+  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/simavr-masked-irq.patch` (applied
+  to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
+  is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
+  it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and
+  `FTS_EVENT` mask for a moment were lost in MK404 (thermal model errors in the `FTS_FINE` +
+  `FTS_HARMONICS` stock profile print, missed power panics). The harness in `avr/` uses the
+  distribution's simavr unpatched. It masks Timer1 compare B (re-armed 8 counts ahead, so a kept
+  flag would only bring it forward by 4 us) and, in the `FTS_FINE` builds, compare C in every DDA
+  event and compare A when the step queue empties. Their stale-flag path is covered only by the
+  MK404 runs with the patch.
+
+The stock profile runs take about 4 minutes each (most of it heating the bed in simulated time);
+the whole `sim_tests.py` takes about 10 minutes on 4 cores.
+
+The results table lands in the job summary; the hex files and the simulator logs are
+uploaded as the `sim-tests` artifact.
+
+What it cannot show: anything about real motors, noise or resonance (the ringing number is a
+model of a spring on the step trace), TMC chopper settings, or timing effects that simavr does
+not model.
+
+## Not done yet
+
+- Stopping and saving a print (power panic, pause, crash, filament runout) keeps, for the blocks
+  the generator is done with but the motors are not (20 to 40 ms of motion), what the resume
+  needs (`fts_done[]` in stepper.cpp): the print resumes from the block the motors are in, as on
+  stock. Only the last 8 such blocks are kept: with blocks shorter than about 4 ms the resume can
+  start a few blocks late (a chord across them; with relative E, M83, their E is lost). `fts_freeze()` in the core, a hook for stopping
+  at the end of the generated motion instead of at once, is not used.
+- The multi-language build and tests on a real printer. The step interrupt runs on a fixed
+  62.5 us grid, so step timing has up to +-31 us of jitter; that is the same order as the
+  stock firmware's double and quad stepping above 10 kHz, but how it sounds on the TMC2130
+  has to be heard on hardware.

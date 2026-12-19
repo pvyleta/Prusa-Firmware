@@ -15,6 +15,8 @@ extern uint8_t tmc2130_sg_thr_home[4];
 
 	
 extern void chopper_config_eeprom_load_settings();
+extern void motor_currents_eeprom_load_settings();
+extern void motor_currents_eeprom_save_settings(uint8_t axis);
 extern void pwmconf_load_settings(uint8_t axis);
 extern void sg_thr_load_settings(uint8_t axis);				   
 
@@ -54,6 +56,8 @@ extern uint8_t tmc2130_home_bsteps[2];
 extern uint8_t tmc2130_home_fsteps[2];
 
 extern uint8_t tmc2130_wave_fac[4];
+#define TMC2130_WAVE_ALGORITHM_NO_OVERRIDE 0xFE
+extern uint8_t tmc2130_wave_algorithm_override; // set by TMC_SET_WALG, not stored
 
 #pragma pack(push)
 #pragma pack(1)
@@ -63,7 +67,7 @@ typedef struct
 	uint8_t hstr:3;
 	uint8_t hend:4;
 	uint8_t tbl:2;
-	uint8_t res:3;
+	uint8_t sync:3;  // PWM synchronization (0-7), maps to CHOPCONF SYNC bits [23:20]
 } tmc2130_chopper_config_t;
 #pragma pack(pop)
 
@@ -74,7 +78,7 @@ static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8 PROGMEM =
     .hstr = 5,
     .hend = 1,
     .tbl = 2,
-    .res = 0
+    .sync = 0
 };
 
 static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8_cnstoff PROGMEM =
@@ -83,16 +87,16 @@ static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_1_8_cnstoff PRO
     .hstr = 0,
     .hend = 0,
     .tbl = 2,
-    .res = 0
+    .sync = 0
 };
 
-static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_0_9 PROGMEM = 
+static constexpr tmc2130_chopper_config_t tmc2130_chopper_config_0_9 PROGMEM =
 {
 	.toff = TMC2130_TOFF_XYZE_0_9,
 	.hstr = TMC2130_HSTR_XYZE_0_9,
 	.hend = TMC2130_HEND_XYZE_0_9,
 	.tbl = TMC2130_TBL_XYZE_0_9,
-	.res = 0
+	.sync = 0
 };
 
 extern tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS];
@@ -192,6 +196,11 @@ struct TMCInitParams {
 extern void tmc2130_init(TMCInitParams params);
 //check diag pins (called from stepper isr)
 extern void tmc2130_st_isr();
+#ifdef FTS_STEPPER
+// Stall outputs (X_AXIS_MASK, Y_AXIS_MASK) latched by the step interrupts of the time-sliced
+// path, which calls tmc2130_st_isr() only once per tick; taken and cleared there.
+extern "C" volatile uint8_t tmc2130_diag_latch;
+#endif
 //update stall guard (called from st_synchronize inside the loop)
 extern bool tmc2130_update_sg();
 //temperature watching (called from )
@@ -205,6 +214,13 @@ extern void tmc2130_home_exit();
 extern void tmc2130_sg_measure_start(uint8_t axis);
 //stop current stallguard measuring and report result
 extern uint16_t tmc2130_sg_measure_stop();
+extern uint16_t tmc2130_sg_measure_min; // lowest stallGuard reading of the running measurement
+extern uint16_t tmc2130_sg_measure_valid;
+extern uint16_t tmc2130_sg_measure_diag;
+extern uint16_t tmc2130_sg_measure_zero;
+extern uint16_t tmc2130_sg_measure_min_tstep;
+extern volatile uint16_t tmc2130_sg_measure_isr;
+extern void tmc2130_set_sg_thr(uint8_t axis, uint8_t thr);
 
 // Enable or Disable crash detection according to EEPROM
 void crashdet_use_eeprom_setting();

@@ -75,6 +75,16 @@
 extern const char errormagic[] PROGMEM;
 extern const char echomagic[] PROGMEM;
 
+#ifdef FTS_STEPPER
+// Input shaper (M593): state, apply to the stepper, EEPROM (M500/M501, Settings menu)
+extern uint8_t fts_shaper_type;
+extern float fts_shaper_freq[2];
+void fts_shaper_apply();
+void fts_shaper_store();
+void fts_shaper_load();
+void fts_shaper_print();
+#endif //FTS_STEPPER
+
 #define SERIAL_ERROR_START (serialprintPGM(errormagic))
 #define SERIAL_ERROR(x) SERIAL_PROTOCOL(x)
 #define SERIAL_ERRORPGM(x) SERIAL_PROTOCOLPGM(x)

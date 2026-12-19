@@ -119,3 +119,45 @@ if __name__ == '__main__':
     elif cmd == 'ringing':
         r = load(sys.argv[2])
         print('%.2f um' % ringing(r, sys.argv[3], float(sys.argv[4])))
+
+def load_reset(path):
+    """For a run with an AVR reset in it (power panic): the trace's time stamps go back to zero
+    (after a stretch of garbage) at the reset. -> (before, panic): the steps before the reset as
+    {axis: (times, signed steps)} with the signs as in load(), and the times the 'Power Panic'
+    input went low."""
+    ids, scale, t = {}, 1e-8, 0.0
+    steps = {a: ([], []) for a in AX}
+    dirv, first_dir, panic = {a: 0 for a in AX}, {}, []
+    with open(path, errors='replace') as f:
+        for line in f:
+            line = line.strip()
+            if not line: continue
+            if line.startswith('$timescale'):
+                m = re.search(r'(\d+)\s*(ns|us|ms)', line)
+                scale = int(m.group(1)) * {'ns': 1e-9, 'us': 1e-6, 'ms': 1e-3}[m.group(2)]
+            elif line.startswith('$var'):
+                p = line.split()
+                if 'Power Panic' in line: ids[p[3]] = ('P', 'pin')
+                m = re.match(r'([XYZE])_<tmc2130\.(step|dir)_in', p[4])
+                if m: ids[p[3]] = (m.group(1), m.group(2))
+            elif line[0] == '#':
+                nt = int(line[1:]) * scale
+                if (nt < t or nt - t > 1000.0) and any(steps[a][0] for a in AX): break
+                t = nt
+            elif line[0] in '01' and line[1:] in ids:
+                a, kind = ids[line[1:]]
+                v = int(line[0])
+                if kind == 'pin':
+                    if v == 0: panic.append(t)
+                elif kind == 'dir':
+                    if a not in first_dir: first_dir[a] = (t, v)
+                    dirv[a] = v
+                else:
+                    steps[a][0].append(t); steps[a][1].append(1 if dirv[a] else -1)
+    out = {}
+    for a in AX:
+        ts, sg = np.array(steps[a][0]), np.array(steps[a][1], dtype=int)
+        if a in first_dir and len(ts):
+            sg[ts < first_dir[a][0]] = -1 if first_dir[a][1] else 1
+        out[a] = (ts, sg)
+    return out, panic

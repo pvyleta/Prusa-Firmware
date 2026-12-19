@@ -414,9 +414,16 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | ^           | ^       | ^                                     | ???          | ^                     | Z-axis                                            | ^            | D3 Ax0d29 C4
 | ^           | ^       | ^                                     | ???          | ^                     | Y-axis                                            | ^            | D3 Ax0d25 C4
 | ^           | ^       | ^                                     | ???          | ^                     | X-axis                                            | ^            | D3 Ax0c21 C4
-| 0x0C11 3089 | uint8   | EEPROM_CHECK_FILAMENT                 | 01h 1        | ffh 255               | Check mode for filament is: __warn__              | LCD menu     | D3 Ax0c11 C1
+| 0x0C20 3104 | uint8   | EEPROM_CHECK_FILAMENT                 | 01h 1        | ffh 255               | Check mode for filament is: __warn__              | LCD menu     | D3 Ax0c20 C1
 | ^           | ^       | ^                                     | 02h 2        | ^                     | Check mode for filament is: __strict__            | ^            | ^
 | ^           | ^       | ^                                     | 00h 0        | ^                     | Check mode for filament is: __none__              | ^            | ^
+| 0x0C18 3096 | uint16  | EEPROM_TMC2130_CHOPPER_CONFIG         | bit fields   | ff ffh (= default)    | X, Y, Z, E chopper: toff, hstr, hend, tbl, sync   | LCD menu     | D3 Ax0c18 C8
+| 0x0C17 3095 | uint8   | EEPROM_TMC2130_WAVE_ALGORITHM         | ???          | ffh 255               | TMC2130 wave algorithm                            | LCD menu     | D3 Ax0c17 C1
+| 0x0C0F 3087 | uint8   | EEPROM_TMC2130_IRUN_IHOLD             | 01h-1fh/00h-1fh | ffh 255 (= default)   | X, Y, Z, E run and hold current (iRun, iHold)     | LCD menu     | D3 Ax0c0f C8
+| 0x0C0E 3086 | uint8   | EEPROM_FTS_SHAPER_ENABLE              | 00h/01h      | ffh 255 (= default)   | Time-sliced stepper (M593 S): off / __on__        | M500, LCD    | D3 Ax0c0e C1
+| 0x0C0D 3085 | uint8   | EEPROM_FTS_SHAPER_TYPE                | 00h - 06h    | ffh 255 (= none)      | Shaper type (M593 T), see fts_shapers.h           | M500, LCD    | D3 Ax0c0d C1
+| 0x0C0B 3083 | uint16  | EEPROM_FTS_SHAPER_X                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper X frequency (M593 X) in 0.1 Hz             | M500, LCD    | D3 Ax0c0b C2
+| 0x0C09 3081 | uint16  | EEPROM_FTS_SHAPER_Y                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper Y frequency (M593 Y) in 0.1 Hz             | M500, LCD    | D3 Ax0c09 C2
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -670,13 +677,27 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_CHECK_FILAMENT (EEPROM_UVLO_MAX_JERK-1) // uint8_t
 
 // TMC2130 chopper config
-#define EEPROM_TMC2130_CHOPPER_CONFIG (EEPROM_CHECK_FILAMENT - 8) //4 x uint16_t
+#define EEPROM_TMC2130_CHOPPER_CONFIG (EEPROM_CHECK_FILAMENT - 8) //4 x uint16_t (toff, hstr, hend, tbl, sync)
 
 // TMC2130 Wave Algorithm Selection (added after chopper config)
 #define EEPROM_TMC2130_WAVE_ALGORITHM (EEPROM_TMC2130_CHOPPER_CONFIG - 1) // uint8
 
+// TMC2130 run and hold currents, 4 x (uint8 iRun, uint8 iHold) for X, Y, Z, E. Same address and meaning as on the
+// printer's other firmware line, so currents stored there are picked up. 0xFF = the compile-time default.
+#define EEPROM_TMC2130_IRUN_IHOLD (EEPROM_TMC2130_WAVE_ALGORITHM - 8)
+
+// Input shaper M593 (FTS_STEPPER builds only use these), below the motor currents.
+#define EEPROM_FTS_SHAPER_ENABLE 0x0C0E // uint8: 0/1
+#define EEPROM_FTS_SHAPER_TYPE (EEPROM_FTS_SHAPER_ENABLE - 1) // uint8: 0 to 6, see fts_shapers.h
+#define EEPROM_FTS_SHAPER_X (EEPROM_FTS_SHAPER_TYPE - 2) // uint16: X frequency in 0.1 Hz, 0 or 50 to 5000
+#define EEPROM_FTS_SHAPER_Y (EEPROM_FTS_SHAPER_X - 2) // uint16: Y frequency in 0.1 Hz, 0 or 50 to 5000
+#ifdef __cplusplus
+static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay where the printer's other firmware line keeps them.");
+static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
+#endif
+
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_TMC2130_WAVE_ALGORITHM
+#define EEPROM_LAST_ITEM EEPROM_FTS_SHAPER_Y
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!

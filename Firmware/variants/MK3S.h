@@ -63,8 +63,8 @@
 
 #define TMC2130_PWM_GRAD_X_0_9  3   // PWM_GRAD
 #define TMC2130_PWM_GRAD_Y_0_9  3   // PWM_GRAD
-#define TMC2130_PWM_GRAD_Z_0_9  4   // PWM_GRAD
-#define TMC2130_PWM_GRAD_E_0_9  4   // PWM_GRAD
+#define TMC2130_PWM_GRAD_Z_0_9  3   // PWM_GRAD
+#define TMC2130_PWM_GRAD_E_0_9  3   // PWM_GRAD
 
 #define TMC2130_PWM_AMPL_X_0_9  235 // PWMCONF   
 #define TMC2130_PWM_AMPL_Y_0_9  240 // PWMCONF
@@ -79,8 +79,11 @@
 #define TMC2130_HEND_XYZE_0_9 0
 #define TMC2130_TBL_XYZE_0_9  2
 
-#define TMC2130_SG_THRS_X_0_9 4
-#define TMC2130_SG_THRS_Y_0_9 5 // Increased from 4 for OMC with 9mm belt
+// 0 since test build 8 (was 4 and 5). Measured on the printer with OMC 17HM15-0904S motors: no
+// stall signal in free moves and zigzags up to 200 mm/s at 3, 0 and -3; first false signals at
+// -6 (X) and -10 (Y). Whether 0 catches a real collision is not tested yet.
+#define TMC2130_SG_THRS_X_0_9 0
+#define TMC2130_SG_THRS_Y_0_9 0
 #define TMC2130_SG_THRS_Z_0_9 4
 #define TMC2130_SG_THRS_E_0_9 3
 
@@ -333,9 +336,9 @@
 #define TMC2130_SG_THRS_HOME {3, 3, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E}
 
 //new settings is possible for vsense = 1, running current value > 31 set vsense to zero and shift both currents by 1 bit right (Z axis only)
-#define TMC2130_CURRENTS_H {15, 19, 35, 28}  // default holding currents for all axes
+#define TMC2130_CURRENTS_H {16, 20, 35, 30}  // default holding currents for all axes
 #define TMC2130_CURRENTS_FARM 36             // E 805 mA peak for ECool/farm mode
-#define TMC2130_CURRENTS_R {15, 19, 35, 28}  // default running currents for all axes
+#define TMC2130_CURRENTS_R {16, 20, 35, 30}  // default running currents for all axes
 #define TMC2130_CURRENTS_R_HOME {8, 10, 20, 18}  // homing running currents for all axes
 
 #define TMC2130_STEALTH_Z

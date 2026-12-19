@@ -96,6 +96,12 @@ void uvlo_() {
     // The logical coordinate will likely differ from the machine coordinate if the skew calibration and mesh bed leveling
     // are in action.
     planner_abort_hard();
+#ifdef FTS_STEPPER
+    // INT4 may have come in while the time-sliced producer was running (it runs with interrupts
+    // on). That producer never resumes, and its busy flag would keep every later tick from
+    // moving the retract, the Z lift and the X park below.
+    st_fts_after_isr_abort();
+#endif
 
     // When there is no position already saved, then we must grab whatever the current position is.
     // This is most likely a position where the printer is in the middle of a G-code move
@@ -250,6 +256,12 @@ static void uvlo_tiny() {
     // Disable MBL (if not already) to work with physical coordinates.
     mbl.active = false;
     planner_abort_hard();
+#ifdef FTS_STEPPER
+    // INT4 may have come in while the time-sliced producer was running (it runs with interrupts
+    // on). That producer never resumes, and its busy flag would keep every later tick from
+    // moving the retract, the Z lift and the X park below.
+    st_fts_after_isr_abort();
+#endif
 
     // Allow for small roundoffs to be ignored
     if(fabs(current_position[Z_AXIS] - eeprom_read_float((float*)(EEPROM_UVLO_TINY_CURRENT_POSITION_Z))) >= 1.f/cs.axis_steps_per_mm[Z_AXIS])
