@@ -144,6 +144,8 @@ INLINE uint8_t ev_queue(uint8_t a, const fts_ev_out_t *o, uint16_t t0)
     return (h + 1) & (EVQ - 1);
 }
 
+INLINE uint8_t ev_full(uint8_t a) { return (uint8_t)((ev_qh[a] + 1) & (EVQ - 1)) == ev_qt[a]; }
+
 // The tick that starts EV_AHEAD from now, into each axis' queue. Written with interrupts on
 // (the step interrupts read only the entries before the queue head), handed over by moving the
 // heads with them off. An idle X or Y gets its compare just ahead: its interrupt then takes the
@@ -152,7 +154,7 @@ static NOINLINE void ev_plan_tick(void)
 {
     // room for one more tick on every axis, or plan nothing now: the motion waits a tick
     // (late, never lost)
-    for (uint8_t a = 0; a < 4; ++a) if (((ev_qh[a] + 1) & (EVQ - 1)) == ev_qt[a]) { ++ev_dbg[0]; return; }
+    if (ev_full(0) || ev_full(1) || ev_full(2) || ev_full(3)) { ++ev_dbg[0]; return; }
     const uint16_t t0 = ev_tick + EV_AHEAD;
     fts_ev_out_t o;
     const uint8_t idle = fts_event_boundary(&o);

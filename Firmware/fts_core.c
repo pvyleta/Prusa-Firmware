@@ -555,31 +555,37 @@ static inline uint16_t ev_recip_norm(uint16_t m)
 // first one and their spacing, in 1/256 timer count.
 //   dt = 2^17 * 1000 / m = 1000 r 2^s / 2^14,  t1 = (4096 - c) * 125 * 256 / m
 // Step k is at (4096 k - c) / m DDA periods = (4096 k - c) * 125 * 256 / m.
-// Written for an 8 bit CPU: no shift by a variable count, one 16 x 16 bit multiplication for
-// each of the two and one for their common factor.
-static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+// The general form, used below 64 / 256 steps per tick only: there a tick has one step at
+// most, so no speed is asked of it.
+static __attribute__((noinline)) void ev_times_slow(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
 {
     uint8_t sh = 0;
-    uint16_t k = 125;                              // 125 * 2^s
-    while (!(m & 0x8000)) { m <<= 1; k <<= 1; ++sh; }
+    while (!(m & 0x8000)) { m <<= 1; ++sh; }
     const uint16_t r = ev_recip_norm(m);
-    const uint32_t y = (uint32_t)(uint16_t)(4096 - c) * r; // 29 bits
-    if (sh > 9) {
-        // slower than 64 / 256 steps per tick (k would not fit): at most one step in a tick,
-        // so no speed is asked of this
-        const uint32_t d1000 = (uint32_t)r * 1000u;
-        const uint32_t x = (y >> 7) * 125u;
-        if (sh >= 14) *dt = d1000 << (sh - 14); else *dt = d1000 >> (14 - sh);
-        *t1 = x >> (16 - sh);
-        return;
-    }
+    const uint32_t d1000 = (uint32_t)r * 1000u;
+    const uint32_t x = (((uint32_t)(uint16_t)(4096 - c) * r) >> 7) * 125u;
+    if (sh >= 14) *dt = d1000 << (sh - 14); else *dt = d1000 >> (14 - sh);
+    *t1 = x >> (16 - sh);
+}
+
+// The same values, written for an 8 bit CPU: the shift s goes into the factor k = 125 * 2^s
+// (which fits 16 bits from m = 64 on), so there is no shift by a variable count, and every
+// multiplication is 16 x 16 or 8 x 8 bits.
+static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+{
+    if (m < 64) { ev_times_slow(m, c, t1, dt); return; }
+    uint16_t k = 125;
+    while (!(m & 0x8000)) { m <<= 1; k <<= 1; }
+    const uint16_t r = ev_recip_norm(m);
     // dt = r * 1000 >> (14 - s) = r k >> 11
     *dt = (ev_u24)(((uint32_t)r * k) >> 8) >> 3;
-    // t1 = ((y >> 7) * 125) >> (16 - s) = (y >> 7) * k >> 16, y >> 7 in two halves
-    const uint32_t y2 = y << 1;
+    // t1 = ((y >> 7) * 125) >> (16 - s) = z k >> 16 with z = y >> 7 (22 bits), in two parts
+    const uint32_t y2 = ((uint32_t)(uint16_t)(4096 - c) * r) << 1;
     const uint16_t zl = (uint16_t)(y2 >> 8);
     const uint8_t zh = (uint8_t)(y2 >> 24);
-    *t1 = (uint32_t)zh * k + (uint16_t)(((uint32_t)zl * k) >> 16);
+    const uint16_t lo = (uint16_t)(((uint32_t)zl * k) >> 16);
+    const uint16_t h0 = (uint16_t)(zh * (uint8_t)k), h1 = (uint16_t)(zh * (uint8_t)(k >> 8));
+    *t1 = (uint32_t)lo + h0 + ((uint32_t)h1 << 8);
 }
 
 uint8_t fts_event_boundary(fts_ev_out_t *o)
@@ -588,20 +594,23 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
     if (tail == seg_head) return 1;
     const fts_seg_t *s = &segq[tail];
     const uint8_t ndir = s->dir;
-    for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
+    uint8_t bit = 1;
+    for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a, bit <<= 1) {
         const uint16_t m = s->mag[a];
         o->n[a] = 0;
         if (!m) continue;
-        const uint8_t bit = (uint8_t)(1 << a);
         if ((ndir ^ fts_dda.dir) & bit) {
             fts_dda.dir ^= bit;
             fts_dda.cnt[a] = 4095 - fts_dda.cnt[a]; // exact reversal, as in the DDA
         }
         const uint16_t c = fts_dda.cnt[a];
-        // c + 16 m: the steps (its multiples of 4096) and the new phase. In 16 bits: m is
-        // below 2^15 (FTS_MAX_RATE)
-        const uint16_t tot = m + (c >> 4);
-        fts_dda.cnt[a] = (uint16_t)((tot & 0xFF) << 4) | (c & 15);
+        // c + 16 m: the steps (its multiples of 4096) and the new phase (the rest). In 16
+        // bits, as m + c / 16 (m is below 2^15), and with shifts by 4 of bytes only (nibble
+        // swaps on the AVR)
+        const uint8_t cl = (uint8_t)c, ch = (uint8_t)(c >> 8);
+        const uint16_t tot = m + (uint8_t)((uint8_t)(cl >> 4) | (uint8_t)(ch << 4));
+        const uint8_t tl = (uint8_t)tot;
+        fts_dda.cnt[a] = (uint16_t)((uint16_t)(uint8_t)(tl >> 4) << 8) | (uint8_t)((uint8_t)(tl << 4) | (cl & 15));
         const uint8_t n = (uint8_t)(tot >> 8);
         if (!n) continue;
         o->n[a] = n;
