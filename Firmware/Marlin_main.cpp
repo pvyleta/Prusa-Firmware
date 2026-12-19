@@ -5851,8 +5851,10 @@ void process_commands()
           // pause the print for 30s and ask the user to upgrade the firmware.
           show_upgrade_dialog_if_version_newer(++ strchr_pointer);
       } else {
-          char custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH];
+          // a name of the full length has no NUL in EEPROM
+          char custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH + 1];
           eeprom_read_block(custom_mendel_name,(char*)EEPROM_CUSTOM_MENDEL_NAME,MAX_CUSTOM_MENDEL_NAME_LENGTH);
+          custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH] = 0;
           SERIAL_ECHOPGM("FIRMWARE_NAME:Prusa-Firmware ");
           SERIAL_ECHORPGM(FW_VERSION_STR_P());
           SERIAL_ECHOPGM("+");
