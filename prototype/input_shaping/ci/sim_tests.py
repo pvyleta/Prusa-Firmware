@@ -39,9 +39,11 @@ and checks what can be checked without a printer:
   - size: flash fits the 248 KB application area.
 
 usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
-                    [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--mk404 MK404] [--jobs N]
+                    [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--daily <.elf>] [--mk404 MK404] [--jobs N]
 --fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
-FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
+FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only).
+--daily: the owner's daily build (FTS_EVENT + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off):
+stock profile print and the ADXL345 pins at start-up. Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
@@ -67,7 +69,7 @@ PA_HALF = 0.020               # half the averaging window of the FTS pressure ad
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm')
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
@@ -102,6 +104,7 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'daily_adxl':  ('daily', 'adxl_boot.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -625,6 +628,15 @@ def main():
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+
+    # --- ADXL345 pins at start-up (the owner's daily build: ACCEL_ADXL345, MMU off) ---
+    # simavr, like Prusa's bootloader, starts with the MMU UART transmitter on: setup() must turn it
+    # off (adxl345_boot), so M955 talks on the bus and finds no sensor: 2 (no answer) or, as MK404
+    # has no pull-ups on P3 and the lines read low, 3 (ID 00); 1 would be "pins held by UART2"
+    if 'daily_adxl' in runs:
+        m = re.search(r'ADXL345 result (\d+)', log('daily_adxl'))
+        check('gcode', 'M955 at start-up: MMU UART off, sensor pins free', bool(m) and m.group(1) in ('2', '3'),
+              'M955 result %s (2 or 3 = bus used, no sensor; 1 = pins held by UART2)' % (m.group(1) if m else 'none'))
 
     # --- stack ---
     for b in elfs:

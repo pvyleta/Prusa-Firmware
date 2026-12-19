@@ -1073,6 +1073,9 @@ static void homing_feedrate_load_settings()
 void setup()
 {
   watchdogEarlyDisable();
+#ifdef ACCEL_ADXL345
+  adxl345_boot(); // before anything else: the bootloader leaves 5 V on the sensor's SCL
+#endif
 
 	timer2_init(); // enables functional millis
 

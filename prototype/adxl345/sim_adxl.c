@@ -146,6 +146,7 @@ int main(int argc, char **argv) {
     dump(); int fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL " __VA_ARGS__); printf("\n"); fail = 1; } } while (0)
     CHECK(done, "run did not finish");
+    CHECK(val('O') == 1, "start-up: UART2 left on or a line not released by adxl345_boot()");
     CHECK(val('I') == 0, "init after a stuck bus: %d", val('I'));
     CHECK(val('D') == 0xE5, "device ID %02x", val('D'));
     CHECK(val('S') == 0, "%d bad samples of 200", val('S'));
