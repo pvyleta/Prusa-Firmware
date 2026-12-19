@@ -2653,6 +2653,9 @@ static void _lcd_stepper_set(AxisEnum axis) {
     sg_thr_load_settings(axis); // needs the new microstep resolution
     tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
     Config_StoreSettings();
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
+    if (axis <= Y_AXIS) fts_hc_apply(); // the tone cancelling table depends on the microsteps
+#endif
 }
 
 void lcd_x_stepper_set()

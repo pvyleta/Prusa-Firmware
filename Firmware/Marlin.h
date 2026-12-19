@@ -94,6 +94,8 @@ void fts_bed_clear(); // bed weight (M74 W) back to 0
 // Tone cancelling (M594): on/off as in the Settings menu, applied and stored right away
 bool fts_hc_enabled();
 void fts_hc_set_enabled(bool on);
+// Builds the tables again, e.g. after the microstep resolution of X or Y changed
+void fts_hc_apply();
 #endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 

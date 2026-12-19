@@ -2142,13 +2142,18 @@ static inline void gcode_M593() {
 
 #ifdef FTS_HARMONICS
 // M594: tone cancelling, harmonic compensation of the motor's torque ripple (experimental).
-//   M594 [E<0|1>] [X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
+//   M594 [E<0|1>] [X|Y [A<1/1000 of 1/32 el. period>] [B<deg>] [C<1/1000 of 1/32 el. period>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
 // limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
 // E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting X or Y
-// switches it on. Without arguments it only reports. Only for axes at 8 microsteps.
+// switches it on. Without arguments it only reports.
+// A and C are in 1/1000 of 1/32 electrical period: one step at 8 microsteps (0.9 degree motors),
+// two steps at 16 (stock 1.8 degree motors), so the same values ask for the same correction of
+// the motor's electrical angle at either resolution. The table holds 32 steps: one electrical
+// period at 8 microsteps, half of one at 16, where it can hold the 2nd harmonic (C, D) but not
+// the 1st (A, B), which is then left out with an error message.
 // M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: off, with the values measured on
 // the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
 // through the driver directly (tmc2130_goto_step); homeaxis() then puts the table back in line
@@ -2161,9 +2166,21 @@ static uint16_t fts_hc_mscnt0[2]; // MSCNT where the table index is 0
 static const int16_t fts_hc_def[2][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 } };
 #define FTS_HC_DEF_REV 2 // Y R1
 
-// Index of the table from the driver's MSCNT (1024 per electrical period, 32 per 1/8 step).
+// MSCNT counts per step as a power of two: 5 at 8 microsteps, 4 at 16; 0 = M594 cannot be used.
+static uint8_t fts_hc_shift(uint8_t axis) {
+    switch (tmc2130_get_res(axis)) {
+    case 8: return 5;
+    case 16: return 4;
+    default: return 0;
+    }
+}
+
+// Index of the table from the driver's MSCNT (1024 per electrical period, 32 per 1/8 step,
+// 16 per 1/16 step).
 static uint8_t fts_hc_index(uint8_t axis, uint16_t mscnt) {
-    uint8_t i = (uint8_t)((int16_t)(mscnt - fts_hc_mscnt0[axis] + 16) >> 5);
+    const uint8_t sh = fts_hc_shift(axis);
+    if (!sh) return 0;
+    uint8_t i = (uint8_t)((int16_t)(mscnt - fts_hc_mscnt0[axis] + (1 << (sh - 1))) >> sh);
     if (fts_hc_rev & _BV(axis)) i = -i;
     return i & 31;
 }
@@ -2178,17 +2195,36 @@ static void fts_hc_apply_axis(uint8_t axis) {
     const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
     int8_t d[32] = {};
     if (fts_hc_on) {
-        if (tmc2130_get_res(axis) != 8) {
-            // the table is one electrical period of 32 steps
+        const uint8_t sh = fts_hc_shift(axis);
+        if (!sh) {
+            // the table is 32 steps: one electrical period at 8 microsteps, half of one at 16
             SERIAL_ERROR_START;
-            printf_P(PSTR("M594 needs 8 microsteps on %c\n"), axis_codes[axis]);
+            printf_P(PSTR("M594 needs 8 or 16 microsteps on %c\n"), axis_codes[axis]);
         } else {
             const int16_t *par = fts_hc_par[axis];
+            // at 16 microsteps: 32 steps are half a period, so no 1st harmonic, and A, C are
+            // in 1/1000 of a step at 8 microsteps, which is two steps here
+            const bool half = sh == 4;
+            if (half && par[0]) {
+                SERIAL_ERROR_START;
+                printf_P(PSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
+            }
+            float c = par[2];
+            if (half) {
+                // a shift of 0.4 step at most, as at 8 microsteps: C up to 200
+                if (c > 200 || c < -200) {
+                    SERIAL_ERROR_START;
+                    printf_P(PSTR("M594 C above 200 needs 8 microsteps on %c, 200 used\n"), axis_codes[axis]);
+                    c = constrain(c, -200, 200);
+                }
+                c *= 2;
+            }
+            const float a = half ? 0 : par[0];
             for (uint8_t j = 0; j < 32; ++j) {
-                int16_t m = 32 * j + 16;
+                int16_t m = (((int16_t)j << 1) + 1) << (sh - 1); // middle of step j in MSCNT
                 if (fts_hc_rev & _BV(axis)) m = -m;
                 const float t = (float)(int16_t)(mscnt + m) * (2 * M_PI / 1024);
-                const float v = par[0] * sin(t + par[1] * (M_PI / 180)) + par[2] * sin(2 * t + par[3] * (M_PI / 180));
+                const float v = a * sin(t + par[1] * (M_PI / 180)) + c * sin(2 * t + par[3] * (M_PI / 180));
                 d[j] = (int8_t)lround(constrain(v, -400, 400) * 0.256f);
             }
         }
@@ -2205,7 +2241,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
     fts_hc_mscnt0[axis] = mscnt;
 }
 
-static void fts_hc_apply() {
+void fts_hc_apply() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) fts_hc_apply_axis(axis);
 }
 
