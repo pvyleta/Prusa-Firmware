@@ -118,6 +118,8 @@ RUNS = {
     'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
     'stock_namecus': ('stock', 'name_custom.txt', []),
+    'stock_acccap': ('stock', 'accel_cap.txt', []),
+    'fts_acccap':  ('fts', 'accel_cap.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -735,6 +737,13 @@ def main():
             m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
             got = m.group(1) if m else None
             check('eeprom', '%s: M115 MACHINE_TYPE' % n, got == want, '%r (want %r)' % (got, want))
+
+    # --- X/Y acceleration cap: M201 X5000 Y3000, M500, M501; normal mode caps at 4000 with FTS_STEPPER, 2500 on stock,
+    # stealth at 960 on both (NORMAL_MAX_ACCEL_XY, SILENT_MAX_ACCEL_XY in variants/MK3S.h) ---
+    for n, want in (('stock_acccap', ((2500, 2500), (960, 960))), ('fts_acccap', ((4000, 3000), (960, 960)))):
+        if n in runs:
+            got = tuple((int(x), int(y)) for x, y in re.findall(r'M201 X(\d+) Y(\d+)', log(n))[-2:])
+            check('gcode', '%s: M201 X/Y cap, normal and stealth' % n, got == want, '%s (want %s)' % (got, want))
 
     # --- stack ---
     for b in elfs:

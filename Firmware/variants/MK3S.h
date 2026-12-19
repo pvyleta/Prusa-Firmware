@@ -174,7 +174,12 @@
 #define SILENT_MAX_FEEDRATE_XY   100  // max feedrate in mm/s
 
 //Normal mode limits
+#ifdef FTS_STEPPER
+// Input shaping takes out the ringing that kept stock at 2500 (M201 X/Y cap; the M201 default stays 1000).
+#define NORMAL_MAX_ACCEL_XY     4000ul  // max acceleration in normal mode in mm/s^2
+#else
 #define NORMAL_MAX_ACCEL_XY     2500ul  // max acceleration in normal mode in mm/s^2
+#endif
 #define NORMAL_MAX_FEEDRATE_XY   200  // max feedrate in mm/s
 
 //number of bytes from end of the file to start check
