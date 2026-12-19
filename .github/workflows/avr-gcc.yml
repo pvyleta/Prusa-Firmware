@@ -5,7 +5,8 @@ name: avr-gcc toolchain
 #  - pull request that changes it: build and smoke test only;
 #  - push to MK3: publish, unless that release already has the asset (bump VERSION in the script for
 #    every change, then the version and URL in bootstrap.py in a later pull request);
-#  - by hand: publish if asked, replacing the asset.
+#  - by hand on MK3: publish if asked, replacing the asset.
+# Only the publish job, and only on MK3, gets a token that can write.
 
 on:
   pull_request:
@@ -21,7 +22,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   toolchain:
@@ -46,12 +47,24 @@ jobs:
       with:
         name: avr-gcc
         path: out/*.tar.xz
+
+  publish:
+    needs: toolchain
+    if: github.ref == 'refs/heads/MK3' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: avr-gcc
+        path: out
     - name: Publish
-      if: github.event_name == 'push' || inputs.publish
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         f=$(ls out/*.tar.xz); a=$(basename "$f"); tag=${a%-linux-x86_64.tar.xz}
+        export GH_REPO=${{ github.repository }}
         if ! gh release view "$tag" >/dev/null 2>&1; then
           gh release create "$tag" --title "$tag (CI toolchain)" --prerelease --latest=false --target "$GITHUB_SHA" \
             --notes "Patched avr-gcc for the CI: GCC 15 for AVR with the fix in utils/avr-gcc, packed with Ubuntu 24.04's binutils-avr and avr-libc. Built by utils/avr-gcc/build-toolchain.sh at $GITHUB_SHA. x86_64 Linux only. sha256 $(sha256sum "$f" | cut -d' ' -f1)"
