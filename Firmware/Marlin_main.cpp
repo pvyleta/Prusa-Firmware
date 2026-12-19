@@ -10264,11 +10264,17 @@ void restore_print_file_state() {
 }
 
 void save_planner_global_state() {
-    if (current_block && !(mesh_bed_leveling_flag || homing_flag))
+#ifdef FTS_STEPPER
+    // The input shaper may be done with the block the motors are in already.
+    const block_resume_t *const b = st_fts_resume_block();
+#else
+    const block_t *const b = current_block;
+#endif
+    if (b && !(mesh_bed_leveling_flag || homing_flag))
     {
-        memcpy(saved_start_position, current_block->gcode_start_position, sizeof(saved_start_position));
-        saved_feedrate2 = current_block->gcode_feedrate;
-        saved_segment_idx = current_block->segment_idx;
+        memcpy(saved_start_position, b->gcode_start_position, sizeof(saved_start_position));
+        saved_feedrate2 = b->gcode_feedrate;
+        saved_segment_idx = b->segment_idx;
     }
     else
     {
