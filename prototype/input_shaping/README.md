@@ -274,8 +274,10 @@ What the firmware part adds (stepper.cpp):
   `st_get_position` takes off the steps still queued, and a quick stop (crash, pause, power panic)
   drops them and takes them off the position, so the saved position is the motors'.
 - Nothing bursts to catch up: a tick boundary more than 0.5 ms late, or the step interrupts being
-  masked, moves every queued time later as a whole. The temperature manager, the soft PWM and power
-  panic are held off during the tick boundary (as in `FTS_FINE`).
+  masked, moves every queued time later as a whole. The temperature manager and the soft PWM are
+  held off for as long as compare B is masked: let in earlier, the temperature manager (about 1.4 ms)
+  made the next tick late, a pause heard as a click (issue 75). Power panic is held off during the
+  tick boundary only.
 - The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
   too; `st_synchronize` waits for them.
 

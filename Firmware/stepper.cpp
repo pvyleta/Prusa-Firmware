@@ -113,10 +113,13 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 // With FTS_FINE and FTS_EVENT the DDA event / tick boundary runs with interrupts on, so that the
 // timed steps are not held up by it. Two other interrupts also run with interrupts on and would
 // then hold it up: the temperature manager (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM
-// (Timer2 B). They are masked meanwhile and come a few microseconds later. Power panic (INT4) is
-// masked too: it never returns, so it must not stop the boundary half way through folding the
-// counted steps into the position it saves (nor a Z / E step between its pin and its count), nor
-// leave the two interrupts above masked.
+// (Timer2 B). FTS_FINE masks them meanwhile and they come a few microseconds later. With FTS_EVENT
+// the frame of compare B masks them for as long as compare B itself is masked (fts_event_avr.h).
+// Power panic (INT4) is masked during the boundary too: it never returns, so it must not stop the
+// boundary half way through folding the counted steps into the position it saves (nor a Z / E step
+// between its pin and its count). With FTS_EVENT it can still come in while the other two are
+// masked, outside the boundary: st_fts_after_isr_abort() then lets in the soft PWM; the temperature
+// manager stays off until the reset, which is harmless as the handler has switched the heaters off.
 #if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
 #error "FTS_FINE and FTS_EVENT expect the temperature manager on Timer5 and the soft PWM on Timer2"
 #endif
@@ -162,8 +165,10 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define EV_DIR_XOR ((INVERT_X_DIR ? 0 : 0x01) | (INVERT_Y_DIR ? 0 : 0x02) | \
                     (INVERT_Z_DIR ? 0 : 0x04) | (INVERT_E0_DIR ? 0 : 0x40))
 // The tick boundary must not be held up by more than a fraction of its 1 ms lead.
-#define FTS_EVENT_HOLD() FTS_IRQ_HOLD()
-#define FTS_EVENT_RELEASE() FTS_IRQ_RELEASE()
+// The temperature manager and the soft PWM are masked by the frame of compare B, for as long as
+// compare B is (fts_event_avr.h); here only power panic.
+#define FTS_EVENT_HOLD() const uint8_t fts_int4 = EIMSK & _BV(INT4); EIMSK &= (uint8_t)~_BV(INT4)
+#define FTS_EVENT_RELEASE() EIMSK |= fts_int4
 static void st_fts_ev_after_produce();
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
@@ -1633,6 +1638,7 @@ void st_fts_after_isr_abort()
   fts_producing = 0;
 #ifdef FTS_EVENT
   ev_producing = 0; // (quickStop has done it already)
+  TIMSK2 |= _BV(OCIE2B); // the soft PWM, if compare B had it masked
 #endif
   // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
   // so the handler gets to its EEPROM writes as soon as stock does.
