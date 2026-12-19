@@ -161,6 +161,13 @@ extern int32_t fts_gen_position[FTS_NUM_AXIS];
 void    fts_freeze(uint8_t on);
 // True while generated steps are still on their way to the motors (ignores a waiting block).
 uint8_t fts_pipeline_busy(void);
+// Ticks produced so far (modulo 256), to tell when the motion of a block has been stepped:
+// fts_e_tick() is the tick that steps the E generated in the tick being built (E is delayed to
+// the centre of the X / Y shapers), fts_ticks_stepped() the last tick whose steps have all
+// been made (interrupts off).
+extern uint8_t fts_ticks;
+uint8_t fts_e_tick(void);
+uint8_t fts_ticks_stepped(void);
 
 // ---- step ISR fast path ------------------------------------------------------------------
 typedef struct {

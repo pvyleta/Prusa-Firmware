@@ -247,6 +247,28 @@ static volatile uint8_t fts_to_stock;  // the next block wants the stock interru
 static bool fts_on = true;             // use the time-sliced path for print moves
 static fts_block_t fts_blk;            // the block the generator is working on
 static void st_fts_takeover();
+
+// A print that is stopped and saved (pause, crash, filament runout, power panic) has to resume
+// from the first block that the motors have not finished, as stock resumes from the block it
+// is stepping. The generator is done with a block, and the planner drops it, 20 to 40 ms before
+// the motors are (the delay lines and the segment queue), so what the save needs from such a
+// block is kept here until its E motion has been stepped.
+struct fts_done_t {
+  block_resume_t r;
+  int32_t e_frame; // fts_e_shift while the generator worked on the block: its E frame
+  uint8_t tick;    // the tick that steps the end of its E motion (fts_e_tick())
+};
+static_assert(offsetof(block_t, sdlen) - offsetof(block_t, gcode_start_position) == offsetof(block_resume_t, sdlen),
+              "block_resume_t must match block_t");
+#define FTS_DONE_Q 8 // power of 2. With more blocks than that in the pipeline (shorter than about
+                     // 4 ms each) the oldest are forgotten: a resume then starts a few blocks late.
+static fts_done_t fts_done[FTS_DONE_Q];
+static uint8_t fts_done_head, fts_done_tail; // the producer adds, st_fts_retire() forgets
+// A block with a G92 E0 (BLOCK_FLAG_E_RESET) moves count_position[E] when the generator takes
+// it, before the motors have reached it: the sum of those moves (it wraps, only differences
+// count).
+static int32_t fts_e_shift;
+static void st_fts_retire();
 #endif
 
 #ifdef LIN_ADVANCE
@@ -1694,6 +1716,7 @@ void st_fts_ev_report()
 // next block wants it and nothing is left anywhere, the event queues included.
 static void st_fts_ev_after_produce()
 {
+  st_fts_retire();
   if (!fts_to_stock || fts_busy() || !fts_ev_idle()) return;
   fts_to_stock = 0;
   fts_mode = 0;
@@ -1727,6 +1750,7 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     // E counts from zero at the start of this block, which reaches the motor after the
     // steps that are still in the pipeline.
     count_position[E_AXIS] -= fts_gen_position[E_AXIS];
+    fts_e_shift -= fts_gen_position[E_AXIS];
     fts_gen_position[E_AXIS] = 0;
   }
   CRITICAL_SECTION_END;
@@ -1766,8 +1790,58 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
 
 extern "C" void fts_hook_block_done(void)
 {
+  const block_t *b = current_block;
+  if (!b) return; // fts_flush from quickStop, which has emptied the planner already
+  const uint8_t h = fts_done_head, next = (h + 1) & (FTS_DONE_Q - 1);
+  if (next == fts_done_tail) fts_done_tail = (next + 1) & (FTS_DONE_Q - 1); // full
+  fts_done_t *d = &fts_done[h];
+  memcpy(&d->r, b->gcode_start_position, sizeof(d->r));
+  d->e_frame = fts_e_shift;
+  d->tick = fts_e_tick();
+  // The entry and the planner's drop of the block are seen together, so that a power panic
+  // (an interrupt) counts the block exactly once.
+  CRITICAL_SECTION_START;
+  fts_done_head = next;
   current_block = NULL;
   plan_discard_current_block();
+  CRITICAL_SECTION_END;
+}
+
+// Forget the blocks whose E motion has been stepped. Interrupts off.
+static void st_fts_retire()
+{
+  uint8_t i = fts_done_head;
+  if (fts_busy()) { // (it is not while the stock interrupt runs)
+    const uint8_t stepped = fts_ticks_stepped();
+    i = fts_done_tail;
+    while (i != fts_done_head && (int8_t)(fts_done[i].tick - stepped) <= 0) i = (i + 1) & (FTS_DONE_Q - 1);
+  }
+  fts_done_tail = i;
+}
+
+uint16_t st_fts_unstepped_sdlen()
+{
+  st_fts_retire();
+  uint16_t n = 0;
+  for (uint8_t i = fts_done_tail; i != fts_done_head; i = (i + 1) & (FTS_DONE_Q - 1)) n += fts_done[i].r.sdlen;
+  return n;
+}
+
+const block_resume_t *st_fts_resume_block()
+{
+  st_fts_retire();
+  if (fts_done_tail == fts_done_head) // (same layout, see the static_assert above)
+    return current_block ? (const block_resume_t *)current_block->gcode_start_position : NULL;
+  const fts_done_t *d = &fts_done[fts_done_tail];
+  // The G92 E0 of a later block has been applied to count_position already: count E in the
+  // frame of this one, as the print goes on from here.
+  count_position[E_AXIS] -= fts_e_shift - d->e_frame;
+  return &d->r;
+}
+
+void st_fts_add_sd_length(uint16_t sdlen)
+{
+  if (fts_done_head != fts_done_tail) fts_done[(uint8_t)(fts_done_head - 1) & (FTS_DONE_Q - 1)].r.sdlen += sdlen;
 }
 
 extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
@@ -1903,6 +1977,7 @@ ISR(TIMER1_COMPB_vect)
   sei();
   while (fts_produce()) {}
   cli();
+  st_fts_retire();
   fts_producing = 0;
 
 #ifdef FTS_FINE

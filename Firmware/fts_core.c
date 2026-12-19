@@ -460,6 +460,7 @@ uint8_t fts_produce(void)
     // advance that a limited rate has held back still has to come out
     if (pa_o && !hist_busy) hist_busy = 1;
     seg_head = next;
+    ++fts_ticks;
     return 1;
 }
 
@@ -831,6 +832,24 @@ uint8_t fts_busy(void)
 uint8_t fts_pipeline_busy(void)
 {
     return hist_busy;
+}
+
+uint8_t fts_ticks;
+
+uint8_t fts_e_tick(void)
+{
+    // the tick being built is fts_ticks + 1; E's later tap is taps_ze[1][1]
+    return (uint8_t)(fts_ticks + 1 + taps_ze[1][1].delay);
+}
+
+uint8_t fts_ticks_stepped(void)
+{
+    const uint8_t t = (uint8_t)(fts_ticks - ((seg_head - seg_tail) & (FTS_SEG_Q - 1)));
+#ifdef FTS_EVENT
+    return (uint8_t)(t - 2); // the tick being stepped and the one planned ahead of it
+#else
+    return fts_dda.sub ? (uint8_t)(t - 1) : t; // the DDA is in the middle of a tick
+#endif
 }
 
 uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
