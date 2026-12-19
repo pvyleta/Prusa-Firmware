@@ -76,17 +76,28 @@ static uint16_t fit_vibr(const uint16_t *p, uint8_t np, int16_t l, const int16_t
     return all ? (uint16_t)((m << 8) / (all >> 8 | 1)) : 0;
 }
 
+// Klipper's normalize_to_frequencies: the sweep shakes with accel_per_hz * f, so the measured power
+// is divided by f + 0.1 (without it the top of the sweep counts too much and the fit reads high:
+// 69.9 Hz instead of 56 Hz on a real MK3S X axis), and below 10 Hz it is rolled off as noise.
+static float fit_pow(uint16_t a, uint8_t i)
+{
+    const float f = RES_F_MIN + RES_F_OFS_HZ + 0.1f + i;
+    float w = (float)a * a / f;
+    if (f < 10.1f) { const float q = 10 / f; w *= expf(1 - q * q); }
+    return w;
+}
+
 // The log table lives in the caller's frame: the AVR reaches only 63 bytes of a stack frame
 // directly, so with it here every other local would cost extra instructions.
 static void __attribute__((noinline)) fit_mzv_freq(uint16_t *p, uint8_t np, res_fit_t *r, int16_t *lf)
 {
-    // power, normalised to the peak
-    uint16_t amax = 1;
-    for (uint8_t i = 0; i < np; ++i) if (p[i] > amax) amax = p[i];
+    // power per frequency, normalised to 65535 at the peak
+    float pmax = 1e-9f;
+    for (uint8_t i = 0; i < np; ++i) { const float w = fit_pow(p[i], i); if (w > pmax) pmax = w; }
+    const float k = 65535 / pmax;
     for (uint8_t i = 0; i < np; ++i) {
-        const uint16_t q = (uint16_t)(((uint32_t)p[i] << 15) / amax);
-        const uint32_t pp = ((uint32_t)q * q) >> 14;
-        p[i] = pp > 65535 ? 65535 : (uint16_t)pp;
+        const float q = fit_pow(p[i], i) * k;
+        p[i] = q >= 65535 ? 65535 : (uint16_t)q;
         lf[i] = FIT_L(RES_F_MIN + RES_F_OFS_HZ + i);
     }
     // candidates 1/48 octave apart (1.5 %), Klipper: the frequency with the fewest vibrations, then
