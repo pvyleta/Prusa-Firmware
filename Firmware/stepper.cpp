@@ -174,6 +174,13 @@ static void st_fts_ev_after_produce();
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
 #define FTS_EVENT_TICK_HOOK() tmc2130_st_isr()
+// the X and Y step interrupts latch the stall outputs in between (PINK bits, low active)
+#if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
+#error "FTS_EVENT expects the TMC2130 stall outputs of the Einsy RAMBo"
+#endif
+#define EV_STALL_X 2 // PK2
+#define EV_STALL_Y 7 // PK7
+#define EV_STALL_LATCH tmc2130_diag_latch
 #else
 #define FTS_EVENT_TICK_HOOK() do {} while (0)
 #endif
@@ -1546,6 +1553,22 @@ void quickStop()
 #ifdef FTS_STEPPER
 //===========================================================================
 //================== time-sliced stepper with input shaping =================
+#if defined(TMC2130) && !defined(FTS_EVENT)
+// Crash detection looks at the stall outputs once per tick (tmc2130_st_isr), but a stall output
+// may last only one full step (1 ms on a 0.9 degree motor at 80 mm/s): the step interrupt
+// latches them for it.
+static inline void st_fts_latch_stall()
+{
+  if (READ(X_TMC2130_DIAG) && READ(Y_TMC2130_DIAG)) return; // (low active)
+  uint8_t m = 0;
+  if (!READ(X_TMC2130_DIAG)) m |= X_AXIS_MASK;
+  if (!READ(Y_TMC2130_DIAG)) m |= Y_AXIS_MASK;
+  tmc2130_diag_latch |= m;
+}
+#else
+static inline void st_fts_latch_stall() {}
+#endif
+
 //===========================================================================
 // See fts_core.h for the pipeline. This part connects it to the planner and to Timer1:
 //   TIMER1_COMPC  step interrupt, 16 kHz while moving and 1 kHz while idle
@@ -1841,6 +1864,7 @@ ISR(TIMER1_COMPC_vect)
   FTS_FINE_HOLD();
   fts_fine_event_begin();
   sei();
+  st_fts_latch_stall();
 #ifdef DEBUG_STACK_MONITOR
   uint16_t sp = SPL + 256 * SPH;
   if (sp < SP_min) SP_min = sp;
@@ -1857,6 +1881,7 @@ ISR(TIMER1_COMPC_vect)
   uint16_t sp = SPL + 256 * SPH;
   if (sp < SP_min) SP_min = sp;
 #endif //DEBUG_STACK_MONITOR
+  st_fts_latch_stall();
   if (fts_dda_event()) {
     // Tick used up: run the boundary next. Its compare match is put just ahead of the
     // timer, so it comes right after this interrupt whether or not an older match is still

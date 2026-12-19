@@ -27,6 +27,17 @@
 #endif
 
 volatile uint32_t spin;       // stands in for the main loop
+// Crash detection: the step interrupts latch the TMC2130 stall outputs (PK2 X, PK7 Y, low active;
+// pulled up here) as in the firmware, so that their cost is in the measured CPU load.
+__attribute__((used)) volatile uint8_t stall_latch;
+static inline __attribute__((always_inline)) void latch_stall(void)
+{
+    if ((PINK & _BV(2)) && (PINK & _BV(7))) return;
+    uint8_t m = 0;
+    if (!(PINK & _BV(2))) m |= 1;
+    if (!(PINK & _BV(7))) m |= 2;
+    stall_latch |= m;
+}
 volatile uint8_t  producing;
 static volatile uint16_t blk_idx;
 static fts_block_t cur;
@@ -69,6 +80,9 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 #define FTS_EVENT_AFTER_PRODUCE() do {} while (0)
 volatile uint8_t ev_idle_moving; // empty ticks while blocks were left (must stay 0)
 #define FTS_EVENT_IDLE_TICK() do { if (blk_idx < TEST_NBLOCKS && fts_busy()) ++ev_idle_moving; } while (0) // (not the very first tick)
+#define EV_STALL_X 2
+#define EV_STALL_Y 7
+#define EV_STALL_LATCH stall_latch
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
 // what went wrong, for run_avr.sh EV_REPORT=1 (all 0 in a good run): empty ticks while blocks were
@@ -79,6 +93,7 @@ volatile uint8_t ev_report[6];
 // Step ISR: only the DDA fast path. Short, so nothing else needs to be polled from here.
 ISR(TIMER1_COMPA_vect)
 {
+    latch_stall();
     if (fts_dda_event()) {
         // tick used up: run the boundary handler next. As in the firmware, its compare match
         // is put just ahead of the timer, so it does not depend on how long this ISR took.
@@ -111,6 +126,7 @@ ISR(TIMER1_COMPC_vect)
 {
     fts_fine_event_begin();
     sei();
+    latch_stall();
     fts_fine_event_end(fts_fine_event());
 }
 
@@ -134,6 +150,7 @@ ISR(TIMER1_COMPB_vect)
 int main(void)
 {
     DDRB = 0xFF; DDRC = 0xFF; DDRL = 0xFF;
+    PORTK = _BV(2) | _BV(7); // stall outputs: pulled up (no stall)
     fts_init();
     fts_set_taps(test_taps);
 #ifdef TEST_PA_K
