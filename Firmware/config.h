@@ -113,7 +113,9 @@
 #endif
 
 // Reduce internal duplication
-#if defined(EMERGENCY_DUMP) || defined(EMERGENCY_SERIAL_DUMP)
+// CRASH_DUMP=OFF keeps the handlers: the watchdog and bad-interrupt ISRs still record the
+// crash reason and reset the board through crash_and_burn() -> softReset(), as in stock.
+#if defined(EMERGENCY_DUMP) || defined(EMERGENCY_SERIAL_DUMP) || defined(CRASH_DUMP_DISABLED)
 #define EMERGENCY_HANDLERS
 #endif
 

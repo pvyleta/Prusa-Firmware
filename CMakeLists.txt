@@ -11,7 +11,7 @@ OPTION(MMU_SUPPORT "Include support for the MMU (turn off to save flash and RAM 
 # Features that can be compiled out to save flash; all on by default, as in stock. Sizes saved on
 # MK3S_ENGLISH with avr-gcc 7.3 in the comments.
 OPTION(FARM_MODE "Include Prusa farm mode (English Einsy builds only; off saves ~2.2 KB)" ON)
-OPTION(CRASH_DUMP "Include crash dumps to the external flash, D20-D22 and the dump menu (off saves ~1.1 KB)" ON)
+OPTION(CRASH_DUMP "Include crash dumps to the external flash, D20-D22 and the dump menu (off saves ~1 KB; after a crash the boot screen then shows the crash reason and waits for a click)" ON)
 OPTION(MEMORY_DCODES "Include the D2/D3/D6 memory debug G-codes (off saves ~0.9 KB)" ON)
 OPTION(MEATPACK "Include MeatPack G-code compression on the serial line (off saves ~0.7 KB flash, 24 B RAM)" ON)
 
