@@ -138,6 +138,51 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define FTS_FINE_IMPLEMENTATION
 #include "fts_fine_avr.h"
 #endif
+#if defined(FTS_STEPPER) && defined(FTS_EVENT)
+// Event-driven stepping (fts_event_avr.h): one interrupt per X / Y step at its exact time, Z
+// and E from the tick interrupt. Steps are pin toggles on PC0-PC3, directions on port L.
+#if defined(FTS_FINE) || defined(FTS_HARMONICS)
+#error "FTS_EVENT replaces FTS_FINE, and has no harmonic compensation (M594) yet"
+#endif
+#ifndef TMC2130_DEDGE_STEPPING
+#error "FTS_EVENT needs TMC2130 double edge stepping"
+#endif
+#if X_STEP_PIN != 37 || Y_STEP_PIN != 36 || Z_STEP_PIN != 35 || E0_STEP_PIN != 34 || \
+    X_DIR_PIN != 49 || Y_DIR_PIN != 48 || Z_DIR_PIN != 47 || E0_DIR_PIN != 43
+#error "FTS_EVENT expects the step and direction pins of the Einsy RAMBo"
+#endif
+#if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
+#error "FTS_EVENT expects the temperature manager on Timer5 and the soft PWM on Timer2"
+#endif
+#define EV_STEP_Z 2 // PC2
+#define EV_STEP_E 3 // PC3
+#define EV_DIR_Z 2  // PL2
+#define EV_DIR_E 6  // PL6
+#define EV_DIR_XOR ((INVERT_X_DIR ? 0 : 0x01) | (INVERT_Y_DIR ? 0 : 0x02) | \
+                    (INVERT_Z_DIR ? 0 : 0x04) | (INVERT_E0_DIR ? 0 : 0x40))
+// The tick boundary runs with interrupts on and must not be held up by more than a fraction of
+// its 1 ms lead: the temperature manager (Timer5 A, about 1.4 ms with interrupts on every
+// 0.27 s) and the soft PWM (Timer2 B) are held off meanwhile, as in FTS_FINE. Power panic
+// (INT4) too: it never returns, and must not stop the boundary half way through counting a
+// tick into the position, nor a Z / E step between its pin and its count.
+#define FTS_EVENT_HOLD() \
+  const uint8_t ev_m5 = TIMSK5, ev_m2 = TIMSK2, ev_int4 = EIMSK & _BV(INT4); \
+  TIMSK5 = ev_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = ev_m2 & (uint8_t)~_BV(OCIE2B); \
+  EIMSK &= (uint8_t)~_BV(INT4)
+#define FTS_EVENT_RELEASE() do { TIMSK5 = ev_m5; TIMSK2 = ev_m2; EIMSK |= ev_int4; } while (0)
+static void st_fts_ev_after_produce();
+#ifdef TMC2130
+// crash detection, sampled once per tick (not while the producer runs: it may stop the print)
+#define FTS_EVENT_TICK_HOOK() tmc2130_st_isr()
+#else
+#define FTS_EVENT_TICK_HOOK() do {} while (0)
+#endif
+#define FTS_EVENT_AFTER_PRODUCE() st_fts_ev_after_produce()
+#define FTS_EVENT_IDLE_TICK() do {} while (0)
+#define FTS_EVENT_SHARED_COMPA
+#define FTS_EVENT_IMPLEMENTATION
+#include "fts_event_avr.h"
+#endif
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 // The stock interrupt keeps the electrical index of the harmonic compensation in step.
 #define FTS_HC_TRACK(axis) fts_hc_idx[axis] = (fts_hc_idx[axis] + count_direction[axis]) & 31
@@ -191,7 +236,7 @@ volatile long count_position[NUM_AXIS] = { 0, 0, 0, 0};
 volatile signed char count_direction[NUM_AXIS] = { 1, 1, 1, 1};
 
 #ifdef FTS_STEPPER
-#ifdef FTS_FINE
+#if defined(FTS_FINE) || defined(FTS_EVENT)
 // read by the shared TIMER1_COMPA vector (assembler)
 extern "C" { __attribute__((used, externally_visible)) volatile uint8_t fts_mode; }
 #else
@@ -327,8 +372,8 @@ void invert_z_endstop(bool endstop_invert)
 
 // "The Stepper Driver Interrupt" - This timer interrupt is the workhorse.
 // It pops blocks from the block_buffer and executes them by pulsing the stepper pins appropriately.
-#if defined(FTS_STEPPER) && defined(FTS_FINE)
-// With FTS_FINE the vector is shared with the timed steps of the time-sliced path; the stock
+#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
+// With FTS_FINE / FTS_EVENT the vector is shared with the timed steps of the time-sliced path; the stock
 // interrupt is entered from there (see the end of this file) when that path is not active.
 extern "C" void __vector_fts_stock(void) __attribute__((signal, used, externally_visible));
 void __vector_fts_stock(void) {
@@ -1333,9 +1378,14 @@ void st_reset_timer()
 {
 #ifdef FTS_STEPPER
   if (fts_mode) {
-#ifdef FTS_FINE
+#if defined(FTS_FINE)
     // The timer runs free: put the next events just ahead of it again.
     fts_fine_resync();
+#elif defined(FTS_EVENT)
+    // The timer runs free: whatever is overdue moves later as a whole (no burst).
+    CRITICAL_SECTION_START;
+    fts_ev_resync();
+    CRITICAL_SECTION_END;
 #else
     // The time-sliced path keeps its own period; just start a fresh one.
     TCNT1 = 0;
@@ -1418,6 +1468,10 @@ void st_set_e_position(const long &e)
 static inline long st_fts_unfolded(uint8_t axis)
 {
   if (!fts_mode) return 0;
+#ifdef FTS_EVENT
+  // a tick is counted when it is planned, 1-2 ms before its steps: take off what is still ahead
+  return -(long)fts_ev_pending(axis);
+#endif
   const uint8_t n = fts_dda.done[axis];
   return (fts_dda.dir & _BV(axis)) ? -(long)n : (long)n;
 }
@@ -1470,6 +1524,14 @@ void quickStop()
     CRITICAL_SECTION_END;
   }
 #endif
+#ifdef FTS_EVENT
+  {
+    // steps already counted but not made: they are dropped, and taken off the position
+    CRITICAL_SECTION_START;
+    fts_ev_flush();
+    CRITICAL_SECTION_END;
+  }
+#endif
   fts_flush();
   fts_to_stock = 0;
 #endif
@@ -1499,8 +1561,17 @@ void st_isr_disable()
 void st_isr_enable()
 {
   // Compare B is switched on by the step interrupt whenever a tick is used up.
-#ifdef FTS_FINE
+#if defined(FTS_FINE)
   if (fts_mode) { fts_fine_resync(); return; } // no change while it runs on time
+#elif defined(FTS_EVENT)
+  if (fts_mode) {
+    CRITICAL_SECTION_START;
+    // compare B masks itself while it runs (and comes back from inside a crash stop)
+    TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
+    fts_ev_resync();
+    CRITICAL_SECTION_END;
+    return;
+  }
 #else
   if (fts_mode) TIMSK1 |= _BV(OCIE1C);
 #endif
@@ -1516,7 +1587,17 @@ bool st_fts_block_allowed()
 
 bool st_fts_busy()
 {
+#ifdef FTS_EVENT
+  if (fts_mode) {
+    CRITICAL_SECTION_START;
+    const bool b = fts_busy() || !fts_ev_idle();
+    CRITICAL_SECTION_END;
+    return b;
+  }
+  return false;
+#else
   return fts_mode && fts_busy();
+#endif
 }
 
 #ifdef FTS_HARMONICS
@@ -1571,10 +1652,31 @@ static void st_fts_takeover()
   fts_fine_head = fts_fine_tail = 0;
   fts_fine_dn[0] = fts_fine_dn[1] = 0;
   fts_fine_resync();
+#elif defined(FTS_EVENT)
+  // The timer runs free; compare A (shared: X steps now), B and C are this path's.
+  TCCR1B &= ~(_BV(WGM13) | _BV(WGM12));
+  fts_ev_start();
+  TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C);
 #else
   TIMSK1 = (TIMSK1 & ~_BV(OCIE1A)) | _BV(OCIE1C);
 #endif
 }
+
+#ifdef FTS_EVENT
+// After the producer (interrupts off, compare B masked): back to the stock interrupt once the
+// next block wants it and nothing is left anywhere, the event queues included.
+static void st_fts_ev_after_produce()
+{
+  if (!fts_to_stock || fts_busy() || !fts_ev_idle()) return;
+  fts_to_stock = 0;
+  fts_mode = 0;
+  ev_compb_on = 0; // the frame of compare B leaves it masked
+  TIMSK1 &= ~(_BV(OCIE1B) | _BV(OCIE1C));
+  TCCR1B |= _BV(WGM12); // back to CTC for the stock interrupt
+  TIMSK1 |= _BV(OCIE1A);
+  st_reset_timer();
+}
+#endif
 
 extern "C" const fts_block_t *fts_hook_next_block(void)
 {
@@ -1623,6 +1725,20 @@ extern "C" void fts_hook_block_done(void)
 
 extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 {
+#ifdef FTS_EVENT
+  // Only at the take-over: the ticks set their direction pins themselves. Port L is also
+  // written by the step interrupts.
+  count_direction[axis] = negative ? -1 : 1;
+  CRITICAL_SECTION_START;
+  switch (axis) {
+  case X_AXIS: if (negative) WRITE_NC(X_DIR_PIN, INVERT_X_DIR); else WRITE_NC(X_DIR_PIN, !INVERT_X_DIR); break;
+  case Y_AXIS: if (negative) WRITE_NC(Y_DIR_PIN, INVERT_Y_DIR); else WRITE_NC(Y_DIR_PIN, !INVERT_Y_DIR); break;
+  case Z_AXIS: if (negative) WRITE_NC(Z_DIR_PIN, INVERT_Z_DIR); else WRITE_NC(Z_DIR_PIN, !INVERT_Z_DIR); break;
+  default:     if (negative) WRITE_NC(E0_DIR_PIN, INVERT_E0_DIR); else WRITE_NC(E0_DIR_PIN, !INVERT_E0_DIR); break;
+  }
+  CRITICAL_SECTION_END;
+  return;
+#endif
 #ifdef FTS_FINE
   count_direction[axis] = negative ? -1 : 1;
   // X and Y: the timed steps set their direction pins themselves. Z and E: port L is also
@@ -1643,7 +1759,10 @@ extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
   count_direction[axis] = negative ? -1 : 1;
 }
 
-#ifdef FTS_FINE
+#if defined(FTS_EVENT)
+// The interrupts of this path are in fts_event_avr.h (compare A shared with the stock
+// interrupt: X steps; compare C: Y steps; compare B: tick boundary, Z / E, producer).
+#elif defined(FTS_FINE)
 // Shared vector: the timed steps of X and Y (assembler, fts_fine_avr.h) while the time-sliced
 // path runs, the stock interrupt otherwise.
 ISR(TIMER1_COMPA_vect, ISR_NAKED)
@@ -1696,6 +1815,7 @@ ISR(TIMER1_COMPC_vect)
 
 #endif //FTS_FINE
 
+#ifndef FTS_EVENT
 // Tick boundary, then the producer.
 ISR(TIMER1_COMPB_vect)
 {
@@ -1755,12 +1875,13 @@ ISR(TIMER1_COMPB_vect)
     st_reset_timer();
   }
 }
+#endif //!FTS_EVENT
 #endif //FTS_STEPPER
 
 #ifdef BABYSTEPPING
 void babystep(const uint8_t axis,const bool direction)
 {
-#if defined(FTS_STEPPER) && defined(FTS_FINE)
+#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
     // The timed steps of the time-sliced path write port L (the direction pins) from an interrupt.
     CRITICAL_SECTION_START;
 #endif
@@ -1852,7 +1973,7 @@ void babystep(const uint8_t axis,const bool direction)
 
     default: break;
     }
-#if defined(FTS_STEPPER) && defined(FTS_FINE)
+#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
     CRITICAL_SECTION_END;
 #endif
 }

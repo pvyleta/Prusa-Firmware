@@ -33,7 +33,7 @@ extern "C" {
 #define FTS_HIST       64u    // delay line length in ticks (power of 2)
 #define FTS_MAX_TAPS   10u    // max FIR taps per axis (3-hump EI needs 9)
 #ifndef FTS_SEG_Q
-#ifdef FTS_FINE
+#if defined(FTS_FINE) || defined(FTS_EVENT)
 // With exact step times the step interrupts take more of the CPU, and the producer can be held
 // up for about 3.5 ms when the temperature manager (1.4 ms of CPU every 0.27 s) preempts it.
 #define FTS_SEG_Q      8u     // segment queue length (power of 2)

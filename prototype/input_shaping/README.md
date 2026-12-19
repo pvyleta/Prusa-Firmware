@@ -219,6 +219,36 @@ exact time, at most 7.4 us. In MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.
 10 ms); `ci/sim_tests.py` passes all 24 checks
 with an `FTS_FINE` build (with and without `FTS_HARMONICS`). Not tried on the printer.
 
+## Event-driven stepping (build option `FTS_EVENT`, experimental)
+
+No fixed-rate DDA at all ("interrupt to interrupt"): once per 1 ms tick, compare B turns the next
+segment into n steps per axis, the first at t1 after the tick start, then every dt (1/256 timer
+count, a reciprocal table, no division), and queues them 1 ms ahead. X steps from compare A, Y from
+compare C, each a hand-written interrupt with one step per entry (5.5 us); Z and E from compare B,
+a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
+(`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; harmonic compensation (M594) is not supported yet.
+
+simavr, MZV, worst 10 ms of stepper CPU: ring 29 %, circle 45 %, fast 48 %, diag 50 %, fast circle
+54 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 58 %, E alone at the unload speed of 32.7 kHz
+(`eunload`) 43 %. Every X / Y step within 0.15-0.9 us rms of its exact time; up to about 10 us when
+X and Y fall due together. Step counts equal to the host model on all paths (`ci/proto_tests.sh`
+step 6).
+
+What the firmware part adds (stepper.cpp):
+- A tick is counted into the position when it is planned, 1-2 ms before its steps:
+  `st_get_position` takes off the steps still queued, and a quick stop (crash, pause, power panic)
+  drops them and takes them off the position, so the saved position is the motors'.
+- Nothing bursts to catch up: a tick boundary more than 0.5 ms late, or the step interrupts being
+  masked, moves every queued time later as a whole. The temperature manager, the soft PWM and power
+  panic are held off during the tick boundary (as in `FTS_FINE`).
+- The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
+  too; `st_synchronize` waits for them.
+
+Cost against `FTS_STEPPER` alone: +3,594 B flash, +212 B RAM. MK404: all 24 checks of
+`ci/sim_tests.py` pass with it (1,032 B of stack never touched). Not tried on the printer.
+Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
+out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
+
 ## Continuous integration
 
 `.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`), about
