@@ -13,8 +13,8 @@ fork's own printer profile adds what the new features need from the slicer:
   `M74 W0` in the start G-code. `M74` needs a build with `ACCEL_ADXL345` and `FTS_STEPPER`; other builds
   answer `Unknown command` on the serial line and print on. Without `M74` (stock profile) the weight is 0,
   and homing sets it back to 0.
-- **Machine limits** 4,000 mm/s² for X / Y, extruding and travel moves (stock profile: 1,000 and
-  1,250), 200 mm/s and 8 mm/s jerk as in stock. The firmware accepts 4,000 only in `FTS_STEPPER` builds
+- **Machine limits** 4,000 mm/s² for X, 3,000 for Y (the heavier bed), 4,000 for extruding and travel moves
+  (stock profile: 1,000 and 1,250; the printer holds each move to the limit of the axes it uses), 200 mm/s and 8 mm/s jerk as in stock. The firmware accepts 4,000 only in `FTS_STEPPER` builds
   and caps other builds at 2,500, as stock does. Silent mode keeps the stock 960 mm/s² and 100 mm/s.
 - **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle): a fast 0.30 mm profile based on Prusa's
   *0.30mm DRAFT @MK3*, with 4,000 mm/s² for perimeters, infill and travel, 2,500 for the outer perimeter
