@@ -1995,9 +1995,8 @@ static void gcode_M957() {
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
-    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed")
-        : first == X_AXIS ? PSTR("Sensor on extruder") : PSTR("Sensor on bed"));
-    // home (Z too if it isn't known), then lift to 50 mm: room for the sensor on the bed
+    // home (Z too if it isn't known), lift to 50 mm (room for the sensor on the bed) and go to the
+    // bed centre before the sensor is put anywhere: homing Z probes the bed
     gcode_G28(true, true, !axis_known_position[Z_AXIS]);
     if (current_position[Z_AXIS] < 50) {
         current_position[Z_AXIS] = 50;
@@ -2006,6 +2005,9 @@ static void gcode_M957() {
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
+    st_synchronize();
+    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed")
+        : first == X_AXIS ? PSTR("Sensor on extruder") : PSTR("Sensor on bed"));
     float f[2] = { fts_shaper_freq[X_AXIS], fts_shaper_freq[Y_AXIS] }; // the axis not measured keeps its value
     for (uint8_t axis = first; axis <= last; ++axis) {
         // the sensor may be unplugged and plugged in again here: each sweep starts it anew
