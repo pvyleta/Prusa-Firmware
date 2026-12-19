@@ -482,12 +482,11 @@ void tmc2130_st_isr()
 #ifdef FTS_STEPPER
 	mask |= latched;
 #endif
-	if (tmc2130_sg_measure <= E_AXIS) {
-		// A read-out is running: count the stall output, do not treat it as a crash.
-		if ((mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff) tmc2130_sg_measure_isr++;
-		return;
-	}
-	if (tmc2130_sg_stop_on_crash && mask) {
+	// A read-out (TMC_SG_START) counts the stall output. Crash detection stays active meanwhile:
+	// turn it off in the Settings menu to measure without it.
+	if (tmc2130_sg_measure <= E_AXIS && (mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff)
+		tmc2130_sg_measure_isr++;
+	if (mask) {
 		tmc2130_sg_crash = mask;
 		tmc2130_sg_stop_on_crash = false;
 		crashdet_stop_and_save_print();

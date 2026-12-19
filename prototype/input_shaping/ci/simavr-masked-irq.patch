@@ -1,0 +1,154 @@
+simavr (MK404's 3rdParty/simavr): keep a timer / external interrupt flag raised while its enable
+bit is off, and make the interrupt pending once the enable bit is set again, as the ATmega2560
+does. Stock simavr sets the flag but never schedules it when the enable bit comes back, and drops
+a scheduled one whose enable bit was cleared before it ran. Low-level INTn keeps no flag (as on the
+chip). Apply with: git -C 3rdParty/simavr apply simavr-masked-irq.patch
+
+diff --git a/simavr/sim/avr_extint.c b/simavr/sim/avr_extint.c
+index 6f85660..d0e8817 100644
+--- a/simavr/sim/avr_extint.c
++++ b/simavr/sim/avr_extint.c
+@@ -52,7 +52,8 @@ static avr_cycle_count_t avr_extint_poll_level_trig(
+ 	if (bit)
+ 		goto terminate_poll; // Only poll while pin level remains low
+ 
+-	if (avr->sreg[S_I]) {
++	// low level: no flag on the chip, so nothing to keep while masked (keep_masked)
++	if (avr->sreg[S_I] && avr_regbit_get(avr, p->eint[poll->eint_no].vector.enable)) {
+ 		uint8_t raised = avr_regbit_get(avr, p->eint[poll->eint_no].vector.raised) || p->eint[poll->eint_no].vector.pending;
+ 		if (!raised)
+ 			avr_raise_interrupt(avr, &p->eint[poll->eint_no].vector);
+@@ -145,7 +146,8 @@ static void avr_extint_irq_notify(struct avr_irq_t * irq, uint32_t value, void *
+ 					to turn this feature off. In this case bahaviour will be similar to the falling edge interrupt.
+ 				 */
+ 				if (!value) {
+-					if (avr->sreg[S_I]) {
++					// low level: no flag on the chip, so nothing to keep while masked (keep_masked)
++					if (avr->sreg[S_I] && avr_regbit_get(avr, p->eint[irq->irq].vector.enable)) {
+ 						uint8_t raised = avr_regbit_get(avr, p->eint[irq->irq].vector.raised) || p->eint[irq->irq].vector.pending;
+ 						if (!raised)
+ 							avr_raise_interrupt(avr, &p->eint[irq->irq].vector);
+@@ -219,6 +221,7 @@ void avr_extint_init(avr_t * avr, avr_extint_t * p)
+ 	for (int i = 0; i < EXTINT_COUNT; i++) {
+ 		if (!p->eint[i].port_ioctl)
+ 			break;
++		p->eint[i].vector.keep_masked = 1;
+ 		avr_register_vector(avr, &p->eint[i].vector);
+ 	}
+ 	// allocate this module's IRQ
+diff --git a/simavr/sim/avr_timer.c b/simavr/sim/avr_timer.c
+index 87166ab..c1d38f0 100644
+--- a/simavr/sim/avr_timer.c
++++ b/simavr/sim/avr_timer.c
+@@ -945,6 +945,8 @@ avr_timer_init(
+ 	p->io = _io;
+ 
+ 	avr_register_io(avr, &p->io);
++	p->overflow.keep_masked = 1;
++	p->icr.keep_masked = 1;
+ 	avr_register_vector(avr, &p->overflow);
+ 	avr_register_vector(avr, &p->icr);
+ 
+@@ -1002,6 +1004,7 @@ avr_timer_init(
+ 	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++) {
+ 		p->comp[compi].timer = p;
+ 
++		p->comp[compi].interrupt.keep_masked = 1;
+ 		avr_register_vector(avr, &p->comp[compi].interrupt);
+ 
+ 		if (p->comp[compi].r_ocr) // not all timers have all comparators
+diff --git a/simavr/sim/sim_core.c b/simavr/sim/sim_core.c
+index 4f21c1e..47ee4e9 100644
+--- a/simavr/sim/sim_core.c
++++ b/simavr/sim/sim_core.c
+@@ -269,6 +269,7 @@ static inline void _avr_set_r(avr_t * avr, uint16_t r, uint8_t v)
+ 					avr_raise_irq(avr->io[io].irq + i, (v >> i) & 1);
+ 			}
+ 		}
++		avr_interrupt_enable_written(avr, r);
+ 	} else
+ 		avr->data[r] = v;
+ }
+diff --git a/simavr/sim/sim_interrupts.c b/simavr/sim/sim_interrupts.c
+index 9e3ed9c..9565e5c 100644
+--- a/simavr/sim/sim_interrupts.c
++++ b/simavr/sim/sim_interrupts.c
+@@ -74,6 +74,9 @@ avr_register_vector(
+ 			vector->vector * 256, // base number
+ 			AVR_INT_IRQ_COUNT, names);
+ 	table->vector[table->vector_count++] = vector;
++	if (vector->keep_masked && vector->raised.reg && vector->enable.reg &&
++			vector->enable.reg < 0x200)
++		table->keep_masked_reg[vector->enable.reg >> 3] |= 1 << (vector->enable.reg & 7);
+ 	if (vector->trace)
+ 		printf("IRQ%d registered (enabled %04x:%d)\n",
+ 			vector->vector, vector->enable.reg, vector->enable.bit);
+@@ -159,6 +162,31 @@ avr_raise_interrupt(
+ 	return 1;
+ }
+ 
++void
++avr_interrupt_enable_written(
++		avr_t * avr,
++		uint16_t addr)
++{
++	avr_int_table_p table = &avr->interrupts;
++	if (addr >= 0x200 || !(table->keep_masked_reg[addr >> 3] & (1 << (addr & 7))))
++		return;
++	for (int i = 0; i < table->vector_count; i++) {
++		avr_int_vector_t * vector = table->vector[i];
++		if (!vector->keep_masked || vector->enable.reg != addr || vector->pending)
++			continue;
++		if (!avr_regbit_get(avr, vector->enable) || !avr_regbit_get(avr, vector->raised))
++			continue;
++		// the flag was raised while masked (or the vector was dropped from the
++		// fifo while masked): it is pending now, as on the chip
++		vector->pending = 1;
++		avr_int_pending_write(&table->pending, vector);
++		if (avr->sreg[S_I] && avr->interrupt_state == 0)
++			avr->interrupt_state = 1;
++		if (avr->state == cpu_Sleeping)
++			avr->state = cpu_Running;
++	}
++}
++
+ void
+ avr_clear_interrupt(
+ 		avr_t * avr,
+diff --git a/simavr/sim/sim_interrupts.h b/simavr/sim/sim_interrupts.h
+index bebf614..2ac6e56 100644
+--- a/simavr/sim/sim_interrupts.h
++++ b/simavr/sim/sim_interrupts.h
+@@ -49,8 +49,10 @@ typedef struct avr_int_vector_t {
+ 	avr_irq_t		irq[AVR_INT_IRQ_COUNT];
+ 	uint8_t			pending : 1,	// 1 while scheduled in the fifo
+ 					trace : 1,		// only for debug of a vector
+-					raise_sticky : 1;	// 1 if the interrupt flag (= the raised regbit) is not cleared
++					raise_sticky : 1,	// 1 if the interrupt flag (= the raised regbit) is not cleared
+ 										// by the hardware when executing the interrupt routine (see TWINT)
++					keep_masked : 1;	// 1: a flag raised while the enable bit is off stays set and
++										// the interrupt runs once the enable bit is set (as on the chip)
+ } avr_int_vector_t, *avr_int_vector_p;
+ 
+ // Size needs to be >= max number of vectors, and a power of two
+@@ -63,6 +65,7 @@ typedef struct  avr_int_table_t {
+ 	avr_int_pending_t pending;
+ 	uint8_t			running_ptr;
+ 	avr_int_vector_t *running[64]; // stack of nested interrupts
++	uint8_t			keep_masked_reg[0x200 / 8]; // enable registers of keep_masked vectors (data address bitmap)
+ 	// global status for pending + running in interrupt context
+ 	avr_irq_t		irq[AVR_INT_IRQ_COUNT];
+ } avr_int_table_t, *avr_int_table_p;
+@@ -75,6 +78,12 @@ void
+ avr_register_vector(
+ 		struct avr_t *avr,
+ 		avr_int_vector_t * vector);
++// call after a write to IO data address 'addr': a keep_masked vector whose enable bit
++// is now on and whose raised flag is still set becomes pending
++void
++avr_interrupt_enable_written(
++		struct avr_t *avr,
++		uint16_t addr);
+ // raise an interrupt (if enabled). The interrupt is latched and will be called later
+ // return non-zero if the interrupt was raised and is now pending
+ int

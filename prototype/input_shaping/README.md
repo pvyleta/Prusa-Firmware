@@ -314,30 +314,62 @@ behind the axis is made at once.
 
 ## Continuous integration
 
-`.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`), about
-3.5 minutes on GitHub's runners when MK404 is not cached yet. Both jobs call scripts in `ci/`, which
-also run locally:
+`.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`). Both jobs
+call scripts in `ci/`, which also run locally:
 
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
   100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
-- `ci/sim_tests.py --stock <elf> --fts <elf> --mk404 <MK404>`: builds stock and `FTS_STEPPER`
-  with the official toolchain and runs the MK404 runs in parallel, then checks
-  flash size, FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends
-  where stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, crash detection on a stalled X
-  motor (detected, recovered, final position right), power panic in an SD print (saved position =
-  motor position from the step trace, automatic recovery finishes the print), power panic on a
-  curve of short moves (the print resumes from the move the motors were in), and at least `MIN_FREE` (256) bytes of RAM
-  never touched by the stack in any run.
-- MK404 is pinned to one commit and built with `ci/mk404-stack.patch`, which prints the lowest
-  stack pointer seen (`STACK_MIN_SP`) when it exits.
+- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
+  `FTS_HARMONICS` and with both, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
+- `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
+  --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
+  - flash size of every build;
+  - FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends where
+    stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, pressure advance (M900 K);
+  - `mk404/tests/stock_profile.gcode`, a 20 x 20 x 0.6 mm box sliced with the stock PrusaSlicer
+    profiles (MK3S, 0.20mm SPEED, Prusament PLA: M862 checks, heating, G28 W, G80, intro line,
+    M221 S95, M900 K0.05, 200 mm/s solid infill, retractions, end G-code), printed from the SD card
+    with a blank EEPROM: every FTS build makes the X, Y and Z steps of stock (XY path within 1
+    step) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
+    16 steps, 0.06 mm, ahead);
+  - `mk404/tests/m593_settings.txt`: M593 on a blank EEPROM, M500 / M501, values out of range
+    refused, a stored S0 kept over a reset, the Settings > Input shaping menu (type and X Hz)
+    stored, M503; and a boot with garbage in the M593 EEPROM bytes: no shaper, and
+    `print.gcode` makes the steps of stock;
+  - SD card sorting: 34 entries (a folder, names sharing up to 40 characters, upper and lower
+    case) in shuffled directory order; the 'Print from SD' menu must list them in order, by name
+    and by time, on both builds. The list is identical, screen by screen, to the one of the
+    firmware before the sort speed-ups (#35, #36);
+  - crash detection on a stalled X motor (detected, recovered, final position right);
+  - power panic in an SD print (saved position = motor position from the step trace, automatic
+    recovery finishes the print);
+  - power panic, and a crash, on a curve of short moves: the print resumes from the move the
+    motors were in, in its E frame;
+  - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
 
-The results table lands in the job summary; the two hex files and the simulator logs are
+  Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
+  sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
+- MK404 is pinned to one commit and built with two patches. `ci/mk404-stack.patch` prints the
+  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/simavr-masked-irq.patch` (applied
+  to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
+  is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
+  it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and
+  `FTS_EVENT` mask for a moment were lost in MK404 (thermal model errors in the `FTS_FINE` +
+  `FTS_HARMONICS` stock profile print, missed power panics). The harness in `avr/` uses the
+  distribution's simavr unpatched; it masks only its own Timer1 compare B and re-arms it 8 counts
+  ahead of the timer, so a kept flag would only bring that interrupt forward by 4 us.
+
+The stock profile runs take about 4 minutes each (most of it heating the bed in simulated time);
+the whole `sim_tests.py` takes about 10 minutes on 4 cores.
+
+The results table lands in the job summary; the hex files and the simulator logs are
 uploaded as the `sim-tests` artifact.
 
 What it cannot show: anything about real motors, noise or resonance (the ringing number is a
 model of a spring on the step trace), TMC chopper settings, or timing effects that simavr does
-not model (see the interrupt flag pitfall in the stack section above).
+not model.
 
 ## Not done yet
 
@@ -345,9 +377,8 @@ not model (see the interrupt flag pitfall in the stack section above).
   the generator is done with but the motors are not (20 to 40 ms of motion), what the resume
   needs (`fts_done[]` in stepper.cpp): the print resumes from the block the motors are in, as on
   stock. Only the last 8 such blocks are kept: with blocks shorter than about 4 ms the resume can
-  start a few blocks late (a chord across them). `fts_freeze()` in the core, a hook for stopping
+  start a few blocks late (a chord across them; with relative E, M83, their E is lost). `fts_freeze()` in the core, a hook for stopping
   at the end of the generated motion instead of at once, is not used.
-- EEPROM storage and a menu entry for the shaper settings.
 - The multi-language build and tests on a real printer. The step interrupt runs on a fixed
   62.5 us grid, so step timing has up to +-31 us of jitter; that is the same order as the
   stock firmware's double and quad stepping above 10 kHz, but how it sounds on the TMC2130
