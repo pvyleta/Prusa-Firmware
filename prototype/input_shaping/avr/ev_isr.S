@@ -1,12 +1,20 @@
 ; FTS_EVENT step interrupts, hand-written. Each of X and Y has its own Timer1 compare channel
 ; (X: compare A, Y: compare C), so an interrupt knows its axis and needs no search.
-; Per axis (ev_act[k], 8 bytes): t (3 bytes, 1/256 timer count; bytes 1-2 are the timer count),
-; dt (3 bytes), n steps left in this tick, dir (PORTL bit). When n reaches 0 the next planned
-; tick of that axis comes from its queue (ev_q[k][EV_Q], ev_qt[k] / ev_qh[k]) and its
-; direction is set right then: a tick has one direction, and its first step is still ahead.
+; Per axis (ev_act[k], 8 bytes): t (3 bytes, 1/256 timer count), dt (3 bytes), n steps left in
+; this tick, dir (PORTL bit). Only the fraction of t (byte 0) lives in ev_act: its timer count
+; is the axis' compare register itself, which holds the time of the next step whenever n is not
+; 0 (the tick boundary writes that register only while n is 0, with interrupts off). When n
+; reaches 0 the next planned tick of that axis comes from its queue (ev_q[k][EV_Q], ev_qt[k] /
+; ev_qh[k]) and its direction is set right then: a tick has one direction, and its first step
+; is still ahead.
 ; The compare interrupt stays enabled: with n = 0 an entry takes the next tick from the queue,
 ; if there is one (the tick boundary queues every tick and, for an idle axis, sets the compare
-; just ahead), and an entry before the step time (a stale match) only sets the compare again.
+; just ahead), and an entry before the step time (a stale match) changes nothing.
+; The compare register is written first and the timer read after: with more than EV_SPIN
+; counts to go at that read the match is still ahead for certain (a write also blocks a match
+; in the following timer clock), anything closer is waited for here.
+; Registers: r22-r25 and SREG, Z in the refill. One step per entry costs 85 cycles with the
+; interrupt response (5.3 us).
 #include <avr/io.h>
 #define EV_SPIN 6                   /* closer than this (timer counts): wait for it here */
 #define EV_Q 4
@@ -22,50 +30,33 @@
     in    r24, io(SREG)
     push  r24
     push  r25
-    push  r20
-    push  r21
     push  r22
     push  r23
     lds   r24, ev_act + 8 * \k + 6
     tst   r24
-    brne  .Lhave\k
-    rjmp  .Lnext\k                  ; idle: a tick may have been queued since
-.Lhave\k:
-    lds   r22, ev_act + 8 * \k + 1  ; r23:r22 = step time
-    lds   r23, ev_act + 8 * \k + 2
-.Lchk\k:
-    lds   r20, m(TCNT1L)
-    lds   r21, m(TCNT1H)
-    movw  r24, r22
-    sub   r24, r20
-    sbc   r25, r21                  ; counts to go
-    sbiw  r24, 1
-    brmi  .Lstep\k                  ; due or late
-    sbiw  r24, EV_SPIN
-    brmi  .Lspin\k
-    sts   \ocrh, r23                ; later: compare at its time (EV_SPIN counts are more
-    sts   \ocrl, r22                ; than these few instructions take)
-.Lexit\k:
-    pop   r23
-    pop   r22
-    pop   r21
-    pop   r20
-    pop   r25
-    pop   r24
-    out   io(SREG), r24
-    pop   r24
-    reti
+    breq  .Lnext\k                  ; idle: a tick may have been queued since
+    lds   r22, \ocrl                ; r23:r22 = step time (not through the timer's TEMP)
+    lds   r23, \ocrh
+    lds   r24, m(TCNT1L)
+    lds   r25, m(TCNT1H)
+    sub   r24, r22
+    sbc   r25, r23                  ; now - step time
+    brpl  .Lstep\k                  ; due or late (the usual entry)
+    adiw  r24, EV_SPIN
+    brmi  .Lexit\k                  ; a stale match: the compare is at the step time already
 .Lspin\k:
-    lds   r20, m(TCNT1L)
-    lds   r21, m(TCNT1H)
-    movw  r24, r22
-    sub   r24, r20
-    sbc   r25, r21
-    sbiw  r24, 1
-    brpl  .Lspin\k
+    lds   r24, m(TCNT1L)
+    lds   r25, m(TCNT1H)
+    sub   r24, r22
+    sbc   r25, r23
+    brmi  .Lspin\k
 .Lstep\k:
     ldi   r24, 1 << \k              ; the step edge (both edges step). Not sbi: simavr does
     out   io(PINC), r24             ; that as read-modify-write and toggles other pins too
+    lds   r24, ev_act + 8 * \k + 6
+    dec   r24
+    sts   ev_act + 8 * \k + 6, r24
+    breq  .Lnext\k                  ; tick done (its last t + dt is not needed)
     lds   r24, ev_act + 8 * \k + 0  ; t += dt
     lds   r25, ev_act + 8 * \k + 3
     add   r24, r25
@@ -74,13 +65,28 @@
     adc   r22, r24
     lds   r24, ev_act + 8 * \k + 5
     adc   r23, r24
-    sts   ev_act + 8 * \k + 1, r22
-    sts   ev_act + 8 * \k + 2, r23
-    lds   r24, ev_act + 8 * \k + 6
-    dec   r24
-    sts   ev_act + 8 * \k + 6, r24
-    brne  .Lchk\k
-    ; tick done: the next one from the queue, if there is one
+.Lset\k:
+    sts   \ocrh, r23                ; the compare at the next step, then look at the timer:
+    sts   \ocrl, r22                ; more than EV_SPIN counts to go and the match is certain
+    lds   r24, m(TCNT1L)
+    lds   r25, m(TCNT1H)
+    sub   r24, r22
+    sbc   r25, r23
+    adiw  r24, EV_SPIN
+    brpl  .Lnear\k
+.Lexit\k:
+    pop   r23
+    pop   r22
+    pop   r25
+    pop   r24
+    out   io(SREG), r24
+    pop   r24
+    reti
+.Lnear\k:
+    sbiw  r24, EV_SPIN
+    brpl  .Lstep\k                  ; due already
+    rjmp  .Lspin\k
+    ; the next tick from the queue, if there is one
 .Lnext\k:
     lds   r24, ev_qt + \k
     lds   r25, ev_qh + \k
@@ -100,10 +106,8 @@
     sts   ev_qt + \k, r24
     ld    r24, Z+
     sts   ev_act + 8 * \k + 0, r24
-    ld    r22, Z+
-    sts   ev_act + 8 * \k + 1, r22
+    ld    r22, Z+                   ; t: to the compare register, at .Lset
     ld    r23, Z+
-    sts   ev_act + 8 * \k + 2, r23
     ld    r24, Z+
     sts   ev_act + 8 * \k + 3, r24
     ld    r24, Z+
@@ -112,16 +116,15 @@
     sts   ev_act + 8 * \k + 5, r24
     ld    r24, Z+
     sts   ev_act + 8 * \k + 6, r24
-    ld    r20, Z
-    sts   ev_act + 8 * \k + 7, r20
+    ld    r25, Z
     pop   r31
     pop   r30
     lds   r24, m(PORTL)             ; direction of the new tick, before its first step
-    eor   r20, r24
-    andi  r20, 1 << \k
-    eor   r24, r20
+    eor   r25, r24
+    andi  r25, 1 << \k
+    eor   r24, r25
     sts   m(PORTL), r24
-    rjmp  .Lchk\k
+    rjmp  .Lset\k
 .endm
 
 EVAXIS 0, TIMER1_COMPA_vect, m(OCR1AL), m(OCR1AH)
