@@ -178,20 +178,25 @@ def main():
         e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', t + dt).astype(float)
         v = np.clip(np.diff(e0, prepend=e0[0]), 0, None)             # steps per ms, no retracts
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
+        eonly = (v > 0) & ~xy
         v[~xy] = 0                                                   # E-only moves get no advance
         n = int(round(2 * PA_HALF * 1e3))
         want = PA_K * 1e3 * np.convolve(v, np.ones(n) / n, mode='same')
         got = e1 - e0
-        return got, want
+        # Near an E-only move (retract, unretract) the model above does not hold: the shaper
+        # starts X and Y up to its length earlier than E, so which ticks are advanced is not
+        # visible in the trace. Compare only 60 ms or more away from them.
+        near = np.convolve(eonly.astype(float), np.ones(121), mode='same') > 0
+        return got, want, ~near
     if all(n in minsp for n in ('stock_print', 'stock_pa', 'fts_print', 'fts_pa')):
         rs, rp, fp = vcd('stock_print'), vcd('stock_pa'), vcd('fts_pa')
         # (stock LA 1.5 itself can end a step off: it is the reference for the lead only)
         bad = ['%s net %d / %d' % (ax, rs[ax][1].sum(), fp[ax][1].sum()) for ax in V.AX if rs[ax][1].sum() != fp[ax][1].sum()]
         check('pressure', 'K%g: FTS net steps = stock' % PA_K, not bad, '; '.join(bad) or
               'equal (stock with LA: E %+d)' % (rp['E'][1].sum() - rs['E'][1].sum()))
-        got, want = e_lead('fts_print', 'fts_pa')
-        sg, _ = e_lead('stock_print', 'stock_pa')
-        err = np.abs(got - want)
+        got, want, far = e_lead('fts_print', 'fts_pa')
+        sg = e_lead('stock_print', 'stock_pa')[0]
+        err = np.abs(got - want)[far]
         ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
         check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
