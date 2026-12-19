@@ -4655,7 +4655,7 @@ static void lcd_fts_shaper_on_toggle() {
 }
 
 static void lcd_fts_shaper_type_toggle() {
-    fts_shaper_type = (fts_shaper_type >= FTS_SHAPER_3HUMP_EI) ? FTS_SHAPER_ZV : fts_shaper_type + 1;
+    fts_shaper_type = (fts_shaper_type >= FTS_SHAPER_LAST) ? FTS_SHAPER_ZV : fts_shaper_type + 1;
     fts_shaper_apply();
     fts_shaper_store();
 }
@@ -4665,7 +4665,7 @@ static void lcd_fts_shaper_menu_save() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         // a frequency with decimals set by M593 is kept unless the whole Hz was edited here
         if (fts_menu_hz[axis] != (int16_t)lroundf(fts_shaper_freq[axis])) {
-            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < 5) fts_menu_hz[axis] = 5; // lowest frequency that can be stored
+            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < FTS_SHAPER_FREQ_MIN) fts_menu_hz[axis] = FTS_SHAPER_FREQ_MIN;
             fts_shaper_freq[axis] = fts_menu_hz[axis];
             changed = true;
         }
@@ -4679,7 +4679,7 @@ static void lcd_fts_shaper_menu_save() {
 static void lcd_fts_shaper_menu() {
     static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
-    for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_3HUMP_EI; ++i) name += strlen_P(name) + 1;
+    for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
     MENU_BEGIN();
     ON_MENU_LEAVE(
         lcd_fts_shaper_menu_save();
