@@ -157,6 +157,33 @@ sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p"; fail
   rm -f out/avr_$p.elf
 done
 
+# 7b. event-driven stepping with pressure advance (M900 K 0.05 and the largest K, 1 s, whose advance
+#    is rate limited and still comes out after the delay lines are empty): the E steps of the host
+#    model, E as fast-path steps between the tick boundaries (FTS_EVENT_EFAST), none lost at the end.
+echo "" >> "$sum"; echo "| path, event stepping + pressure advance (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for k in 500 10000; do
+  for p in circle diag200; do
+    make -s out/simev_$p >/dev/null || { echo "host build failed"; exit 1; }
+    host=ok
+    FTS_PA_K=$k ./out/simev_$p 2 57 2 40.4 out/${p}_hostevpa.csv 2> out/${p}_hostevpa.err
+    grep -q "step counts exact" out/${p}_hostevpa.err || { echo "FAIL host $p event steps, pressure advance K $k"; host=FAIL; fail=1; }
+    rm -f out/avr_$p.elf
+    avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DTEST_PA_K=$k -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, event-driven stepping, pressure advance K $k"; echo "$avr_out"
+    echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters, pressure advance K $k"; fail=1; }
+    cmp_out=$(python3 host/compare_fine.py out/${p}_hostevpa.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    echo "$cmp_out"
+    echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p pressure advance K $k"; fail=1; }
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    echo "| $p, K $k | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+    rm -f out/avr_$p.elf
+  done
+done
+
 # 8. event-driven stepping with the harmonic compensation (FTS_EVENT + FTS_HARMONICS): the host test
 #    puts every step where the ideal position crosses its shifted cell boundary (random speeds,
 #    reversals, gain changes); the AVR harness makes the host model's steps at their times, with the

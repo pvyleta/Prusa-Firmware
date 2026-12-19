@@ -122,7 +122,9 @@ build has the same size and the same functions as before (only the link order ch
   (also without a shaper). The averaged speed is a running sum over the delay line, so the
   advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
   way. A change of K takes effect when the next block starts, without a stop; the advance moves
-  at most 20 steps per ms. K is capped at 1 s (stock accepts up to 10). Measured: host model
+  at most 20 steps per ms (what that holds back keeps the
+  pipeline busy until it has come out and passed the segment queue, so `st_synchronize()` and the switch
+  to the stock interrupt wait for it; before #78 the last up to 8 ticks of it could be dropped at a large K). K is capped at 1 s (stock accepts up to 10). Measured: host model
   and simavr exact on every path; lead within 2.75 steps of K x averaged speed (K 0.05); in
   MK404 (print test, K 0.05, MZV) same net E as stock, lead 35 steps against 33 for stock LA
   1.5. Cost: +1.2 KB flash, +96 B RAM (E keeps a 64-tick delay line for the window); the producer takes about 20 us more per ms while it
@@ -343,9 +345,38 @@ on `MK3S_ENGLISH` with `FTS_EVENT` + `FTS_HARMONICS` (`FW_SIZE_OPT=1`, 6,204 B l
 
 Compiler options do far less: `-O2` / `-O3` on the whole core gave 81.4 / 80.3 % (from 83.1) for
 +2.8 / +4.6 KB, and on the hot functions only 81.1 / 80.7 % for +2.6 / +4.1 KB. Without
-`-mcall-prologues` about 1 point. Left: every E step costs a whole compare B entry (4.5 kHz E adds about
-10 points, diagmax against diagtravel), and the X / Y step interrupts themselves (5.5 us, 8.9 us shifted) are already
+`-mcall-prologues` about 1 point. The X / Y step interrupts themselves (5.5 us, 8.9 us shifted) are already
 close to what the AVR can do.
+
+### E steps (issue #78)
+
+E steps come from compare B, the same interrupt as the 1 ms tick. Until #78 every E step paid for a whole
+entry: the frame with all registers and `ev_compb` with interrupts on, about 16 us. 4.5 kHz of E (`diagmax`)
+cost about 10 points against the same moves without E (`diagtravel`). About a third of that was the entries,
+the rest is per-tick work that any moving axis costs (`ev_times`, `gen_share`, queueing).
+
+`__vector_18` now has a fast path (`FTS_EVENT_EFAST`, on by default): with Z idle, the tick boundary more
+than 31.5 us ahead and E's next step more than `EV_EZ_EARLY` (100 us) ahead, it makes the due E step and
+sets the next compare in assembler, with interrupts off like the X / Y interrupts (about 5 us, at most
+7.3 us). Everything else, the first step of each E tick and fast E batches (filament unload) included,
+goes through the full path as before. The fast path never takes E's next tick from the queue: that tick
+starts at the next tick boundary or later (it was planned `EV_AHEAD` = one tick ahead), so after E's last
+step of a tick the next compare is simply the boundary.
+
+simavr, MZV, worst 10 ms, avr-gcc 15.3 with `-mrelax -fno-split-wide-types -mcall-prologues`:
+
+| path | event | event + M594 always on |
+|---|---|---|
+| `diagmax` (X, Y 200 mm/s + 4.5 kHz E) | 53.7 -> **50.4 %** | 70.7 -> **68.0 %** |
+| `diag200` (200 mm/s print diagonal + E) | 44.4 -> 42.7 % | 57.7 -> 56.3 % |
+| `circle` | 37.9 -> 37.6 % | 45.9 -> 45.7 % |
+| `eunload` (E alone, 32.7 kHz) | 38.6 -> 38.5 % | 40.0 -> 39.2 % |
+| `diagtravel` (no E) | 43.0 -> 43.2 % | 60.2 -> 60.4 % |
+
+Step counts and directions as in the host model, X / Y timing within 8 us, no late steps; E timing
+unchanged within a few us (it was and is up to 100 us early, `EV_EZ_EARLY`). Flash +204 B, RAM unchanged.
+Not possible: a compare channel of its own for E. Timers 3, 4 and 5 all drive PWM (fans, heater, beeper,
+motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 has no fourth channel.
 
 ## Continuous integration
 
