@@ -1,22 +1,25 @@
-# Customized MK3/MK3S(+) v3.14.1: Stepper Motor Upgrades to Eliminate VFA's (Vertical Fine Artifacts)
+# MK3Steroids: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
-> **More than 0.9° steppers:** this fork also has input shaping, Klipper-style pressure advance, exact step timing and quieter motors for the MK3S. Feature list, build options and G-code reference: [`docs/`](docs/index.md) (published with GitHub Pages).
+MK3Steroids is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
+0.9° stepper support and now also has a new stepper with input shaping, Klipper-style pressure advance, exact step
+timing, tone cancelling of the motors' torque ripple, and per-axis driver tuning in the LCD menu. A default build
+behaves like stock, and the LCD menus look like stock unless a feature adds an entry. Nothing here is a Prusa release.
 
-In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This project builds on work from [Clixter](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support) and brings it to 3.14.1 FW. 
+**Documentation: <https://pvyleta.github.io/Prusa-Firmware/>** (source in [`docs/`](docs/index.md)): feature list
+with what has been run on a printer and what only in the simulator, which build to flash, going back to stock, build
+options and the G-code reference.
 
-I removed the support for geared extuders, Bear fram and custom thermistors to keep things reasonably simple. There is no need to recompile and reload the SW everytime you change a stepper - just change appropriate config in LCD menu. Supports only MK3/MK3S(+) as it depends on TMC2130 drivers.
+## 0.9° steppers
+
+In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This builds on work from [Clixster](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support). More in [0.9° steppers and driver tuning](docs/steppers.md).
 
 - To make changes, go in printer menu to Settings -> HW Config -> Custom Steppers
-- You can select stepper for each axis independently
+- You can select stepper for each axis independently: Prusa (stock), Moons MS17HA2P4100 or OMC-Stepperonline 17HM15-0904S
 - You can then fine-tune chopper config for the axis if you wish.
 - All changes are applied immediately and persisted to eeprom.
 - Selecting a stepper will reset chopper config to default values.
 
-   * Updates based on content from https://forum.prusa3d.com/forum/original-prusa-i3-mk3s-mk3-user-mods-octoprint-enclosures-nozzles/stepper-motor-upgrades-to-eliminate-vfa-s-vertical-fine-artifacts/
-   * Additional updates made and 'CLX' Comment added
-	* Stepper motors Variants (X&Y Axis)
-     * Option 1: Moons MS17HA2P4100 0.9° steppers
-     * Option 2: OMC-Stepperonline 17HM15-0904S 0.9° stepper
+Background: https://forum.prusa3d.com/forum/original-prusa-i3-mk3s-mk3-user-mods-octoprint-enclosures-nozzles/stepper-motor-upgrades-to-eliminate-vfa-s-vertical-fine-artifacts/
 
 Notes:
 - enabled TMC2130_SERVICE_CODES_M910_M918 
@@ -33,8 +36,8 @@ Notes:
 - If at some point you had FW newer than 3.14.1, you need to erase the eeprom, as there may be some leftover settings left at the addresses used by the newer FW
 
 ## Which Branch to use?
-- MK3 is identical as prusa3d/MK3 + 0.9 degree stepper support (This you want to fork from)
-- MK3_3.14.1 is identical as prusa3d/MK3_3.14.1 + 0.9 degree stepper support (This you want to use)
+- MK3 is MK3Steroids: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
+- MK3_3.14.1 is prusa3d/MK3_3.14.1 + 0.9 degree stepper support only
 - MK3_3.14.1_CLX_port is identical as prusa3d/MK3_3.14.1 + original port from Clixster/MK3_3.11.0_CLX (only for reference)
 
 # Prusa Firmware MK3

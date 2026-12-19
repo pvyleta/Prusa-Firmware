@@ -47,19 +47,19 @@ jobs:
     - name: Tests of the Claude review script
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
 
-  # The MK404 runs take about 30 minutes of CPU: they are split into PARTS parts, each on its own
+  # The MK404 runs take about 50 minutes of CPU on the runners: they are split into PARTS parts, each on its own
   # runner (4 cores), and the sim-firmware job checks what they left. sim_tests.py --shard splits
   # them by the time each run takes, so the parts end at about the same time.
   sim-run:
-    name: sim-run (${{ matrix.part }}/4)
+    name: sim-run (${{ matrix.part }}/5)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: true
       matrix:
-        part: [1, 2, 3, 4]   # keep in step with PARTS
+        part: [1, 2, 3, 4, 5]   # keep in step with PARTS
     env:
-      PARTS: 4
+      PARTS: 5
     steps:
     - uses: actions/checkout@v4
       with:
