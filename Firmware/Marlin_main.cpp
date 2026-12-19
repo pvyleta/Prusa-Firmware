@@ -1981,6 +1981,9 @@ inline void gcode_M593() {
     SERIAL_ECHO_START;
     printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
+#ifdef FTS_EVENT
+    st_fts_ev_report();
+#endif
 }
 
 #ifdef FTS_HARMONICS

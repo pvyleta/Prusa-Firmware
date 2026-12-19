@@ -36,6 +36,10 @@ void st_isr_disable();
 bool st_fts_block_allowed();
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
+#ifdef FTS_EVENT
+// M593: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
+void st_fts_ev_report();
+#endif
 // For the power panic handler, which runs from INT4 and may have interrupted the producer:
 // that producer never resumes, so let the next tick start a new one.
 void st_fts_after_isr_abort();

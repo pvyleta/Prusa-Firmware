@@ -125,5 +125,37 @@ for p in ringxy square circle; do
   done
 done
 rm -f out/avr_ring.elf out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf out/avr_diag.elf out/avr_circlefast.elf # built with an option: not for other users
+
+# 7. event-driven stepping (build option FTS_EVENT, Firmware/fts_event_avr.h, the firmware's own
+#    code): every step of every axis at its exact time. Same steps and directions as the host
+#    model, X / Y timing within 8 us for all but 0.5 % of the steps (measured: 0.15-0.9 us rms,
+#    at most 0.08 % beyond 8 us when X and Y fall due together), CPU at most 70 % in the worst
+#    10 ms (measured up to 58 %: 200 mm/s on X and Y with fast E), and E alone at the filament
+#    unload speed (32.7 kHz, Z / E steps a few at a time).
+echo "" >> "$sum"; echo "| path, event-driven stepping (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for p in ring circle fast diag circlefast diagmax eunload; do
+  make -s out/simev_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simev_$p 2 57 2 40.4 out/${p}_hostev.csv 2> out/${p}_hostev.err
+  grep -q "step counts exact" out/${p}_hostev.err || { echo "FAIL host $p event steps"; host=FAIL; fail=1; }
+  rm -f out/avr_$p.elf
+  avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, event-driven stepping"; echo "$avr_out"
+  # no empty tick while blocks were left, no tick held back, no time line shift, no late step
+  echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters (idle, held, shifts, resync shifts, late steps)"; fail=1; }
+  cmp_out=$(python3 host/compare_fine.py out/${p}_hostev.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+  echo "$cmp_out"
+  echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p"; fail=1; }
+  cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+  w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 70 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+  echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+  rm -f out/avr_$p.elf
+done
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

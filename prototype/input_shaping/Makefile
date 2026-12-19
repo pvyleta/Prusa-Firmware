@@ -17,6 +17,9 @@ out/simfine_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers
 	$(CC) $(CFLAGS) -DFTS_FINE -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 out/simfinehc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
 	$(CC) $(CFLAGS) -DFTS_FINE -DFTS_HARMONICS -DFTS_HC_GATE_TEST -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+# event-driven stepping (FTS_EVENT): every step at its exact time, no fixed-rate DDA
+out/simev_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
+	$(CC) $(CFLAGS) -DFTS_EVENT -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 # FTS_FINE: the step time inside a slot against the exact value, every mag and distance
 out/fine_test: host/fine_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	@mkdir -p out

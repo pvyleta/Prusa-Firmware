@@ -132,6 +132,13 @@ def paths(name):
     if name == 'diag':       # worst case for FTS_FINE: X and Y both just under 16 kHz, with extrusion
         m += [(150, 150, 0, 6, 219), (0, 0, 0, 12, 219), (150, 150, 0, 18, 219), (0, 0, 0, 24, 219)]
         return m, 4000
+    if name == 'diagmax':    # worst case named for event stepping: X and Y both at the MK3S limit
+                             # (200 mm/s = 20 kHz each, 40k steps/s) with fast extrusion (~4 kHz E)
+        m += [(150, 150, 0, 12, 283), (0, 0, 0, 24, 283), (150, 150, 0, 36, 283), (0, 0, 0, 48, 283)]
+        return m, 4000
+    if name == 'eunload':    # E alone at the filament unload speed (7000 mm/min = 32.7 kHz), and back
+        m += [(0, 0, 0, -60, 116.7), (0, 0, 0, 0, 116.7)]
+        return m, 2000
     if name == 'circlefast': # a fast circle: every per-axis step rate up to 20 kHz, all quadrants
         e = 0; r = 30; n = 120
         m.append((r, 0, 0, 0, 200))

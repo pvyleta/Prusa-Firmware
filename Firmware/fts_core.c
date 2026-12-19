@@ -607,6 +607,130 @@ uint8_t fts_tick_boundary(void)
     return 0;
 }
 
+#ifdef FTS_EVENT
+#ifdef __AVR__
+#include <avr/pgmspace.h>
+#else
+#ifndef PROGMEM
+#define PROGMEM
+#endif
+#define pgm_read_word(p) (*(p))
+#endif
+#ifdef __AVR__
+typedef __uint24 ev_u24;            // shifts of a 24 bit value: 3 bytes, not 4
+#else
+typedef uint32_t ev_u24;
+#endif
+// 2^31 / (32768 + 128 i), i = 0..256 (the first one clamped to 65535)
+static const uint16_t ev_rec[257] PROGMEM = {
+    65535, 65281, 65028, 64777, 64528, 64281, 64035, 63792, 63550, 63310, 63072, 62836,
+    62602, 62369, 62138, 61909, 61681, 61455, 61231, 61008, 60787, 60568, 60350, 60133,
+    59919, 59705, 59494, 59283, 59075, 58867, 58662, 58457, 58254, 58053, 57852, 57654,
+    57456, 57260, 57065, 56872, 56680, 56489, 56299, 56111, 55924, 55738, 55554, 55370,
+    55188, 55007, 54828, 54649, 54471, 54295, 54120, 53946, 53773, 53601, 53431, 53261,
+    53092, 52925, 52759, 52593, 52429, 52265, 52103, 51942, 51782, 51622, 51464, 51306,
+    51150, 50995, 50840, 50686, 50534, 50382, 50231, 50081, 49932, 49784, 49637, 49490,
+    49345, 49200, 49056, 48913, 48771, 48630, 48489, 48349, 48210, 48072, 47935, 47798,
+    47663, 47528, 47393, 47260, 47127, 46995, 46864, 46733, 46603, 46474, 46346, 46218,
+    46091, 45965, 45839, 45714, 45590, 45467, 45344, 45222, 45100, 44979, 44859, 44739,
+    44620, 44502, 44384, 44267, 44151, 44035, 43919, 43805, 43691, 43577, 43464, 43352,
+    43240, 43129, 43019, 42908, 42799, 42690, 42582, 42474, 42367, 42260, 42154, 42048,
+    41943, 41838, 41734, 41631, 41528, 41425, 41323, 41222, 41121, 41020, 40920, 40820,
+    40721, 40623, 40525, 40427, 40330, 40233, 40137, 40041, 39946, 39851, 39756, 39662,
+    39569, 39476, 39383, 39291, 39199, 39108, 39017, 38926, 38836, 38746, 38657, 38568,
+    38480, 38392, 38304, 38217, 38130, 38044, 37958, 37872, 37787, 37702, 37617, 37533,
+    37449, 37366, 37283, 37200, 37118, 37036, 36954, 36873, 36792, 36712, 36631, 36552,
+    36472, 36393, 36314, 36236, 36158, 36080, 36003, 35926, 35849, 35772, 35696, 35620,
+    35545, 35470, 35395, 35320, 35246, 35172, 35099, 35026, 34953, 34880, 34808, 34735,
+    34664, 34592, 34521, 34450, 34380, 34309, 34239, 34169, 34100, 34031, 33962, 33893,
+    33825, 33757, 33689, 33622, 33554, 33487, 33421, 33354, 33288, 33222, 33157, 33091,
+    33026, 32961, 32897, 32832, 32768,
+};
+
+// r with 1/m = r * 2^s / 2^31 for m shifted left s places (top bit set), r 16 bits: table and
+// linear interpolation, relative error about 2e-6. No division.
+static inline uint16_t ev_recip_norm(uint16_t m)
+{
+    const uint8_t i = (uint8_t)(m >> 7);           // 256..511 -> 0..255 after the top bit
+    const uint8_t f = (uint8_t)m & 0x7F;
+    const uint16_t a = pgm_read_word(&ev_rec[i]);
+    const uint16_t b = pgm_read_word(&ev_rec[i + 1]);
+    // neighbours differ by less than 256: one 8 x 8 bit multiplication
+    return a - (uint16_t)((uint16_t)((uint8_t)(a - b) * f) >> 7);
+}
+
+// The steps of one tick of an axis with magnitude m (not 0) and DDA phase c: the time of the
+// first one and their spacing, in 1/256 timer count.
+//   dt = 2^17 * 1000 / m = 1000 r 2^s / 2^14,  t1 = (4096 - c) * 125 * 256 / m
+// Step k is at (4096 k - c) / m DDA periods = (4096 k - c) * 125 * 256 / m.
+// The general form, used below 64 / 256 steps per tick only: there a tick has one step at
+// most, so no speed is asked of it.
+static __attribute__((noinline)) void ev_times_slow(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+{
+    uint8_t sh = 0;
+    while (!(m & 0x8000)) { m <<= 1; ++sh; }
+    const uint16_t r = ev_recip_norm(m);
+    const uint32_t d1000 = (uint32_t)r * 1000u;
+    const uint32_t x = (((uint32_t)(uint16_t)(4096 - c) * r) >> 7) * 125u;
+    if (sh >= 14) *dt = d1000 << (sh - 14); else *dt = d1000 >> (14 - sh);
+    *t1 = x >> (16 - sh);
+}
+
+// The same values, written for an 8 bit CPU: the shift s goes into the factor k = 125 * 2^s
+// (which fits 16 bits from m = 64 on), so there is no shift by a variable count, and every
+// multiplication is 16 x 16 or 8 x 8 bits.
+static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+{
+    if (m < 64) { ev_times_slow(m, c, t1, dt); return; }
+    uint16_t k = 125;
+    while (!(m & 0x8000)) { m <<= 1; k <<= 1; }
+    const uint16_t r = ev_recip_norm(m);
+    // dt = r * 1000 >> (14 - s) = r k >> 11
+    *dt = (ev_u24)(((uint32_t)r * k) >> 8) >> 3;
+    // t1 = ((y >> 7) * 125) >> (16 - s) = z k >> 16 with z = y >> 7 (22 bits), in two parts
+    const uint32_t y2 = ((uint32_t)(uint16_t)(4096 - c) * r) << 1;
+    const uint16_t zl = (uint16_t)(y2 >> 8);
+    const uint8_t zh = (uint8_t)(y2 >> 24);
+    const uint16_t lo = (uint16_t)(((uint32_t)zl * k) >> 16);
+    const uint16_t h0 = (uint16_t)(zh * (uint8_t)k), h1 = (uint16_t)(zh * (uint8_t)(k >> 8));
+    *t1 = (uint32_t)lo + h0 + ((uint32_t)h1 << 8);
+}
+
+uint8_t fts_event_boundary(fts_ev_out_t *o)
+{
+    uint8_t tail = seg_tail;
+    if (tail == seg_head) return 1;
+    const fts_seg_t *s = &segq[tail];
+    const uint8_t ndir = s->dir;
+    uint8_t bit = 1;
+    for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a, bit <<= 1) {
+        const uint16_t m = s->mag[a];
+        o->n[a] = 0;
+        if (!m) continue;
+        if ((ndir ^ fts_dda.dir) & bit) {
+            fts_dda.dir ^= bit;
+            fts_dda.cnt[a] = 4095 - fts_dda.cnt[a]; // exact reversal, as in the DDA
+        }
+        const uint16_t c = fts_dda.cnt[a];
+        // c + 16 m: the steps (its multiples of 4096) and the new phase (the rest). In 16
+        // bits, as m + c / 16 (m is below 2^15), and with shifts by 4 of bytes only (nibble
+        // swaps on the AVR)
+        const uint8_t cl = (uint8_t)c, ch = (uint8_t)(c >> 8);
+        const uint16_t tot = m + (uint8_t)((uint8_t)(cl >> 4) | (uint8_t)(ch << 4));
+        const uint8_t tl = (uint8_t)tot;
+        fts_dda.cnt[a] = (uint16_t)((uint16_t)(uint8_t)(tl >> 4) << 8) | (uint8_t)((uint8_t)(tl << 4) | (cl & 15));
+        const uint8_t n = (uint8_t)(tot >> 8);
+        if (!n) continue;
+        o->n[a] = n;
+        ev_times(m, c, &o->t1[a], &o->dt[a]);
+        if (fts_dda.dir & bit) fts_position[a] -= n; else fts_position[a] += n;
+    }
+    o->dir = fts_dda.dir;
+    seg_tail = (tail + 1) & (FTS_SEG_Q - 1);
+    return 0;
+}
+#endif
+
 // ------------------------------------------------------------------------------------------
 uint8_t fts_busy(void)
 {

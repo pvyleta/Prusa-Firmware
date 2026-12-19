@@ -36,7 +36,7 @@ extern "C" {
                               // advance window reaches FTS_PA_HALF ticks beyond E's delay. Do not shorten it.
 #define FTS_MAX_TAPS   10u    // max FIR taps per axis (3-hump EI needs 9)
 #ifndef FTS_SEG_Q
-#ifdef FTS_FINE
+#if defined(FTS_FINE) || defined(FTS_EVENT)
 // With exact step times the step interrupts take more of the CPU, and the producer can be held
 // up for about 3.5 ms when the temperature manager (1.4 ms of CPU every 0.27 s) preempts it.
 #define FTS_SEG_Q      8u     // segment queue length (power of 2)
@@ -112,6 +112,20 @@ uint8_t fts_produce(void);
 // Tick boundary: loads the next time slice into the DDA. Call with interrupts disabled when
 // fts_dda_event() returned 1. Returns 1 if the next tick is idle (no motion for 1 ms).
 uint8_t fts_tick_boundary(void);
+#ifdef FTS_EVENT
+// Event-driven stepping (experimental, build option FTS_EVENT): no fixed-rate DDA. Once per
+// tick, for each axis, the steps of that tick: n steps, the first t1 after the tick start, then
+// every dt. Times in 1/256 of a timer count (0.5 us / 256). The speed is constant inside a tick,
+// so the steps are evenly spaced; the phase carries over exactly as in the DDA.
+typedef struct {
+    uint32_t t1[FTS_NUM_AXIS];
+    uint32_t dt[FTS_NUM_AXIS];
+    uint8_t  n[FTS_NUM_AXIS];
+    uint8_t  dir;       // bit set = negative, for the axes with steps
+} fts_ev_out_t;
+// Returns 1 when nothing was queued (an empty tick). Counts the steps into fts_position.
+uint8_t fts_event_boundary(fts_ev_out_t *o);
+#endif
 // True while steps are still in the pipeline (an empty planner is not enough any more).
 uint8_t fts_busy(void);
 // Drop everything in the pipeline (quick stop / endstop hit). Position stays exact.

@@ -7,6 +7,7 @@
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
 #include <string.h>
+#include <util/delay_basic.h>
 // toggle = one step with double edge stepping
 #define FTS_STEP(axis) (PINC = (uint8_t)(1 << (axis)))
 #include "fts_core.h"
@@ -39,6 +40,9 @@ const fts_block_t *fts_hook_next_block(void)
 void fts_hook_block_done(void) { ++blk_idx; }
 void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 {
+#ifdef FTS_EVENT
+    (void)axis; (void)negative; return; // set with each step, see TIMER1_COMPA
+#endif
 #ifdef FTS_FINE
     if (axis < 2) return; // set with the step itself, see TIMER1_COMPA
     // the timed steps write PORTL from an interrupt, and the boundary runs with interrupts on
@@ -51,7 +55,27 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative)
     if (negative) PORTL |= (uint8_t)(1 << axis); else PORTL &= (uint8_t)~(1 << axis);
 }
 
-#ifndef FTS_FINE
+#if defined(FTS_EVENT)
+// Event-driven stepping: the firmware's own code (Firmware/fts_event_avr.h). Here the pins are
+// bit k of port C (step) and port L (direction) for axis k, negative = high (as the harness's other builds).
+#define EV_STEP_Z 2
+#define EV_STEP_E 3
+#define EV_DIR_Z 2
+#define EV_DIR_E 3
+#define EV_DIR_XOR 0x00
+#define FTS_EVENT_HOLD() do {} while (0)
+#define FTS_EVENT_RELEASE() do {} while (0)
+#define FTS_EVENT_TICK_HOOK() do {} while (0)
+#define FTS_EVENT_AFTER_PRODUCE() do {} while (0)
+volatile uint8_t ev_idle_moving; // empty ticks while blocks were left (must stay 0)
+#define FTS_EVENT_IDLE_TICK() do { if (blk_idx < TEST_NBLOCKS && fts_busy()) ++ev_idle_moving; } while (0) // (not the very first tick)
+#define FTS_EVENT_IMPLEMENTATION
+#include "fts_event_avr.h"
+// what went wrong, for run_avr.sh EV_REPORT=1 (all 0 in a good run): empty ticks while blocks were
+// left, ticks held back, time line shifts, X / Y steps over 20 us late (2 bytes)
+volatile uint8_t ev_report[6];
+
+#elif !defined(FTS_FINE)
 // Step ISR: only the DDA fast path. Short, so nothing else needs to be polled from here.
 ISR(TIMER1_COMPA_vect)
 {
@@ -119,7 +143,11 @@ int main(void)
     hc_gate_setup();
 #endif
     TCCR1A = 0;
-#ifdef FTS_FINE
+#if defined(FTS_EVENT)
+    TCCR1B = _BV(CS11); // free running, 2 MHz
+    fts_ev_start();
+    TIMSK1 = _BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C);
+#elif defined(FTS_FINE)
     TCCR1B = _BV(CS11); // free running, 2 MHz
     fts_fine_slot = 2000; OCR1C = fts_fine_slot;
     TIMSK1 = _BV(OCIE1C);
@@ -132,6 +160,24 @@ int main(void)
     sei();
     for (;;) {
         spin++;
+#ifdef EV_STRESS
+        // Test: what a firmware's other interrupts-off code does to the stepper. About every
+        // 32nd pass blocks all interrupts for a pseudo-random time below EV_STRESS us.
+        {
+            static uint16_t lfsr = 0xACE1;
+            lfsr = (uint16_t)(lfsr >> 1) ^ (uint16_t)(-(lfsr & 1) & 0xB400);
+            if (!(lfsr & 0x1F)) {
+                const uint16_t n = (uint16_t)(((uint32_t)(lfsr >> 5) * (uint16_t)(EV_STRESS * 4)) >> 11);
+                cli();
+                if (n) _delay_loop_2(n); // 4 cycles each
+                sei();
+            }
+        }
+#endif
+#ifdef FTS_EVENT
+        ev_report[0] = ev_idle_moving; ev_report[1] = fts_ev_stat[0]; ev_report[2] = fts_ev_stat[1];
+        ev_report[3] = fts_ev_stat[2]; ev_report[4] = (uint8_t)fts_ev_late_steps; ev_report[5] = (uint8_t)(fts_ev_late_steps >> 8);
+#endif
         if (blk_idx >= TEST_NBLOCKS && !fts_busy()) PORTB |= 2; // all done
     }
 }
