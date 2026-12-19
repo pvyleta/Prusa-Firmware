@@ -71,25 +71,35 @@ jobs:
         key: build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux
     - name: Bootstrap
       run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
-    - name: Build stock and FTS_STEPPER
+    - name: Build stock, FTS_STEPPER and its variants
       # Only MK3 (and MK3_*) may lack the FTS_STEPPER option and then build and test the stock firmware only;
       # anywhere else a missing option fails rather than passing with the FTS checks silently left out.
+      # "lean" (FTS_STEPPER with the optional parts compiled out) is only built and checked for size.
       env:
         TARGET: ${{ github.base_ref || github.ref_name }}
       run: |
-        builds=stock:OFF
+        builds=stock:-DFTS_STEPPER=OFF
         if grep -q FTS_STEPPER CMakeLists.txt; then
-          builds="$builds fts:ON"
+          builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
+          builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON"
+          builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
-          echo "No FTS_STEPPER option on $TARGET: FTS build and its simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "No FTS_STEPPER option on $TARGET: FTS builds and their simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
         else
           echo "::error::No FTS_STEPPER option in CMakeLists.txt, but $TARGET must build it."; exit 1
         fi
         for v in $builds; do
-          cmake -S . -B build_${v%:*} -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
-            -DCMAKE_BUILD_TYPE=Release -DFTS_STEPPER=${v#*:}
-          ninja -C build_${v%:*} MK3S_ENGLISH
+          name=${v%%:*}; flags=${v#*:}
+          cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
+            -DCMAKE_BUILD_TYPE=Release ${flags//,/ }
+          ninja -C build_$name MK3S_ENGLISH
         done
+        if [ -d build_lean ]; then
+          # 256 KB minus the 8 KB bootloader
+          size=$(avr-size -A build_lean/build_gen/MK3S/MK3S_ENGLISH | awk '$1 == ".text" || $1 == ".data" { s += $2 } END { print s }')
+          echo "lean build (FTS_STEPPER, MMU, farm mode, crash dumps, memory D-codes, MeatPack off): flash $size B" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le 253952 ]
+        fi
 
     # ---- MK404, with a small patch that reports the stack low-water mark at exit ----
     - name: Cache MK404
@@ -114,7 +124,9 @@ jobs:
     - name: Simulator tests
       run: |
         fts=""
-        [ -d build_fts ] && fts="--fts build_fts/build_gen/MK3S/MK3S_ENGLISH"
+        for b in fts fine harm fineharm; do
+          [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
+        done
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404
@@ -128,5 +140,8 @@ jobs:
         path: |
           build_stock/build_gen/MK3S/MK3S_ENGLISH.hex
           build_fts/build_gen/MK3S/MK3S_ENGLISH.hex
+          build_fine/build_gen/MK3S/MK3S_ENGLISH.hex
+          build_harm/build_gen/MK3S/MK3S_ENGLISH.hex
+          build_fineharm/build_gen/MK3S/MK3S_ENGLISH.hex
           prototype/input_shaping/mk404/out/*/clean.log
           prototype/input_shaping/mk404/out/*/script.txt
