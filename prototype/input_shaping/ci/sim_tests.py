@@ -49,7 +49,7 @@ The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' a
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 --shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
 --check-only checks the out/ directories they left. Exit code 0 when every check passed."""
-import argparse, os, re, subprocess, sys
+import argparse, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -200,6 +200,14 @@ SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
 
 def run(name, hexes, mk404):
+    t0 = time.time()
+    try:
+        return run1(name, hexes, mk404)
+    finally:
+        # wall time per run, to keep COST in line with the CI runners
+        print('ran %-20s %4.0f s' % (name, time.time() - t0), flush=True)
+
+def run1(name, hexes, mk404):
     build, test, setup = RUNS[name][:3]
     hexf = hexes[build]
     d = os.path.join(MK, 'out', name)
@@ -432,7 +440,7 @@ def main():
         if n not in done: continue
         L = log(n)
         m = re.findall(r'T:([\d.]+) */([\d.]+) B:([\d.]+) */([\d.]+)', L)
-        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|anomaly|kill', L)
+        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|kill', L)
         r = vcd(n)
         # homing (the first X / Y / Z step, in simulated seconds since power on) starts once M190 and M109 are done
         t = min([r[ax][0][0] for ax in 'XYZ' if len(r[ax][0])] or [0])

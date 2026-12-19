@@ -466,8 +466,8 @@ The stock profile prints start warm: `ci/mk404-heater-settemp.patch` adds the sc
 the firmware boots, so M190 and M109 return at once and the heater model goes on from there. The
 2.5 minutes of simulated heat-up from cold are tested on their own in `mk404/tests/warmup.gcode`
 (stock, `FTS_FINE` + `FTS_HARMONICS`, `FTS_EVENT` + `FTS_HARMONICS`): heats to 215 / 60 C,
-homes, no thermal error. A profile run takes about 2 minutes on 4 busy cores, a warm-up run as
-long; the whole `sim_tests.py` takes about 7 minutes on 4 cores. CI splits the runs into 4 parts on
+homes, no thermal error. A profile run takes about 95 s on 4 busy cores here (about 170 s on a CI runner), a warm-up
+run about 85 s; the whole `sim_tests.py` takes about 7 minutes on 4 cores. CI splits the runs into 4 parts on
 separate runners (`--shard K/4 --run-only`, longest runs first, split by the times in `COST`),
 and the `sim-firmware` job runs the checks on what they left (`--check-only`).
 
