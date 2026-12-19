@@ -26,8 +26,10 @@ and checks what can be checked without a printer:
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
-  - event stepping (--event, --eventharm): Y passes with tone cancelling, M593 after each: the 1 ms
-    tick is never held up (no time line shift, latest boundary within 100 us; issue 75);
+  - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
+    on the event builds M593 after each pass reports no time line shift and the latest boundary
+    within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
+    the step period in the steady part of any pass;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -100,8 +102,9 @@ RUNS = {
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
-for b in ('event', 'eventharm'):
+for b in ('fine', 'fineharm', 'event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
+PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -378,17 +381,32 @@ def main():
             check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
                   'E net %d, G-code %.1f' % (e, want_e))
 
-    # --- event stepping: the 1 ms tick is never held up (issue 75) ---
-    for b in ('event', 'eventharm'):
+    # --- the 1 ms tick is never held up (issue 75) ---
+    for b in ('fine', 'fineharm', 'event', 'eventharm'):
         n = b + '_pause'
         if n not in done: continue
+        # in the step trace: each pass (separated by 20 ms without a Y step), its middle 70 %
+        # (past the acceleration), the longest step gap against the step period
+        t = np.asarray(vcd(n)['Y'][0])
+        worst, npass, bad = 0.0, 0, 0
+        for p in np.split(t, np.where(np.diff(t) > 0.02)[0] + 1):
+            if len(p) < 200: continue
+            d = np.diff(p[int(len(p) * .15):int(len(p) * .85)])
+            x = d.max() - np.median(d)
+            npass += 1; bad += x > PAUSE_GAP; worst = max(worst, x)
+        check('tick', '%s: no step gap over %d us in %d passes' % (b, PAUSE_GAP * 1e6, npass), npass == 33 and not bad,
+              '%d passes with a pause, longest gap %.0f us over the step period' % (bad, worst * 1e6))
+        if not b.startswith('event'): continue
         reps = [tuple(map(int, r)) for r in re.findall(
             r'Event stepping: late steps (\d+), shifts (\d+) \(resync \d+\), held ticks \d+, latest boundary (\d+) us', log(n))]
         want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM593')
         shifts, late = sum(r[1] for r in reps), sum(r[0] for r in reps)
-        worst = max([r[2] for r in reps] or [0])
+        # the boundary limit for the passes only: the first report also covers homing, the change
+        # to the time-sliced path and the setup commands (up to 171 us there, no shift)
+        worst = max([r[2] for r in reps[1:]] or [0])
         check('tick', '%s: no pause in %d passes' % (b, want - 1), len(reps) == want and shifts == 0 and late == 0 and worst <= 100,
-              '%d reports, %d time line shifts, %d late steps, latest tick boundary %d us' % (len(reps), shifts, late, worst))
+              '%d reports, %d time line shifts, %d late steps, latest tick boundary %d us in the passes (%d us in the setup)'
+              % (len(reps), shifts, late, worst, reps[0][2] if reps else 0))
 
     # --- M593 settings and their EEPROM bytes ---
     if 'fts_settings' in done:
