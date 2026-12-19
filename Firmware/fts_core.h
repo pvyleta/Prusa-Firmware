@@ -30,7 +30,8 @@ extern "C" {
 
 #define FTS_TICK_HZ    1000u  // time slice rate
 #define FTS_SUB        16u    // DDA events per tick (16 kHz step ISR while moving)
-#define FTS_HIST       64u    // delay line length in ticks (power of 2)
+#define FTS_HIST       64u    // delay line length of X and Y in ticks (power of 2)
+#define FTS_HIST_ZE    32u    // Z and E are only delayed (to the centre of the X/Y shapers): shorter lines
 #define FTS_MAX_TAPS   10u    // max FIR taps per axis (3-hump EI needs 9)
 #ifndef FTS_SEG_Q
 #ifdef FTS_FINE

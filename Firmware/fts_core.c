@@ -238,25 +238,31 @@ static void gen_tick(void)
 // ------------------------------------------------------------------------------------------
 // Stage 2: delay lines + FIR (the input shaper), Stage 3: segment queue
 // ------------------------------------------------------------------------------------------
-static int16_t    hist[FTS_NUM_AXIS][FTS_HIST]; // 1/256 step per tick
+// X and Y get the shaper; Z and E only a delay to the centre of the X/Y shapers (a pulse split
+// between two ticks, so two taps), which needs a shorter line. E keeps the full length: the
+// pressure advance window reaches FTS_PA_HALF ticks beyond its delay.
+static int16_t    hist_xy[2][FTS_HIST];          // 1/256 step per tick
+static int16_t    hist_z[FTS_HIST_ZE];
+static int16_t    hist_e[FTS_HIST];
 static uint8_t    hist_head;
 static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not handed on yet (x/65536 step)
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
-static fts_taps_t taps[FTS_NUM_AXIS];
+static fts_taps_t taps[2];
+static fts_tap_t  taps_ze[2][2];
 
 static fts_seg_t        segq[FTS_SEG_Q];
 static volatile uint8_t seg_head, seg_tail; // head: producer writes, tail: ISR reads
 
-// The shaper of one axis: the weighted sum of its delay line, in 1/256 step per tick.
+// The shaper of X or Y: the weighted sum of its delay line, in 1/256 step per tick.
 // A function of its own, so that the compiler keeps the loop in registers.
 static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
 {
     const fts_tap_t *tp = taps[a].tap;
-    const int16_t *hb = hist[a];
+    const int16_t *hb = hist_xy[a];
     uint8_t nt = taps[a].ntaps;
     if (nt == 2 && tp[0].delay == tp[1].delay) {
-        // a plain delay (two taps at the same place always weigh 256 together): Z and E, and
-        // X and Y without a shaper
+        // a plain delay (two taps at the same place always weigh 256 together): X and Y
+        // without a shaper
         return hb[(uint8_t)(h - tp->delay) & (FTS_HIST - 1)];
     }
     // value = 256 * vh + vl, with vl unsigned. The weights sum to 256, so both sums fit into
@@ -273,6 +279,24 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
     // The sum is in 1/65536 step. Hand on whole 1/256 steps and keep the rest for the next
     // tick: nothing is lost, the step count stays exact.
     fir_rem[a] = (uint8_t)lo;
+    return hi + (int16_t)(lo >> 8);
+}
+
+// Z or E (i = 0, 1): the same with exactly two taps, a delay split between two ticks.
+static __attribute__((noinline)) int16_t fir_ze(uint8_t i, uint8_t h)
+{
+    const fts_tap_t *tp = taps_ze[i];
+    const int16_t *hb = i ? hist_e : hist_z;
+    const uint8_t mask = i ? FTS_HIST - 1 : FTS_HIST_ZE - 1;
+    const int16_t v0 = hb[(uint8_t)(h - tp[0].delay) & mask];
+    if (tp[0].delay == tp[1].delay) return v0;
+    const int16_t v1 = hb[(uint8_t)(h - tp[1].delay) & mask];
+    const uint8_t w0 = tp[0].weight, w1 = tp[1].weight;
+    uint16_t lo = fir_rem[FTS_Z + i];
+    lo += (uint16_t)(uint8_t)v0 * (uint16_t)w0;
+    lo += (uint16_t)(uint8_t)v1 * (uint16_t)w1;
+    const int16_t hi = (int16_t)(int8_t)(v0 >> 8) * (int16_t)w0 + (int16_t)(int8_t)(v1 >> 8) * (int16_t)w1;
+    fir_rem[FTS_Z + i] = (uint8_t)lo;
     return hi + (int16_t)(lo >> 8);
 }
 
@@ -359,11 +383,11 @@ static inline uint16_t pa_v(uint8_t i)
 {
     i &= FTS_HIST - 1;
     if (!(pa_flag[i >> 3] & (uint8_t)(1 << (i & 7)))) return 0;
-    const int16_t v = hist[FTS_E][i];
+    const int16_t v = hist_e[i];
     return v > 0 ? (uint16_t)v : 0;
 }
 
-// Once per tick, after hist[FTS_E][h] and its flag are in: the advance for this tick.
+// Once per tick, after hist_e[h] and its flag are in: the advance for this tick.
 static int16_t pa_step(uint8_t h)
 {
     pa_w += pa_v(h - pa_a);
@@ -403,10 +427,14 @@ uint8_t fts_produce(void)
     uint8_t any = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
         int16_t d = gen_d[a];
-        hist[a][h] = d;
         if (d) any = 1;
-        int16_t m = fir_axis(a, h);
-        if (a == FTS_E && (pa_live || pa_o)) m += pa_step(h);
+        int16_t m;
+        if (a < 2) { hist_xy[a][h] = d; m = fir_axis(a, h); }
+        else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
+        else {
+            hist_e[h] = d; m = fir_ze(1, h);
+            if (pa_live || pa_o) m += pa_step(h);
+        }
         if (m < 0) { dir |= (uint8_t)(1 << a); m = -m; }
         s->mag[a] = (uint16_t)m;
 #ifdef FTS_HARMONICS
@@ -594,7 +622,18 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 {
     if (fts_busy()) return 0;
     memcpy(taps, t, sizeof(taps));
-    pa_window(taps[FTS_E].tap[0].delay);
+    // Z and E: fts_compute_taps() gives them two taps below FTS_HIST_ZE (a pulse split between
+    // two ticks, or 2 x 128 at one tick). Anything else is taken as the delay without a shaper.
+    for (uint8_t a = 0; a < 2; ++a) {
+        const fts_taps_t *z = &t[FTS_Z + a];
+        if (z->ntaps == 2 && z->tap[0].delay < FTS_HIST_ZE && z->tap[1].delay < FTS_HIST_ZE) {
+            memcpy(taps_ze[a], z->tap, sizeof(taps_ze[a]));
+        } else {
+            taps_ze[a][0].delay = taps_ze[a][1].delay = FTS_PA_HALF;
+            taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
+        }
+    }
+    pa_window(taps_ze[1][0].delay);
     return 1;
 }
 
@@ -606,7 +645,9 @@ void fts_flush(void)
         fts_dda.sub = 0;
         dda_fold_position();
     }
-    memset(hist, 0, sizeof(hist));
+    memset(hist_xy, 0, sizeof(hist_xy));
+    memset(hist_z, 0, sizeof(hist_z));
+    memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
     memset(pa_flag, 0, sizeof(pa_flag));
     pa_w = 0; pa_o = 0; pa_live = 0;
@@ -624,7 +665,9 @@ void fts_init(void)
 {
     memset(&g, 0, sizeof(g));
     memset(&fts_dda, 0, sizeof(fts_dda));
-    memset(hist, 0, sizeof(hist));
+    memset(hist_xy, 0, sizeof(hist_xy));
+    memset(hist_z, 0, sizeof(hist_z));
+    memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
 #ifdef FTS_HARMONICS
     memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
@@ -645,11 +688,15 @@ void fts_init(void)
 #else
         fts_dda.cnt[a] = 2048;
 #endif
-        // pass-through: weight 256 (stored as 2 x 128), delayed as fts_compute_taps() does
-        // without a shaper, so that the pressure advance window fits
+    }
+    // pass-through: weight 256 (stored as 2 x 128), delayed as fts_compute_taps() does
+    // without a shaper, so that the pressure advance window fits
+    for (uint8_t a = 0; a < 2; ++a) {
         taps[a].ntaps = 2;
         taps[a].tap[0].delay = taps[a].tap[1].delay = FTS_PA_HALF;
         taps[a].tap[0].weight = taps[a].tap[1].weight = 128;
+        taps_ze[a][0].delay = taps_ze[a][1].delay = FTS_PA_HALF;
+        taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
     }
     pa_window(FTS_PA_HALF);
 }

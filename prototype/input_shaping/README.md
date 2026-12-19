@@ -125,10 +125,10 @@ build has the same size and the same functions as before (only the link order ch
   at most 20 steps per ms. K is capped at 1 s (stock accepts up to 10). Measured: host model
   and simavr exact on every path; lead within 2.75 steps of K x averaged speed (K 0.05); in
   MK404 (print test, K 0.05, MZV) same net E as stock, lead 35 steps against 33 for stock LA
-  1.5. Cost: +1.1 KB flash, +32 B RAM; the producer takes about 20 us more per ms while it
+  1.5. Cost: +1.2 KB flash, +96 B RAM (E keeps a 64-tick delay line for the window); the producer takes about 20 us more per ms while it
   advances (+2.5 % CPU), nothing with K 0.
 
-Size of the English MK3S build (with pressure advance, 2026-12): 248,014 B flash and 6,028 B static RAM with `FTS_STEPPER`, against
+Size of the English MK3S build (with pressure advance, 2026-12): 248,616 B flash and 5,930 B static RAM with `FTS_STEPPER`, against
 237,406 B and 5,183 B without.
 
 ## Tests in MK404
@@ -173,6 +173,21 @@ travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from
 | FTS_STEPPER, avr-gcc 7.3 | 6,337 B | 1,022 B | 832 B |
 | stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
 | FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
+
+Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
+Z and E only need a delay to the centre of the X/Y shapers, so their delay lines are 32 ticks
+instead of 64 and they keep two taps instead of ten. `M593` rounds the tap weights without a
+64-entry float table on the stack, which was the deepest point of the whole run:
+
+| FTS_STEPPER build | static RAM | deepest stack | RAM never touched |
+|---|---|---|---|
+| before | 5,996 B | 951 B (in `M593`) | 1,244 B |
+| after | 5,834 B | 767 B (while printing, same as stock: 766 B) | 1,590 B |
+
+Taps and step traces are identical: `fts_compute_taps` gives the same taps for 7,497 shaper
+configurations (all types, 5 to 500 Hz), and the host model gives identical step traces on all
+5 paths for all shapers, also with FTS_FINE and FTS_HARMONICS. Flash +520 B, producer +1.5 to
+1.8 us per tick in the simavr harness (about 1 %).
 
 avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2.26 and avr-libc 2.0.0):
 
