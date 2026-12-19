@@ -261,9 +261,9 @@ compare C, each a hand-written interrupt with one step per entry (5.5 us); Z and
 a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
 (`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; with `FTS_HARMONICS` it shifts every step (M594), see below.
 
-simavr, MZV, worst 10 ms of stepper CPU: ring 29 %, circle 45 %, fast 48 %, diag 50 %, fast circle
-54 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 58 %, E alone at the unload speed of 32.7 kHz
-(`eunload`) 43 %. Every X / Y step within 0.15-0.9 us rms of its exact time; up to about 10 us when
+simavr, MZV, worst 10 ms of stepper CPU: ring 25 %, circle 37 %, fast 44 %, diag 45 %, fast circle
+48 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 54 %, E alone at the unload speed of 32.7 kHz
+(`eunload`) 39 %. Every X / Y step within 0.15-0.9 us rms of its exact time; up to about 10 us when
 X and Y fall due together. Step counts equal to the host model on all paths (`ci/proto_tests.sh`
 step 6).
 
@@ -302,9 +302,13 @@ behind the axis is made at once.
   every step within 0.38 us of its ideal time (rms 0.06 us), steps exact at every stop.
 - simavr: the AVR makes the host model's steps at their times (`ci/proto_tests.sh` step 8). A
   shifted step takes 8.9 us instead of 5.5. Worst 10 ms of stepper CPU with the table on at every
-  speed: circle 66 %, 220 mm/s diagonal 73 %, 200 mm/s diagonal with E (`diagmax`) 84 %, fast circle
-  76 %. With the speed band of `hc_gate_setup.h` (off from 1700/256 steps per ms): 62 %. So keep H
-  (M594 ... H) at or below about 150 mm/s.
+  speed: circle 46 %, a 200 mm/s print move on the diagonal with its extrusion (`diag200`, 141 mm/s
+  per axis) 58 %, 220 mm/s diagonal 60 %, a travel with X and Y both at 200 mm/s (`diagtravel`) 60 %,
+  the same with ~4 kHz E (`diagmax`, more E than the hot end can melt) 71 %, 300 mm/s on one axis
+  (`fast`) 66 %. With the speed band of `hc_gate_setup.h` (off from 1700/256 steps per ms): 46-57 %.
+  The band limit H is per axis speed, so a 200 mm/s diagonal stays below H150.
+- Where the time goes (see "CPU time of the tick" below): the X / Y step interrupts (about 36 % at
+  200 mm/s on both axes) and the 1 ms tick in compare B (now about 23 %, the same at any speed).
 - MK404, Y with `M594 Y C150 D11 R1` (`mk404/tone.py`, biggest extra tone in 1/1000 step at
   2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
   shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
@@ -313,6 +317,35 @@ behind the axis is made at once.
   build only fits with `FW_SIZE_OPT=1`, 6,140 B free),
   +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
   MK404. The other builds are byte-identical. Not tried on the printer.
+
+### CPU time of the tick (compare B)
+
+Profiled with `FTS_PCPROF=18` (`avr/simrun.c` writes `pcprof.txt`, the cycles per program address
+inside compare B). Before the changes below, the 1 ms tick took about 400 us per ms at any speed,
+the tick boundary alone 100 us of it. What helped (simavr, worst 10 ms, table on at every speed,
+diagmax / diagtravel / diag200, with the firmware's flags `-mrelax -fno-split-wide-types
+-mcall-prologues`):
+
+| change | CPU after |
+|---|---|
+| before | 83.2 / 72.3 / 70.8 % |
+| an axis without a shift in use (gain 0, all-zero table) takes the plain path in the boundary | 84.2 / 73.2 / 71.9 % (with the speed band: -2 to -9 points) |
+| 16 and 24 bit arithmetic in `ev_hc_axis`, normalising in `ev_times` without a loop | 81.8 / 71.1 / 69.2 % |
+| the four axes of `fts_event_boundary` written out (a constant axis: direct addresses, no pointers on the stack) | 79.0 / 68.2 / 66.2 % |
+| the same for `fts_produce` | 76.1 / 65.0 / 63.2 % |
+| ... and for `gen_share` | 75.1 / 64.2 / 62.3 % |
+| `MULSU` in `fir_axis` | 74.6 / 63.8 / 61.8 % |
+| `gen_out` and `ev_hc_axis` inlined | 70.7 / 60.2 / 57.7 % |
+
+Every step time and count is unchanged: the new `ev_times` gives the same values as before for every
+m and phase (checked exhaustively on the host), and `ci/proto_tests.sh` passes. Cost: +1,824 B flash
+on `MK3S_ENGLISH` with `FTS_EVENT` + `FTS_HARMONICS` (`FW_SIZE_OPT=1`, 6,204 B left), RAM unchanged.
+
+Compiler options do far less: `-O2` / `-O3` on the whole core gave 81.4 / 80.3 % (from 83.1) for
++2.8 / +4.6 KB, and on the hot functions only 81.1 / 80.7 % for +2.6 / +4.1 KB. Without
+`-mcall-prologues` about 1 point. Left: every E step costs a whole compare B entry (4.5 kHz E adds about
+10 points, diagmax against diagtravel), and the X / Y step interrupts themselves (5.5 us, 8.9 us shifted) are already
+close to what the AVR can do.
 
 ## Continuous integration
 

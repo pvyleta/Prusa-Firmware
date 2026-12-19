@@ -136,6 +136,14 @@ def paths(name):
                              # (200 mm/s = 20 kHz each, 40k steps/s) with fast extrusion (~4 kHz E)
         m += [(150, 150, 0, 12, 283), (0, 0, 0, 24, 283), (150, 150, 0, 36, 283), (0, 0, 0, 48, 283)]
         return m, 4000
+    if name == 'diag200':    # a 200 mm/s print move on the diagonal (141 mm/s = 14.1 kHz per axis)
+                             # with the extrusion of a 0.45 x 0.2 mm line (8 mm/s filament, 2.2 kHz E)
+        d = 212.13 * 0.04
+        m += [(150, 150, 0, d, 200), (0, 0, 0, 2 * d, 200), (150, 150, 0, 3 * d, 200), (0, 0, 0, 4 * d, 200)]
+        return m, 4000
+    if name == 'diagtravel': # travel on the diagonal with both axes at the 200 mm/s limit (283 mm/s), no E
+        m += [(150, 150, 0, 0, 283), (0, 0, 0, 0, 283), (150, 150, 0, 0, 283), (0, 0, 0, 0, 283)]
+        return m, 4000
     if name == 'eunload':    # E alone at the filament unload speed (7000 mm/min = 32.7 kHz), and back
         m += [(0, 0, 0, -60, 116.7), (0, 0, 0, 0, 116.7)]
         return m, 2000
