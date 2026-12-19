@@ -17,7 +17,7 @@ fork's own printer profile adds what the new features need from the slicer:
   mode keeps the stock 960 mm/s² and 100 mm/s.
 
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
-stay available for it. The profile has `PRINTER_FIRMWARE_MK3STEROIDS` in its printer notes for print or
+stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
 filament profiles that should only show up with this firmware.
 
 Input shaper, pressure advance and tone cancelling settings are not in the profile: they are stored in the
