@@ -2,6 +2,7 @@
 ; firmware's default), where 32 steps of the M594 table are half an electrical period. Checked by
 ; ci/sim_tests.py:
 ;  - M594 A is refused at 16 microsteps (the 1st harmonic needs a whole period), C and D are used;
+;    C above 200 (a shift over 0.4 step) is limited to 200 with an error;
 ;  - the Y step times of a constant speed pass carry the 2nd harmonic shift M594 asks for, and in
 ;    the motor's electrical angle (MSCNT) it is the same shift as in a pass at 8 microsteps
 ;    (A and C are in 1/1000 of 1/32 electrical period at either resolution); off: no shift;
@@ -37,3 +38,5 @@ M594 Y A0 C100 D8 R0
 G1 Y190 F3000
 G4 P300
 M594
+M350 Y16
+M594 Y C300 D8 R0

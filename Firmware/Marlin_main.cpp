@@ -2138,7 +2138,7 @@ static inline void gcode_M593() {
 
 #ifdef FTS_HARMONICS
 // M594: tone cancelling, harmonic compensation of the motor's torque ripple (experimental).
-//   M594 [E<0|1>] [X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
+//   M594 [E<0|1>] [X|Y [A<1/1000 of 1/32 el. period>] [B<deg>] [C<1/1000 of 1/32 el. period>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
@@ -2205,8 +2205,17 @@ static void fts_hc_apply_axis(uint8_t axis) {
                 SERIAL_ERROR_START;
                 printf_P(PSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
             }
+            float c = par[2];
+            if (half) {
+                // a shift of 0.4 step at most, as at 8 microsteps: C up to 200
+                if (c > 200 || c < -200) {
+                    SERIAL_ERROR_START;
+                    printf_P(PSTR("M594 C above 200 needs 8 microsteps on %c, 200 used\n"), axis_codes[axis]);
+                    c = constrain(c, -200, 200);
+                }
+                c *= 2;
+            }
             const float a = half ? 0 : par[0];
-            const float c = half ? 2 * par[2] : par[2];
             for (uint8_t j = 0; j < 32; ++j) {
                 int16_t m = (((int16_t)j << 1) + 1) << (sh - 1); // middle of step j in MSCNT
                 if (fts_hc_rev & _BV(axis)) m = -m;

@@ -518,16 +518,18 @@ def main():
         L = log(n)
         reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', L)
         bad = ['%s report %d: index %s, MSCNT gives %s' % (r[0], k // 2 + 1, r[2], r[3]) for k, r in enumerate(reps) if r[2] != r[3]]
-        check('harm', '%s: 16 microsteps: table follows the motor, A refused' % b,
-              len(reps) == 18 and not bad and L.count('M594 A needs 8 microsteps on Y') == 2,
-              '; '.join(bad) or '%d reports, index = MSCNT in all, %d A errors' % (len(reps), L.count('M594 A needs 8 microsteps on Y')))
+        nc = L.count('M594 C above 200 needs 8 microsteps on Y, 200 used')
+        check('harm', '%s: 16 microsteps: table follows the motor, A and C > 200 refused' % b,
+              len(reps) == 20 and not bad and L.count('M594 A needs 8 microsteps on Y') == 2 and nc == 1,
+              '; '.join(bad) or '%d reports, index = MSCNT in all, %d A errors, %d C errors'
+              % (len(reps), L.count('M594 A needs 8 microsteps on Y'), nc))
         # the three Y passes at 50 mm/s: 16 microsteps on, 16 off, 8 on (18000, 18000, 9000 steps)
         ts, sg = vcd(n)['Y']
         cut = np.where((np.diff(ts) > 0.15) | (np.diff(sg) != 0))[0]
         segs = [(x, y) for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))
                 if sg[x] > 0 and y - x in (18000, 9000)]
         m0 = [int(r[1]) for r in reps if r[0] == 'Y']
-        if len(segs) != 3 or len(m0) != 9:
+        if len(segs) != 3 or len(m0) != 10:
             check('harm', '%s: 16 microsteps: shift as at 8' % b, False, '%d passes, %d Y reports' % (len(segs), len(m0)))
             continue
         on16, off16, on8 = [hc_shift(ts[x:y], m, r) for (x, y), m, r in zip(segs, (m0[1], m0[2], m0[7]), (16, 16, 8))]

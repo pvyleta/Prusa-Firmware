@@ -72,7 +72,8 @@ the frequency of a 0.9° motor's 1st, 3.125 Hz per mm/s (312 Hz at 100 mm/s).
   the 1st harmonic could not be cancelled anyway.
 - `A` and `C` are in 1/1000 of 1/32 electrical period, which is one step at 8 microsteps and two at 16,
   so the same values ask for the same correction of the motor's electrical angle at either
-  resolution. `C100` at 16 microsteps shifts the steps by 0.2 step.
+  resolution. `C100` at 16 microsteps shifts the steps by 0.2 step. At 16 microsteps `C` goes up to 200 (0.4 step, the
+  same largest shift as at 8); above that 200 is used, with an error message.
 - The step rate is the same as on 0.9° motors at 8 microsteps (100 steps/mm), so the CPU cost is too.
 - Changing the motor type in Custom steppers builds the table again for the new microsteps.
 
