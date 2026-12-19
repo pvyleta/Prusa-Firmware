@@ -1928,13 +1928,12 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
 // M955 [S<samples>]: checks the ADXL345 on P3 (wiring test) and prints S samples (1 to 50,
 // default 10) at 100 Hz in mg, then their mean. Gravity shows as about 1000 mg on the vertical axis.
 static void gcode_M955() {
-    uint8_t n = code_seen('S') ? code_value_uint8() : 10;
-    if (n < 1) n = 1;
-    if (n > 50) n = 50;
+    int16_t s = code_seen('S') ? code_value_short() : 10;
+    const uint8_t n = s < 1 ? 1 : s > 50 ? 50 : (uint8_t)s;
     uint8_t id;
     const uint8_t res = adxl345_init(0x0A, &id); // 100 Hz
     if (res != ADXL345_OK) {
-        static const char msg[] PROGMEM = "MMU UART on, pins busy\0no answer at 0x53\0wrong device ID";
+        static const char msg[] PROGMEM = "MMU UART on, pins busy (MMU off + reboot)\0no answer at 0x53\0wrong device ID";
         const char *m = msg;
         for (uint8_t i = 1; i < res; ++i) m += strlen_P(m) + 1;
         SERIAL_ERROR_START;
@@ -1943,11 +1942,14 @@ static void gcode_M955() {
         return;
     }
     int32_t sum[3] = {0, 0, 0};
-    uint8_t got = 0, errors = 0;
+    uint8_t got = 0;
+    uint16_t errors = 0;
     for (uint16_t wait = 0; got < n && wait < 1000; ) {
-        if (!adxl345_available()) { manage_heater(); _delay_ms(1); ++wait; continue; }
+        const uint8_t k = adxl345_available();
+        if (k == ADXL345_BUS_ERROR) { ++errors; ++wait; continue; }
+        if (!k) { manage_heater(); _delay_ms(1); ++wait; continue; }
         int16_t a[3];
-        if (adxl345_read_xyz(a)) { ++errors; continue; }
+        if (adxl345_read_xyz(a)) { ++errors; ++wait; continue; }
         ++got;
         for (uint8_t i = 0; i < 3; ++i) { sum[i] += a[i]; a[i] = (int16_t)((int32_t)a[i] * 39 / 10); } // 3.9 mg per count
         printf_P(PSTR("ADXL345 X%d Y%d Z%d mg\n"), a[0], a[1], a[2]);
@@ -1956,7 +1958,7 @@ static void gcode_M955() {
     int16_t m[3];
     for (uint8_t i = 0; i < 3; ++i) m[i] = got ? (int16_t)(sum[i] * 39 / 10 / got) : 0;
     SERIAL_ECHO_START;
-    printf_P(PSTR("ADXL345 %d samples, mean X%d Y%d Z%d mg, %d bus errors\n"), got, m[0], m[1], m[2], errors);
+    printf_P(PSTR("ADXL345 %d samples, mean X%d Y%d Z%d mg, %u bus errors\n"), got, m[0], m[1], m[2], errors);
 }
 #endif //ACCEL_ADXL345
 
@@ -7868,7 +7870,8 @@ void process_commands()
     /*!
     ### M955 - Check the ADXL345 accelerometer
     Build option ACCEL_ADXL345. Reads the sensor on the P3 header (MMU row: pin 1 5 V, pin 3 SCL,
-    pin 5 SDA, pin 7 GND) and prints samples in mg. Refused while the MMU is enabled.
+    pin 5 SDA, pin 7 GND) and prints samples in mg. Refused while the MMU UART is on: once the MMU
+    has been started, turning it off needs a reboot to free the pins.
     #### Usage
 
         M955 [ S ]

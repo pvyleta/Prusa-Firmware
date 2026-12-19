@@ -35,7 +35,8 @@ void adxl345_stop(void);
 // Reads one X/Y/Z sample (counts, 3.9 mg each). Returns 0 on success, 1 on a bus error.
 uint8_t adxl345_read_xyz(int16_t xyz[3]);
 
-// Number of samples waiting in the FIFO (0..32; 0 also on a bus error).
+// Number of samples waiting in the FIFO (0..32), ADXL345_BUS_ERROR (0xFF) on a bus error.
+#define ADXL345_BUS_ERROR 0xFF
 uint8_t adxl345_available(void);
 
 #ifdef __cplusplus

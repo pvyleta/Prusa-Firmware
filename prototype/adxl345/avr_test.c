@@ -29,6 +29,7 @@ int main(void) {
     GPIOR1 = 0;
     report('N', adxl345_init(0x0E, &id));
     report('n', id);
+    report('A', adxl345_available()); // a bus error, not "nothing waiting"
     // 4. a device that is not an ADXL345
     GPIOR1 = 3;
     report('B', adxl345_init(0x0E, &id));

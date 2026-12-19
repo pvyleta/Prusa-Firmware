@@ -267,7 +267,8 @@ echo "" >> "$sum"; echo "Bed PWM: $(echo "$hb" | tail -1)" >> "$sum"
 # 12. ADXL345 accelerometer driver (Firmware/adxl345.c, build option ACCEL_ADXL345, issue #88): the
 #     software I2C against a simulated sensor: configuration, 200 samples, no device, wrong device,
 #     a bus stuck mid-read, the MMU UART on; the AVR never drives SDA/SCL high (prototype/adxl345/run.sh).
-ax=$(../adxl345/run.sh 2>&1 | grep -v Loaded) || fail=1
+ax=$(../adxl345/run.sh 2>&1) || fail=1
+ax=$(echo "$ax" | grep -v Loaded)
 echo "== ADXL345 driver"; echo "$ax"
 echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" >> "$sum"
 

@@ -153,13 +153,14 @@ int main(int argc, char **argv) {
     CHECK(wr_log[0x31] == 0x0B && wr_log[0x2C] == 0x0E && wr_log[0x38] == 0x80, "configuration DATA_FORMAT %02x BW_RATE %02x FIFO_CTL %02x", wr_log[0x31], wr_log[0x2C], wr_log[0x38]);
     CHECK(regs[0x2D] == 0x00, "POWER_CTL after stop %02x (standby expected)", regs[0x2D]);
     CHECK(val('N') == 2 && val('n') == 0, "no device: result %d, ID %d", val('N'), val('n'));
+    CHECK(val('A') == 0xFF, "FIFO status with no device: %d (bus error 255 expected)", val('A'));
     CHECK(val('B') == 3 && val('b') == 0x12, "wrong device: result %d, ID %d", val('B'), val('b'));
     CHECK(val('U') == 1 && val('u') == 1, "MMU UART on: result %d, DDRH unchanged %d", val('U'), val('u'));
     CHECK(drive_high == 0, "AVR drove a line high %lu times", drive_high);
     CHECK(!(ddr & (SDA | SCL)), "lines not released at the end");
     const double hi = min_high / 16.0, lo = min_low / 16.0; // us
-    printf("SCL: %lu clocks, min high %.2f us, min low %.2f us (I2C fast mode: 0.6 / 1.3 us)\n", scl_pulses, hi, lo);
-    CHECK(hi >= 0.6 && lo >= 1.3, "SCL timing below the I2C fast mode minimum");
+    printf("SCL: %lu clocks, min high %.2f us, min low %.2f us (needed: 3.0 us for the 3.3 V pull-ups to reach the input high level)\n", scl_pulses, hi, lo);
+    CHECK(hi >= 3.0 && lo >= 3.0, "SCL high or low shorter than 3.0 us");
     printf("%s\n", fail ? "ADXL345 driver: FAILED" : "ADXL345 driver: all checks passed");
     return fail;
 }
