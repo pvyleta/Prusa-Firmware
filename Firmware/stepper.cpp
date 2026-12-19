@@ -1759,20 +1759,32 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   b->busy = true;
   current_block = b;
 
-  CRITICAL_SECTION_START;
+  // Interrupts go off here only for short pieces (at most 3 us), so that a timed step of
+  // FTS_FINE is not held up (issue 71). fts_busy() and fts_gen_position change only in this
+  // interrupt and in fts_flush(); a power panic that runs fts_flush() from here does not return.
   const bool from_rest = !fts_busy();
   if (from_rest) {
     // Starting from rest: the stock path or a position reset may have moved the counters.
-    memcpy(fts_gen_position, (const long *)count_position, sizeof(fts_gen_position));
+    // Nothing steps while the pipeline is empty, so the axes can be copied one at a time.
+    for (uint8_t axis = 0; axis < NUM_AXIS; ++axis) {
+      CRITICAL_SECTION_START;
+      fts_gen_position[axis] = count_position[axis];
+      CRITICAL_SECTION_END;
+    }
   }
   if (b->flag & BLOCK_FLAG_E_RESET) {
     // E counts from zero at the start of this block, which reaches the motor after the
-    // steps that are still in the pipeline.
-    count_position[E_AXIS] -= fts_gen_position[E_AXIS];
-    fts_e_shift -= fts_gen_position[E_AXIS];
+    // steps that are still in the pipeline. count_position[E] (the tick boundary adds to it)
+    // and fts_e_shift change together for a power panic (st_fts_resume_block); the operands
+    // are loaded before the lock.
+    const int32_t g = fts_gen_position[E_AXIS];
+    const int32_t shift = fts_e_shift - g;
+    CRITICAL_SECTION_START;
+    count_position[E_AXIS] -= g;
+    fts_e_shift = shift;
     fts_gen_position[E_AXIS] = 0;
+    CRITICAL_SECTION_END;
   }
-  CRITICAL_SECTION_END;
 #ifndef FTS_EVENT
   if (from_rest) {
     // Code that steps the motors itself (xyzcal, D-codes) may have changed the direction pins,
