@@ -28,7 +28,8 @@
 
 volatile uint32_t spin;       // stands in for the main loop
 // Crash detection: the step interrupts latch the TMC2130 stall outputs (PK2 X, PK7 Y, low active;
-// pulled up here) as in the firmware, so that their cost is in the measured CPU load.
+// pulled up here) as in the firmware, so that their cost is in the measured CPU load. simrun
+// pulls them low in a test (FTS_STALL, see ci/proto_tests.sh).
 __attribute__((used)) volatile uint8_t stall_latch;
 static inline __attribute__((always_inline)) void latch_stall(void)
 {

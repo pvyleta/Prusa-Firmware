@@ -1760,16 +1760,10 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   current_block = b;
 
   CRITICAL_SECTION_START;
-  if (!fts_busy()) {
+  const bool from_rest = !fts_busy();
+  if (from_rest) {
     // Starting from rest: the stock path or a position reset may have moved the counters.
     memcpy(fts_gen_position, (const long *)count_position, sizeof(fts_gen_position));
-#ifndef FTS_EVENT
-    // Code that steps the motors itself (xyzcal, D-codes) may have changed the direction pins,
-    // and the tick boundary writes a pin only when the direction changes. (Event stepping sets
-    // the pin with every tick.)
-    for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
-      fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
-#endif
   }
   if (b->flag & BLOCK_FLAG_E_RESET) {
     // E counts from zero at the start of this block, which reaches the motor after the
@@ -1779,6 +1773,20 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     fts_gen_position[E_AXIS] = 0;
   }
   CRITICAL_SECTION_END;
+#ifndef FTS_EVENT
+  if (from_rest) {
+    // Code that steps the motors itself (xyzcal, D-codes) may have changed the direction pins,
+    // and the tick boundary writes a pin only when the direction changes. (Event stepping sets
+    // the pin with every tick.) Each pin is set to the direction the DDA steps that axis with
+    // now, so steps still queued from the last block keep theirs; one axis at a time with
+    // interrupts off (at most 62 cycles, 3.9 us), as a tick boundary that nests here may change it.
+    for (uint8_t axis = 0; axis < NUM_AXIS; ++axis) {
+      CRITICAL_SECTION_START;
+      fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
+      CRITICAL_SECTION_END;
+    }
+  }
+#endif
 
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_blk.steps[axis] = b->steps[axis].wide;

@@ -191,5 +191,29 @@ sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p $opt";
   done
 done
 
+# 9. crash detection between ticks: the step interrupts latch the TMC2130 stall outputs, as the
+#    tick looks at them only once per ms. simrun (FTS_STALL, avr/simrun.c stall_poll) pulls PK2 (X)
+#    and PK7 (Y) low for 100 us, at every phase of the tick: every pulse during which its axis
+#    stepped must set its bit in the latch, and no bit may be set without a pulse. Plain, exact
+#    step times (latch in the DDA event) and event stepping (latch in the X / Y step interrupts).
+echo "" >> "$sum"; echo "| path, 100 us stall pulses | plain | exact step times | event stepping |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for p in circle fast; do
+  row="| $p |"
+  for opt in "" "-DFTS_FINE -Wno-maybe-uninitialized" "-DFTS_EVENT -Wno-maybe-uninitialized"; do
+    rm -f out/avr_$p.elf
+    st=$(STALL=1 AVREXTRA="$opt" ./run_avr.sh $p 2 57 2 40.4 2>&1 | grep "^stall pulses")
+    echo "== $p, stall pulses $opt: ${st:-none}"
+    echo "$st" | python3 -c "
+import sys, re
+m = re.search(r'X caught (\d+) of (\d+), Y caught (\d+) of (\d+) .*spurious (\d+)', sys.stdin.read())
+ok = m and m.group(1) == m.group(2) and m.group(3) == m.group(4) and int(m.group(2)) >= 100 and int(m.group(4)) >= 100 and m.group(5) == '0'
+sys.exit(0 if ok else 1)" || { echo "FAIL stall latch $p $opt"; fail=1; }
+    row="$row $(echo "$st" | sed -n 's/.*: \(X caught .*\)/\1/p') |"
+    rm -f out/avr_$p.elf
+  done
+  echo "$row" >> "$sum"
+done
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
