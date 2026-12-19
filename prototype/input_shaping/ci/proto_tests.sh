@@ -130,7 +130,7 @@ rm -f out/avr_ring.elf out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf ou
 #    code): every step of every axis at its exact time. Same steps and directions as the host
 #    model, X / Y timing within 8 us for all but 0.5 % of the steps (measured: 0.15-0.9 us rms,
 #    at most 0.08 % beyond 8 us when X and Y fall due together), CPU at most 70 % in the worst
-#    10 ms (measured up to 58 %: 200 mm/s on X and Y with fast E), and E alone at the filament
+#    10 ms (measured up to 54 %: 200 mm/s on X and Y with fast E), and E alone at the filament
 #    unload speed (32.7 kHz, Z / E steps a few at a time).
 echo "" >> "$sum"; echo "| path, event-driven stepping (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
 echo "|---|---|---|---|" >> "$sum"
@@ -160,14 +160,15 @@ done
 # 8. event-driven stepping with the harmonic compensation (FTS_EVENT + FTS_HARMONICS): the host test
 #    puts every step where the ideal position crosses its shifted cell boundary (random speeds,
 #    reversals, gain changes); the AVR harness makes the host model's steps at their times, with the
-#    speed band of hc_gate_setup.h and with the table on at every speed (FTS_HC_ALWAYS).
+#    speed band of hc_gate_setup.h and with the table on at every speed (FTS_HC_ALWAYS), also at
+#    200 mm/s on X and Y with fast E (diagmax), the worst case for the CPU.
 evhc=$(make -s evhc_test 2>&1 | tail -1); echo "== event stepping with harmonic compensation"; echo "$evhc"
 case "$evhc" in *" 0 violations") ;; *) echo "FAIL event stepping with harmonic compensation"; fail=1;; esac
 echo "" >> "$sum"; echo "Event stepping with harmonic compensation, host test: $evhc" >> "$sum"
 echo "" >> "$sum"; echo "| path, event stepping + compensation (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
 echo "|---|---|---|---|" >> "$sum"
 for opt in "" "-DFTS_HC_ALWAYS"; do
-  for p in circle diag; do
+  for p in circle diag diagmax; do
     rm -f out/simevhc_$p; make -s out/simevhc_$p HOSTEXTRA="$opt" >/dev/null || { echo "host build failed"; exit 1; }
     host=ok
     ./out/simevhc_$p 2 57 2 40.4 out/${p}_hostevhc.csv 2> out/${p}_hostevhc.err
@@ -184,7 +185,8 @@ b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
 sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p $opt"; fail=1; }
     cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
     w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
-    # limit 75 %: with the table on at every speed a 220 mm/s diagonal takes 73 % (about 3.3 us more per shifted step)
+    # limit 75 %: with the table on at every speed 200 mm/s on X and Y with fast E (diagmax) takes 71 %
+    # (3.3 us more per shifted step), a 220 mm/s diagonal 60 %
     python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 75 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
     echo "| $p ${opt:+(at every speed)} | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
     rm -f out/avr_$p.elf
