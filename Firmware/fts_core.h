@@ -122,6 +122,14 @@ typedef struct {
     uint32_t dt[FTS_NUM_AXIS];
     uint8_t  n[FTS_NUM_AXIS];
     uint8_t  dir;       // bit set = negative, for the axes with steps
+#ifdef FTS_HARMONICS
+    // X and Y with the harmonic compensation: the steps are not evenly spaced. Step k + 1
+    // follows step k after dt - fts_hc_dd[a][j_k] * q (1/256 count), j_0 = j, j_k+1 = j_k + 1
+    // (moving up) or - 1 (down), modulo 32. q = 0: evenly spaced. Where q is not 0, dt holds
+    // dt + 32 q, so that the step interrupt multiplies only unsigned values ((dd + 32) * q).
+    uint16_t q[2];
+    uint8_t  j[2];
+#endif
 } fts_ev_out_t;
 // Returns 1 when nothing was queued (an empty tick). Counts the steps into fts_position.
 uint8_t fts_event_boundary(fts_ev_out_t *o);

@@ -74,9 +74,18 @@ int main(int argc, char **argv)
             for (uint8_t a = 0; a < 4; ++a) {
                 const int d = (o.dir >> a) & 1 ? -1 : 1;
                 uint32_t t = o.t1[a];
-                for (uint8_t k = 0; k < o.n[a]; ++k, t += o.dt[a]) {
+#ifdef FTS_HARMONICS
+                // as the step interrupt: the table step of each step moves the next one
+                uint8_t j = a < FTS_HC_AXES ? o.j[a] : 0;
+                const uint16_t q = a < FTS_HC_AXES ? o.q[a] : 0;
+#endif
+                for (uint8_t k = 0; k < o.n[a]; ++k) {
                     steps_out[a] += d;
-                    fprintf(out, "%.5f,%u,%d,0\n", now + t / 32000.0, a, d);
+                    fprintf(out, "%.5f,%u,%d,0\n", now + (int32_t)t / 32000.0, a, d);
+                    t += o.dt[a];
+#ifdef FTS_HARMONICS
+                    if (q) { t -= (uint32_t)(fts_hc_dd[a][j] + 32) * q; j = (uint8_t)(j + (d < 0 ? -1 : 1)) & 31; }
+#endif
                 }
             }
             now += FTS_SUB;

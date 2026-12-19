@@ -141,8 +141,8 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #if defined(FTS_STEPPER) && defined(FTS_EVENT)
 // Event-driven stepping (fts_event_avr.h): one interrupt per X / Y step at its exact time, Z
 // and E from the tick interrupt. Steps are pin toggles on PC0-PC3, directions on port L.
-#if defined(FTS_FINE) || defined(FTS_HARMONICS)
-#error "FTS_EVENT replaces FTS_FINE, and has no harmonic compensation (M594) yet"
+#if defined(FTS_FINE)
+#error "FTS_EVENT replaces FTS_FINE"
 #endif
 #ifndef TMC2130_DEDGE_STEPPING
 #error "FTS_EVENT needs TMC2130 double edge stepping"
@@ -1567,7 +1567,8 @@ void st_isr_enable()
   if (fts_mode) {
     CRITICAL_SECTION_START;
     // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
-    // to the frame, which lets it in again at its return
+    // to the frame, which lets it in again at its return. A stop from the crash hook (after that
+    // part) switches it on here, so a nested compare B may run under the crash handler.
     TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
     fts_ev_resync();
     CRITICAL_SECTION_END;

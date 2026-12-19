@@ -16,10 +16,12 @@ out/simhc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.
 out/simfine_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
 	$(CC) $(CFLAGS) -DFTS_FINE -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 out/simfinehc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
-	$(CC) $(CFLAGS) -DFTS_FINE -DFTS_HARMONICS -DFTS_HC_GATE_TEST -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+	$(CC) $(CFLAGS) -DFTS_FINE -DFTS_HARMONICS -DFTS_HC_GATE_TEST $(HOSTEXTRA) -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 # event-driven stepping (FTS_EVENT): every step at its exact time, no fixed-rate DDA
 out/simev_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
 	$(CC) $(CFLAGS) -DFTS_EVENT -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+out/simevhc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
+	$(CC) $(CFLAGS) -DFTS_EVENT -DFTS_HARMONICS -DFTS_HC_GATE_TEST $(HOSTEXTRA) -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
 # FTS_FINE: the step time inside a slot against the exact value, every mag and distance
 out/fine_test: host/fine_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	@mkdir -p out
@@ -30,6 +32,12 @@ out/hc_test: host/hc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	$(CC) $(CFLAGS) -DFTS_HARMONICS -o $@ host/hc_test.c -lm
 hc_test: out/hc_test
 	./out/hc_test
+# the same with event-driven stepping: every step at the time the shifted boundary is crossed
+out/evhc_test: host/evhc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DFTS_EVENT -DFTS_HARMONICS -o $@ host/evhc_test.c -lm
+evhc_test: out/evhc_test
+	./out/evhc_test
 clean:
 	rm -rf out
 
@@ -55,4 +63,4 @@ out/stock_%.elf: out/blocks_%.h avr/stock_ref/main.cpp avr/stock_ref/Marlin.h av
 
 report: out/sim_ring
 	python3 host/report.py
-.PHONY: all clean report hc_test
+.PHONY: all clean report hc_test evhc_test
