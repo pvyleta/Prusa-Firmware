@@ -21,6 +21,8 @@
 //   FTS_EVENT_TICK_HOOK()          once per tick after the boundary, interrupts on
 //   FTS_EVENT_AFTER_PRODUCE()      after the producer, interrupts off, compare B masked
 //   FTS_EVENT_IDLE_TICK()          a tick with nothing to step (counting, tests)
+//   EV_STALL_X, EV_STALL_Y,        optional: PINK bits of the X and Y stall outputs (low active),
+//   EV_STALL_LATCH                 which each step of that axis ORs into this byte as 1 << axis
 #ifndef FTS_EVENT_AVR_H
 #define FTS_EVENT_AVR_H
 
@@ -70,7 +72,7 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 
 // ---- the assembler: X and Y step interrupts, the frame of compare B ----------------------------
 // Fixed ATmega2560 addresses (data space): TCNT1 0x84/0x85, OCR1A 0x88/0x89, OCR1B 0x8A/0x8B,
-// OCR1C 0x8C/0x8D, TIMSK1 0x6F, PORTL 0x10B. I/O space: PINC 0x06, RAMPZ 0x3B, SREG 0x3F.
+// OCR1C 0x8C/0x8D, TIMSK1 0x6F, PORTL 0x10B, PINK 0x106. I/O space: PINC 0x06, RAMPZ 0x3B, SREG 0x3F.
 //
 // Per axis (ev_act[k]): byte 0 the fraction of t (1/256 count), 3-5 dt, 6 n steps left in this
 // tick, 7 dir (PORTL bit). The timer count of t is the axis' compare register itself, which holds
@@ -85,8 +87,8 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // following timer clock), anything closer is waited for here.
 // Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
 // response (5.5 us; 3 of them count steps made over 20 us late), 8 more where compare A is
-// shared with the stock interrupt, 4 more with FTS_HARMONICS, and about 53 more (3.3 us) for a
-// step the M594 table shifts.
+// shared with the stock interrupt, 4 more for the stall latch (EV_STALL_LATCH), 4 more with
+// FTS_HARMONICS, and about 53 more (3.3 us) for a step the M594 table shifts.
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else
@@ -94,15 +96,27 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 #endif
 #define EV_STR_(x) #x
 #define EV_STR(x) EV_STR_(x)
+#ifdef EV_STALL_LATCH
+#define EV_ASM_STALL "1"
+#define EV_ASM_STALL_LATCH EV_STR(EV_STALL_LATCH)
+#define EV_ASM_STALL_X EV_STR(EV_STALL_X)
+#define EV_ASM_STALL_Y EV_STR(EV_STALL_Y)
+#else
+#define EV_ASM_STALL "0"
+#define EV_ASM_STALL_LATCH "0"
+#define EV_ASM_STALL_X "0"
+#define EV_ASM_STALL_Y "0"
+#endif
 #ifdef FTS_EVENT_IMPLEMENTATION
 __asm__(R"(
 .equ EV_SPIN, 6
+.equ EV_STALL, )" EV_ASM_STALL R"(
 .equ EV_SZ, )" EV_ASM_SZ R"(
 .equ EV_HC, )" EV_ASM_HC R"(
 .equ EV_QN, )" EV_STR(EV_Q) R"(
 .equ EV_KICKN, )" EV_STR(EV_KICK) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
-.macro EVAXIS k, vect, ocrl, ocrh, shared
+.macro EVAXIS k, vect, ocrl, ocrh, shared, stall
     .section .text.\vect, "ax", @progbits
     .global \vect
 \vect:
@@ -137,6 +151,13 @@ __asm__(R"(
     rjmp  .Lcount\k
 .Lidle\k:
     rjmp  .Lnext\k                  ; (in reach of the branches here)
+.if EV_STALL
+.Lstall\k:
+    lds   r24, )" EV_ASM_STALL_LATCH R"(
+    ori   r24, 1 << \k
+    sts   )" EV_ASM_STALL_LATCH R"(, r24
+    rjmp  .Lstalled\k
+.endif
 .if EV_HC
 .Lhct\k:
     rjmp  .Lhcgo\k
@@ -153,6 +174,12 @@ __asm__(R"(
 .Lstep\k:
     ldi   r24, 1 << \k              ; the step edge (both edges step). Not sbi: simavr does
     out   0x06, r24                 ; that as read-modify-write and toggles other pins too
+.if EV_STALL
+    lds   r24, 0x106                ; PINK: this axis' stall output, low active, latched for
+    sbrs  r24, \stall               ; crash detection (it looks once per tick)
+    rjmp  .Lstall\k
+.Lstalled\k:
+.endif
     lds   r24, ev_act + EV_SZ * \k + 6
     dec   r24
     sts   ev_act + EV_SZ * \k + 6, r24
@@ -304,8 +331,8 @@ __asm__(R"(
 .endif
 .endm
 
-EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(
-EVAXIS 1, __vector_19, 0x8c, 0x8d, 0
+EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
+EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
 
 ; Compare B (tick boundary, Z and E steps, producer): the frame around ev_compb(). Compare B is
 ; masked at once, then everything runs with interrupts on, the saving and restoring of the
