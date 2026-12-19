@@ -4703,10 +4703,11 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
 static int16_t fts_menu_hz[2]; // whole Hz while the menu is open
 static void lcd_fts_shaper_menu();
 
-static void lcd_fts_shaper_enter() {
+// Called on every pass of the Settings menu, so the shaper menu always opens with the current
+// frequencies, also after an abandoned edit or an M593 in between.
+static void lcd_fts_shaper_load() {
     fts_menu_hz[X_AXIS] = (int16_t)lroundf(fts_shaper_freq[X_AXIS]);
     fts_menu_hz[Y_AXIS] = (int16_t)lroundf(fts_shaper_freq[Y_AXIS]);
-    menu_submenu(lcd_fts_shaper_menu);
 }
 
 static void lcd_fts_shaper_on_toggle() {
@@ -4802,7 +4803,8 @@ static void lcd_settings_menu()
     SETTINGS_FANS_CHECK();
     SETTINGS_SILENT_MODE();
 #ifdef FTS_STEPPER
-    MENU_ITEM_FUNCTION_P(PSTR("Input shaping"), lcd_fts_shaper_enter);
+    lcd_fts_shaper_load();
+    MENU_ITEM_SUBMENU_P(PSTR("Input shaping"), lcd_fts_shaper_menu);
 #endif //FTS_STEPPER
 
     if(!farm_mode)
