@@ -43,6 +43,41 @@ set(CUSTOM_COMPILE_OPTIONS
     CACHE STRING "Allows adding custom C/C++ flags"
     )
 
+# Extra size optimizations, on top of -mrelax -fno-split-wide-types that every build has. Measured on
+# MK3S with avr-gcc 7.3 before those became default: 1 frees about 7.5 KB of flash (linker relaxation
+# and shared function prologues), 2 about 10 KB (also gives up a few speed optimizations in the main
+# loop code). 0 keeps the default flags.
+set(FW_SIZE_OPT
+    "0"
+    CACHE STRING "Extra size optimizations: 0 (stock), 1 or 2"
+    )
+
+# Time-sliced stepper with input shaping for print moves (Firmware/fts_core.h). Off keeps the
+# stock stepper only.
+option(FTS_STEPPER "Time-sliced stepper with input shaping (experimental)" OFF)
+if(FTS_STEPPER)
+  add_compile_definitions(FTS_STEPPER)
+endif()
+
+# For test builds only: do not show the "first layer calibration not done" notice at start-up,
+# which otherwise blocks the printer (and its serial line) until the knob is pressed.
+option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
+if(FTS_HARMONICS)
+  add_compile_definitions(FTS_HARMONICS)
+endif()
+option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not rounded to 62.5 us (experimental)" OFF)
+if(FTS_FINE)
+  add_compile_definitions(FTS_FINE)
+endif()
+option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
+if(FTS_EVENT)
+  add_compile_definitions(FTS_EVENT)
+endif()
+option(SKIP_LIVE_Z_NOTICE "Skip the first layer calibration notice at start-up (test builds)" OFF)
+if(SKIP_LIVE_Z_NOTICE)
+  add_compile_definitions(SKIP_LIVE_Z_NOTICE)
+endif()
+
 #set(FN_VERSION_SUFFIX "FW${PROJECT_VERSION}+${PROJECT_VERSION_HASH}")
 set(FN_VERSION_SUFFIX "FW_${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_REV}")
 if(PROJECT_VERSION_FLV AND PROJECT_VERSION_FLV_VER)
@@ -239,6 +274,8 @@ set(FW_SOURCES
     fancheck.cpp
     Filament_sensor.cpp
     first_lay_cal.cpp
+    fts_core.c
+    fts_shapers.c
     heatbed_pwm.cpp
     host.cpp
     la10compat.cpp
@@ -373,6 +410,17 @@ if(CMAKE_CROSSCOMPILING)
   # give back about 5.8 KB with gcc 15 (about 3 KB with 7.3), measured on MK3S_ENGLISH.
   add_compile_options(-mrelax -fno-split-wide-types)
   add_link_options(-mrelax)
+
+  # optional extra size optimizations, see FW_SIZE_OPT above (-mrelax and -fno-split-wide-types are always on)
+  if(FW_SIZE_OPT GREATER 0)
+    add_compile_options(-mcall-prologues)
+  endif()
+  if(FW_SIZE_OPT GREATER 1)
+    add_compile_options(
+      -fno-move-loop-invariants -fno-partial-inlining -fno-jump-tables
+      -mstrict-X
+      )
+  endif()
 
   # Create this target before we apply the GC options
   add_library(avr_core STATIC ${AVR_SOURCES})

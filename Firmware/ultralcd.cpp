@@ -10,6 +10,9 @@
 #include "cardreader.h"
 #include "fancheck.h"
 #include "stepper.h"
+#ifdef FTS_STEPPER
+#include "fts_shapers.h"
+#endif
 #include "ConfigurationStore.h"
 #include "printers.h"
 #include <string.h>
@@ -4635,6 +4638,61 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
     MENU_END();
 }
 
+#ifdef FTS_STEPPER
+// Input shaper settings: changes are applied and stored right away.
+static int16_t fts_menu_hz[2]; // whole Hz while the menu is open
+static void lcd_fts_shaper_menu();
+
+static void lcd_fts_shaper_enter() {
+    fts_menu_hz[X_AXIS] = (int16_t)lroundf(fts_shaper_freq[X_AXIS]);
+    fts_menu_hz[Y_AXIS] = (int16_t)lroundf(fts_shaper_freq[Y_AXIS]);
+    menu_submenu(lcd_fts_shaper_menu);
+}
+
+static void lcd_fts_shaper_on_toggle() {
+    st_fts_set_enabled(!st_fts_enabled());
+    fts_shaper_store();
+}
+
+static void lcd_fts_shaper_type_toggle() {
+    fts_shaper_type = (fts_shaper_type >= FTS_SHAPER_3HUMP_EI) ? FTS_SHAPER_ZV : fts_shaper_type + 1;
+    fts_shaper_apply();
+    fts_shaper_store();
+}
+
+static void lcd_fts_shaper_menu_save() {
+    bool changed = false;
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        // a frequency with decimals set by M593 is kept unless the whole Hz was edited here
+        if (fts_menu_hz[axis] != (int16_t)lroundf(fts_shaper_freq[axis])) {
+            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < 5) fts_menu_hz[axis] = 5; // lowest frequency that can be stored
+            fts_shaper_freq[axis] = fts_menu_hz[axis];
+            changed = true;
+        }
+    }
+    if (changed) {
+        fts_shaper_apply();
+        fts_shaper_store();
+    }
+}
+
+static void lcd_fts_shaper_menu() {
+    static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
+    const char *name = type_names;
+    for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_3HUMP_EI; ++i) name += strlen_P(name) + 1;
+    MENU_BEGIN();
+    ON_MENU_LEAVE(
+        lcd_fts_shaper_menu_save();
+    );
+    MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
+    MENU_ITEM_TOGGLE_P(PSTR("Shaper"), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
+    MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
+    MENU_ITEM_EDIT_int3_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 200);
+    MENU_ITEM_EDIT_int3_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 200);
+    MENU_END();
+}
+#endif //FTS_STEPPER
+
 static void lcd_settings_menu()
 {
 	SilentModeMenu = eeprom_read_byte((uint8_t*) EEPROM_SILENT);
@@ -4669,6 +4727,9 @@ static void lcd_settings_menu()
 
     SETTINGS_FANS_CHECK();
     SETTINGS_SILENT_MODE();
+#ifdef FTS_STEPPER
+    MENU_ITEM_FUNCTION_P(PSTR("Input shaping"), lcd_fts_shaper_enter);
+#endif //FTS_STEPPER
 
     if(!farm_mode)
     {

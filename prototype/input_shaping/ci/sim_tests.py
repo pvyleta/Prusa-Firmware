@@ -10,6 +10,8 @@ and checks what can be checked without a printer:
   - pressure advance (M900 K): with linear advance on, FTS makes the same net E steps as stock,
     and its E leads by K times the E speed (averaged over 40 ms), as stock LA 1.5 roughly does;
   - crash detection: a stalled X motor is detected, the printer recovers and keeps going;
+  - power panic in an SD print at speed: the position saved to EEPROM is where the motors
+    stopped (step trace), the print recovers on its own after the reset and ends where it should;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -51,6 +53,8 @@ RUNS = {
     'fts_pa':      ('fts', 'print.gcode', ['M900 K%g' % PA_K, MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
+    'stock_pp':    ('stock', 'power_panic.txt', []),
+    'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
 }
 
 results = []   # (section, check, ok, detail)
@@ -75,6 +79,17 @@ def run(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         cmd = ['timeout', '600'] + (['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []) + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
+        if any(l.startswith('TelHost::StartTrace') for l in lines):
+            cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
+            cmd += ['-t', 'Power Panic_Power Panic']
+        sd = os.path.join(MK, 'tests', os.path.splitext(test)[0] + '.sd.gcode')
+        img = os.path.join(d, 'Prusa_MK3S_SDcard.bin')
+        if os.path.exists(img): os.remove(img)
+        if os.path.exists(sd):
+            # FAT32 image with the file as PP.GCO (a 32 MB image does not open files in MK404)
+            with open(img, 'wb') as f: f.truncate(64 << 20)
+            subprocess.run(['mformat', '-i', img, '-F', '::'], check=True)
+            subprocess.run(['mcopy', '-i', img, sd, '::pp.gco'], check=True)
         with open(os.path.join(d, 'run.log'), 'wb') as f:
             subprocess.run(cmd, cwd=d, stdout=f, stderr=subprocess.STDOUT)
         raw = open(os.path.join(d, 'run.log'), 'rb').read().replace(b'\0', b'').decode(errors='replace')
@@ -175,7 +190,21 @@ def main():
             p = np.cumsum(run['X'][1]); return run['X'][0][np.argmax(p)]
         dt = t_xmax(o) - t_xmax(r)
         t = np.arange(V.span(r)[0], V.span(r)[1] + 0.2, 1e-3)
-        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', t + dt).astype(float)
+        # The two runs can restart a millisecond or two apart after a pause (when the next move
+        # starts depends on the 1 ms tick phase), so align each stretch between X/Y pauses of
+        # 50 ms or more on its own: the offset that best matches X and Y there.
+        xr, yr = V.position(r, 'X', t), V.position(r, 'Y', t)
+        still = (np.diff(xr, prepend=xr[0]) == 0) & (np.diff(yr, prepend=yr[0]) == 0)
+        cut = np.convolve(still.astype(float), np.ones(50), mode='same') >= 50
+        part = np.cumsum(np.diff(cut.astype(int), prepend=1) == -1)
+        tw = t + dt
+        for k in np.unique(part[~cut]):
+            m = (part == k) & ~cut
+            c = [(np.abs(V.position(o, 'X', t[m] + dt + d) - xr[m]).sum()
+                  + np.abs(V.position(o, 'Y', t[m] + dt + d) - yr[m]).sum(), d)
+                 for d in np.arange(-3e-3, 3.05e-3, 1e-4)]
+            tw[part == k] = t[part == k] + dt + min(c)[1]
+        e0 = V.position(r, 'E', t).astype(float); e1 = V.position(o, 'E', tw).astype(float)
         v = np.clip(np.diff(e0, prepend=e0[0]), 0, None)             # steps per ms, no retracts
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
         eonly = (v > 0) & ~xy
@@ -210,6 +239,41 @@ def main():
              abs(float(counts[-1][0]) - 50) < 0.01 and abs(float(counts[-1][1]) - 50) < 0.01
         check('crash', '%s: X stall detected, recovered' % n, ok,
               'final X%s Y%s' % counts[-1] if counts else 'no position reported')
+
+    # --- power panic ---
+    # The script starts the trace right after the print reported X60 Y60 E0. The position the
+    # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
+    # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
+    for n in [n for n in ('stock_pp', 'fts_pp') if n in minsp]:
+        L = log(n)
+        sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
+        se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
+        ue = re.search(r'UVLO - end (\d+)', L)
+        counts = re.findall(r'Count X: ?(-?\d+\.\d+) Y:(-?\d+\.\d+) Z:(-?\d+\.\d+) E:(-?\d+\.\d+)', L)
+        try:
+            r, panic = V.load_reset(os.path.join(MK, 'out', n, 'Prusa_MK3S_VCD.vcd'))
+        except OSError:
+            r, panic = None, []
+        if not (sv and se and panic and r):
+            check('power', '%s: saved position = motor position' % n, False, 'no panic or no recovery, see out/%s/clean.log' % n)
+            continue
+        # the motors stop when X and Y make no step for 20 ms after the panic
+        tp = panic[0]; ev = np.sort(np.concatenate([r['X'][0], r['Y'][0]])); ev = ev[ev > tp]
+        tstop = tp
+        for t in ev:
+            if t - tstop > 0.02: break
+            tstop = t
+        net = {ax: r[ax][1][r[ax][0] <= tstop].sum() * (r[ax][1][0] if len(r[ax][1]) else 1) for ax in 'XYE'}
+        motor = (60 + net['X'] / 100.0, 60 + net['Y'] / 100.0, net['E'] / 280.0)
+        saved = (float(sv.group(1)), float(sv.group(2)), float(se.group(1)))
+        err = [abs(m - s_) for m, s_ in zip(motor, saved)]
+        check('power', '%s: saved position = motor position' % n, err[0] < 0.006 and err[1] < 0.006 and err[2] < 0.002,
+              'saved X%.3f Y%.3f E%.3f, motors X%.3f Y%.3f E%.3f, stopped %.1f ms after the panic, UVLO handler %s ms'
+              % (saved + motor + ((tstop - tp) * 1e3, ue.group(1) if ue else '?')))
+        ok = 'Done printing file' in L and counts and \
+             [float(v) for v in counts[-1]] == [30.0, 40.0, 0.3, 76.8]
+        check('power', '%s: recovered, print finished' % n, ok,
+              'final X%s Y%s Z%s E%s' % counts[-1] if counts else 'no position reported')
 
     # --- stack ---
     for b in elfs:

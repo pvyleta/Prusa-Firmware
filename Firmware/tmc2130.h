@@ -54,6 +54,8 @@ extern uint8_t tmc2130_home_bsteps[2];
 extern uint8_t tmc2130_home_fsteps[2];
 
 extern uint8_t tmc2130_wave_fac[4];
+#define TMC2130_WAVE_ALGORITHM_NO_OVERRIDE 0xFE
+extern uint8_t tmc2130_wave_algorithm_override; // set by TMC_SET_WALG, not stored
 
 #pragma pack(push)
 #pragma pack(1)
@@ -205,6 +207,13 @@ extern void tmc2130_home_exit();
 extern void tmc2130_sg_measure_start(uint8_t axis);
 //stop current stallguard measuring and report result
 extern uint16_t tmc2130_sg_measure_stop();
+extern uint16_t tmc2130_sg_measure_min; // lowest stallGuard reading of the running measurement
+extern uint16_t tmc2130_sg_measure_valid;
+extern uint16_t tmc2130_sg_measure_diag;
+extern uint16_t tmc2130_sg_measure_zero;
+extern uint16_t tmc2130_sg_measure_min_tstep;
+extern volatile uint16_t tmc2130_sg_measure_isr;
+extern void tmc2130_set_sg_thr(uint8_t axis, uint8_t thr);
 
 // Enable or Disable crash detection according to EEPROM
 void crashdet_use_eeprom_setting();

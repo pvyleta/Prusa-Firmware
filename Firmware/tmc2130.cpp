@@ -122,6 +122,7 @@ constexpr uint32_t PWMCONF_REG(uint32_t PWM_AMPL, uint32_t PWM_GRAD, uint32_t PW
     return uint32_t((PWM_AMPL << 0U) | (PWM_GRAD<< 8U) | (PWM_FREQ << 16U) | (PWM_AUTO << 18U));
 }
 
+// Kept in flash as 8 bit values. Read with pgm_read_byte at run time.
 static constexpr uint8_t PWM_AMPL[NUM_AXIS] PROGMEM = {TMC2130_PWM_AMPL_X, TMC2130_PWM_AMPL_Y, TMC2130_PWM_AMPL_Z, TMC2130_PWM_AMPL_E};
 static constexpr uint8_t PWM_GRAD[NUM_AXIS] PROGMEM = {TMC2130_PWM_GRAD_X, TMC2130_PWM_GRAD_Y, TMC2130_PWM_GRAD_Z, TMC2130_PWM_GRAD_E};
 static constexpr uint8_t PWM_FREQ[NUM_AXIS] PROGMEM = {TMC2130_PWM_FREQ_X, TMC2130_PWM_FREQ_Y, TMC2130_PWM_FREQ_Z, TMC2130_PWM_FREQ_E};
@@ -155,6 +156,12 @@ const char eMotorCurrentScalingEnabled[] PROGMEM = "E-motor current scaling enab
 static uint8_t tmc2130_sg_measure = 0xff;
 static uint32_t tmc2130_sg_measure_cnt = 0;
 static uint32_t tmc2130_sg_measure_val = 0;
+uint16_t tmc2130_sg_measure_min = 0x3ff;
+uint16_t tmc2130_sg_measure_valid = 0; // readings taken above the stallGuard threshold speed
+uint16_t tmc2130_sg_measure_diag = 0;  // of those, with the stall output active
+uint16_t tmc2130_sg_measure_zero = 0;  // of those, with a reading of zero
+uint16_t tmc2130_sg_measure_min_tstep = 0; // TSTEP at the lowest reading
+volatile uint16_t tmc2130_sg_measure_isr = 0; // stall output seen active by the stepper interrupt
 
 uint8_t tmc2130_home_enabled = 0;
 uint8_t tmc2130_home_origin[2] = {0, 0};
@@ -162,6 +169,7 @@ uint8_t tmc2130_home_bsteps[2] = {48, 48};
 uint8_t tmc2130_home_fsteps[2] = {48, 48};
 
 uint8_t tmc2130_wave_fac[4] = {0, 0, 0, 0};
+uint8_t tmc2130_wave_algorithm_override = TMC2130_WAVE_ALGORITHM_NO_OVERRIDE;
 
 tmc2130_chopper_config_t tmc2130_chopper_config[NUM_AXIS] = {
 	{ // X axis
@@ -456,9 +464,15 @@ uint8_t tmc2130_sample_diag()
 
 void tmc2130_st_isr()
 {
-	if (tmc2130_mode == TMC2130_MODE_SILENT || tmc2130_sg_stop_on_crash == false || tmc2130_sg_homing_axes_mask != 0)
+	if (tmc2130_mode == TMC2130_MODE_SILENT || tmc2130_sg_homing_axes_mask != 0)
+		return;
+	if (tmc2130_sg_stop_on_crash == false && tmc2130_sg_measure > E_AXIS)
 		return;
 	uint8_t mask = tmc2130_sample_diag();
+	// A read-out (TMC_SG_START) counts the stall output. Crash detection stays as set: with it on,
+	// the first stall stops the print; turn it off in the Settings menu to count without stopping.
+	if (tmc2130_sg_measure <= E_AXIS && (mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff)
+		tmc2130_sg_measure_isr++;
 	if (tmc2130_sg_stop_on_crash && mask) {
 		tmc2130_sg_crash = mask;
 		tmc2130_sg_stop_on_crash = false;
@@ -475,9 +489,22 @@ bool tmc2130_update_sg()
 	if (tmc2130_sg_measure <= E_AXIS)
 	{
 		uint32_t val32 = 0;
+		// TSTEP is read before and after, so that readings taken while the speed crosses
+		// the stallGuard threshold are left out.
+		const uint16_t thr = __tcoolthrs(tmc2130_sg_measure);
+		const uint32_t tstep0 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
 		tmc2130_rd(tmc2130_sg_measure, TMC2130_REG_DRV_STATUS, &val32);
-		tmc2130_sg_measure_val += (val32 & 0x3ff);
+		const uint32_t tstep1 = tmc2130_rd_TSTEP(tmc2130_sg_measure);
+		const uint16_t sg = val32 & 0x3ff;
+		tmc2130_sg_measure_val += sg;
 		tmc2130_sg_measure_cnt++;
+		if (tstep0 <= thr && tstep1 <= thr)
+		{
+			tmc2130_sg_measure_valid++;
+			if (sg == 0) tmc2130_sg_measure_zero++;
+			if (sg < tmc2130_sg_measure_min) { tmc2130_sg_measure_min = sg; tmc2130_sg_measure_min_tstep = tstep1; }
+			if (tmc2130_sample_diag() & (1 << tmc2130_sg_measure)) tmc2130_sg_measure_diag++;
+		}
 		return true;
 	}
 	return false;
@@ -549,11 +576,25 @@ void tmc2130_sg_measure_start(uint8_t axis)
 	tmc2130_sg_measure = axis;
 	tmc2130_sg_measure_cnt = 0;
 	tmc2130_sg_measure_val = 0;
+	tmc2130_sg_measure_min = 0x3ff;
+	tmc2130_sg_measure_valid = 0;
+	tmc2130_sg_measure_diag = 0;
+	tmc2130_sg_measure_zero = 0;
+	tmc2130_sg_measure_min_tstep = 0;
+	tmc2130_sg_measure_isr = 0;
+}
+
+// Test command TMC_SET_SGT_<axis>: stallGuard threshold until the next restart (X, Y, Z)
+void tmc2130_set_sg_thr(uint8_t axis, uint8_t thr)
+{
+	tmc2130_sg_thr[axis] = thr & 0x7f;
+	tmc2130_wr(axis, TMC2130_REG_COOLCONF, (((uint32_t)tmc2130_sg_thr[axis]) << 16) | ((uint32_t)1 << 24));
 }
 
 uint16_t tmc2130_sg_measure_stop()
 {
 	tmc2130_sg_measure = 0xff;
+	if (!tmc2130_sg_measure_cnt) return 0;
 	return tmc2130_sg_measure_val / tmc2130_sg_measure_cnt;
 }
 
@@ -1112,7 +1153,9 @@ void tmc2130_set_wave(uint8_t axis, uint8_t amp, uint8_t fac1000)
 	float prev_theoretical_value = 0.0;  // Cache previous theoretical value for slope calculation (initialized with SIN0)
 	float tcorr = 1.0;  // Pre-calculated correction factor for constant torque algorithm
 
-	uint8_t algorithm = eeprom_read_byte((uint8_t*)EEPROM_TMC2130_WAVE_ALGORITHM);
+	// Test command TMC_SET_WALG can override the stored choice until the next restart
+	uint8_t algorithm = tmc2130_wave_algorithm_override != TMC2130_WAVE_ALGORITHM_NO_OVERRIDE
+		? tmc2130_wave_algorithm_override : eeprom_read_byte((uint8_t*)EEPROM_TMC2130_WAVE_ALGORITHM);
 	bool use_constant_torque = (algorithm == TMC2130_WAVE_ALGORITHM_CONSTANT_TORQUE);
 
 	// Pre-calculate tcorr for constant torque algorithm to avoid redundant calculations

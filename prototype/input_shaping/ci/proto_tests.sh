@@ -30,5 +30,166 @@ for p in $PATHS; do
   prod=$(echo "$avr_out" | sed -n 's/^TIMER1_COMPB:.*max \([0-9.]* us\).*/\1/p')
   echo "| $p | $host | $cmp | $cpu | $prod |" >> "$sum"
 done
+# 3. harmonic compensation (build option FTS_HARMONICS): every step in its shifted cell
+hc=$(make -s hc_test 2>&1 | tail -1); echo "== harmonic compensation"; echo "$hc"
+case "$hc" in *" 0 violations") ;; *) echo "FAIL harmonic compensation"; fail=1;; esac
+echo "" >> "$sum"; echo "Harmonic compensation host test: $hc" >> "$sum"
+# 4. harmonic compensation with a speed band on X and Y (host/hc_gate_setup.h), MZV: the AVR
+#    harness must make the host model's steps without a slipped tick, and the tick boundary
+#    (interrupts off) must stay short: it sits between two step events 62.5 us apart.
+echo "" >> "$sum"; echo "| path, compensation with speed band | host exact | AVR = host | step event max | tick boundary max, interrupts off |" >> "$sum"
+echo "|---|---|---|---|---|" >> "$sum"
+for p in circle ringxy fast; do
+  make -s out/simhc_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simhc_$p 2 57 2 40.4 out/${p}_hosthc.csv 2> out/${p}_hosthc.err
+  grep -q "step counts exact" out/${p}_hosthc.err || { echo "FAIL host $p with speed band"; host=FAIL; fail=1; }
+  avr_out=$(AVREXTRA="-DFTS_HARMONICS -DFTS_HC_GATE_TEST" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, compensation with speed band"; echo "$avr_out"
+  if python3 host/compare_traces.py out/${p}_hosthc.csv out/avr_$p.csv; then cmp=ok; else cmp=FAIL; fail=1; fi
+  ev=$(echo "$avr_out" | sed -n 's/^TIMER1_COMPA:.*max \([0-9.]*\) us.*/\1/p')
+  tb=$(echo "$avr_out" | sed -n 's/.*(tick boundary): mean .* max \([0-9.]*\) us.*/\1/p')
+  # limit: 50 us (measured 39 to 47; the default build without the option has 30 to 40)
+  python3 -c "import sys; sys.exit(0 if float('${tb:-99}') <= 50 else 1)" || { echo "FAIL tick boundary $tb us"; fail=1; }
+  echo "| $p | $host | $cmp | $ev us | $tb us |" >> "$sum"
+done
+# 5. exact step times for X and Y (build option FTS_FINE): the step time inside a slot within
+#    1 us of the exact one (host), and the AVR harness makes the host model's steps at their
+#    exact times: same steps and directions, timing error of the single steps within 8 us
+#    (measured: 0.7-0.9 us rms, at most about 5.5 us when another interrupt holds one up).
+make -s out/fine_test >/dev/null || { echo "host build failed"; exit 1; }
+ft=$(./out/fine_test) || { echo "FAIL fine_test (limit 2 counts)"; fail=1; }
+echo "== exact step times: $ft"
+echo "" >> "$sum"; echo "Exact step times, offset inside a slot: $ft" >> "$sum"
+echo "" >> "$sum"; echo "| path, exact step times (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for p in ring circle fast diag circlefast; do
+  make -s out/simfine_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simfine_$p 2 57 2 40.4 out/${p}_hostfine.csv 2> out/${p}_hostfine.err
+  grep -q "step counts exact" out/${p}_hostfine.err || { echo "FAIL host $p exact step times"; host=FAIL; fail=1; }
+  avr_out=$(AVREXTRA="-DFTS_FINE -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, exact step times"; echo "$avr_out"
+  cmp_out=$(python3 host/compare_fine.py out/${p}_hostfine.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+  echo "$cmp_out"
+  echo "$cmp_out" | grep "beyond" | grep -vq " 0.00 % beyond" && { echo "FAIL timing $p"; fail=1; }
+  cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+  # limit: 80 % in the worst 10 ms (measured up to 72 %; the plain build stays below 45 %)
+  w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 80 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+  echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+done
+# 6. pressure advance (M900 K, fts_core.h): every path and shaper exact with K 0.05 and the
+#    largest K (1 s); the E lead is K times the averaged E speed; the AVR harness with K 0.05,
+#    plain and with exact step times, makes the host model's steps without a slipped tick.
+echo "" >> "$sum"; echo "| path, pressure advance K 0.05 (MZV) | host exact | E lead vs K x averaged speed | AVR = host | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|---|"  >> "$sum"
+for p in ring ringxy square circle fast; do
+  for k in 500 10000; do
+    for t in 0 2 6; do
+      FTS_PA_K=$k ./out/sim_$p $t 57 $t 40.4 out/${p}_pa.csv 2> out/${p}_pa.err
+      grep -q "step counts exact" out/${p}_pa.err || { echo "FAIL host $p pressure advance K $k shaper $t"; fail=1; }
+    done
+  done
+done
+for p in ringxy square circle; do
+  host=ok
+  ./out/sim_$p 2 57 2 40.4 out/${p}_host_2.csv 2>/dev/null
+  FTS_PA_K=500 ./out/sim_$p 2 57 2 40.4 out/${p}_hostpa.csv 2> out/${p}_hostpa.err
+  grep -q "step counts exact" out/${p}_hostpa.err || { echo "FAIL host $p pressure advance"; host=FAIL; fail=1; }
+  lead=$(python3 host/pa_check.py out/${p}_host_2.csv out/${p}_hostpa.csv 500) || { echo "FAIL pressure advance net E $p"; fail=1; }
+  # the same with the taps fts_init() leaves (no shaper stored): still averaged over 40 ms
+  ./out/sim_$p 0 0 0 0 out/${p}_boot.csv 2>/dev/null
+  FTS_BOOT_TAPS=1 FTS_PA_K=500 ./out/sim_$p 0 0 0 0 out/${p}_bootpa.csv 2>/dev/null
+  boot=$(python3 host/pa_check.py out/${p}_boot.csv out/${p}_bootpa.csv 500) || { echo "FAIL pressure advance net E $p, boot taps"; fail=1; }
+  echo "== $p, pressure advance with the boot taps: $boot"
+  bmax=$(echo "$boot" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${bmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p, boot taps"; fail=1; }
+  echo "== $p, pressure advance: $lead"
+  # limit: 4 steps from K x averaged speed (measured up to 2.75: whole steps, half a tick of window)
+  dmax=$(echo "$lead" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${dmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p"; fail=1; }
+  for opt in "" "-DFTS_FINE -Wno-maybe-uninitialized"; do
+    [ -n "$opt" ] && { [ $p = circle ] || continue; make -s out/simfine_$p >/dev/null; FTS_PA_K=500 ./out/simfine_$p 2 57 2 40.4 out/${p}_hostpa.csv 2>/dev/null; }
+    avr_out=$(AVREXTRA="-DTEST_PA_K=500 $opt" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, pressure advance AVR $opt"; echo "$avr_out"
+    if [ -n "$opt" ]; then
+      cmp_out=$(python3 host/compare_fine.py out/${p}_hostpa.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+      echo "$cmp_out" | grep "beyond" | grep -vq " 0.00 % beyond" && { echo "FAIL timing $p"; fail=1; }
+    else
+      cmp_out=$(python3 host/compare_traces.py out/${p}_hostpa.csv out/avr_$p.csv) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    fi
+    echo "$cmp_out"
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    echo "| $p ${opt:+(exact step times)} | $host | $lead | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+  done
+done
+rm -f out/avr_ring.elf out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf out/avr_diag.elf out/avr_circlefast.elf # built with an option: not for other users
+
+# 7. event-driven stepping (build option FTS_EVENT, Firmware/fts_event_avr.h, the firmware's own
+#    code): every step of every axis at its exact time. Same steps and directions as the host
+#    model, X / Y timing within 8 us for all but 0.5 % of the steps (measured: 0.15-0.9 us rms,
+#    at most 0.08 % beyond 8 us when X and Y fall due together), CPU at most 70 % in the worst
+#    10 ms (measured up to 58 %: 200 mm/s on X and Y with fast E), and E alone at the filament
+#    unload speed (32.7 kHz, Z / E steps a few at a time).
+echo "" >> "$sum"; echo "| path, event-driven stepping (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for p in ring circle fast diag circlefast diagmax eunload; do
+  make -s out/simev_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simev_$p 2 57 2 40.4 out/${p}_hostev.csv 2> out/${p}_hostev.err
+  grep -q "step counts exact" out/${p}_hostev.err || { echo "FAIL host $p event steps"; host=FAIL; fail=1; }
+  rm -f out/avr_$p.elf
+  avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, event-driven stepping"; echo "$avr_out"
+  # no empty tick while blocks were left, no tick held back, no time line shift, no late step
+  echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters (idle, held, shifts, resync shifts, late steps)"; fail=1; }
+  cmp_out=$(python3 host/compare_fine.py out/${p}_hostev.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+  echo "$cmp_out"
+  echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p"; fail=1; }
+  cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+  w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 70 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+  echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+  rm -f out/avr_$p.elf
+done
+
+# 8. event-driven stepping with the harmonic compensation (FTS_EVENT + FTS_HARMONICS): the host test
+#    puts every step where the ideal position crosses its shifted cell boundary (random speeds,
+#    reversals, gain changes); the AVR harness makes the host model's steps at their times, with the
+#    speed band of hc_gate_setup.h and with the table on at every speed (FTS_HC_ALWAYS).
+evhc=$(make -s evhc_test 2>&1 | tail -1); echo "== event stepping with harmonic compensation"; echo "$evhc"
+case "$evhc" in *" 0 violations") ;; *) echo "FAIL event stepping with harmonic compensation"; fail=1;; esac
+echo "" >> "$sum"; echo "Event stepping with harmonic compensation, host test: $evhc" >> "$sum"
+echo "" >> "$sum"; echo "| path, event stepping + compensation (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for opt in "" "-DFTS_HC_ALWAYS"; do
+  for p in circle diag; do
+    rm -f out/simevhc_$p; make -s out/simevhc_$p HOSTEXTRA="$opt" >/dev/null || { echo "host build failed"; exit 1; }
+    host=ok
+    ./out/simevhc_$p 2 57 2 40.4 out/${p}_hostevhc.csv 2> out/${p}_hostevhc.err
+    grep -q "step counts exact" out/${p}_hostevhc.err || { echo "FAIL host $p event + compensation $opt"; host=FAIL; fail=1; }
+    rm -f out/avr_$p.elf
+    avr_out=$(EV_REPORT=1 AVREXTRA="-DFTS_EVENT -DFTS_HARMONICS -DFTS_HC_GATE_TEST $opt -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+    echo "== $p, event stepping + compensation $opt"; echo "$avr_out"
+    echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p event counters $opt"; fail=1; }
+    cmp_out=$(python3 host/compare_fine.py out/${p}_hostevhc.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+    echo "$cmp_out"
+    echo "$cmp_out" | python3 -c "
+import sys, re
+b = [float(x) for x in re.findall(r'([0-9.]+) % beyond', sys.stdin.read())]
+sys.exit(0 if all(x <= 0.5 for x in b) else 1)" || { echo "FAIL timing $p $opt"; fail=1; }
+    cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+    w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+    # limit 75 %: with the table on at every speed a 220 mm/s diagonal takes 73 % (about 3.3 us more per shifted step)
+    python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 75 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+    echo "| $p ${opt:+(at every speed)} | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+    rm -f out/avr_$p.elf
+  done
+done
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

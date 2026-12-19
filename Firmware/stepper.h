@@ -23,8 +23,40 @@
 
 #include "planner.h"
 
+#ifdef FTS_STEPPER
+// Time-sliced stepper with input shaping (fts_core.h). Print moves run on it, homing and
+// probing stay on the stock interrupt. Timer1 then has two users, so enabling and disabling
+// "the stepper interrupt" depends on which of them is active.
+void st_isr_enable();
+void st_isr_disable();
+#define ENABLE_STEPPER_DRIVER_INTERRUPT()  st_isr_enable()
+#define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
+
+// Planner: may the block that is being planned right now run on the time-sliced path?
+bool st_fts_block_allowed();
+// True while steps are still on their way to the motors although the planner is empty.
+bool st_fts_busy();
+#ifdef FTS_EVENT
+// M593: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
+void st_fts_ev_report();
+#endif
+// For the power panic handler, which runs from INT4 and may have interrupted the producer:
+// that producer never resumes, so let the next tick start a new one.
+void st_fts_after_isr_abort();
+// Switch the time-sliced path on or off for the blocks planned from now on.
+void st_fts_set_enabled(bool on);
+bool st_fts_enabled();
+// Harmonic compensation table of X or Y: 32 shifts in 1/256 step, see fts_core.h.
+// from/full/max: speeds in 1/256 step per ms between which the table fades in, and from which
+// it is off again (see fts_hc_gate). False = table too large.
+bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t full, uint16_t max);
+// Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
+// Returns false when a shaper does not fit (frequency too low); shaping is then off.
+bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
+#else
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  TIMSK1 |= (1<<OCIE1A)
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() TIMSK1 &= ~(1<<OCIE1A)
+#endif
 
 #ifdef ABORT_ON_ENDSTOP_HIT_FEATURE_ENABLED
 extern bool abort_on_endstop_hit;

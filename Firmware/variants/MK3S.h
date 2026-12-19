@@ -79,8 +79,11 @@
 #define TMC2130_HEND_XYZE_0_9 0
 #define TMC2130_TBL_XYZE_0_9  2
 
-#define TMC2130_SG_THRS_X_0_9 4
-#define TMC2130_SG_THRS_Y_0_9 5 // Increased from 4 for OMC with 9mm belt
+// 0 since test build 8 (was 4 and 5). Measured on the printer with OMC 17HM15-0904S motors: no
+// stall signal in free moves and zigzags up to 200 mm/s at 3, 0 and -3; first false signals at
+// -6 (X) and -10 (Y). Whether 0 catches a real collision is not tested yet.
+#define TMC2130_SG_THRS_X_0_9 0
+#define TMC2130_SG_THRS_Y_0_9 0
 #define TMC2130_SG_THRS_Z_0_9 4
 #define TMC2130_SG_THRS_E_0_9 3
 

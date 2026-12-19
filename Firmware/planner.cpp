@@ -1070,6 +1070,10 @@ Having the real displacement of the head, we can calculate the total movement le
 
   // Reset the block flag.
   block->flag = 0;
+#ifdef FTS_STEPPER
+  if (st_fts_block_allowed())
+      block->flag = BLOCK_FLAG_FTS;
+#endif
 
   if (plan_reset_next_e_sched)
   {

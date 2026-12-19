@@ -63,6 +63,9 @@
 #include "planner.h"
 #include "host.h"
 #include "stepper.h"
+#ifdef FTS_STEPPER
+#include "fts_shapers.h"
+#endif
 #include "temperature.h"
 #include "fancheck.h"
 #include "motion_control.h"
@@ -1563,8 +1566,10 @@ void setup()
           lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_Z_CALIBRATION_FLOW));
       } else {
           // warn about other important steps individually
+#ifndef SKIP_LIVE_Z_NOTICE // test builds: do not block start-up (and the serial line) on this notice
           if (!calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
               lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+#endif //SKIP_LIVE_Z_NOTICE
 #ifdef THERMAL_MODEL
           if (!calibration_status_get(CALIBRATION_STATUS_THERMAL_MODEL) && thermal_model_enabled())
               lcd_show_fullscreen_message_and_wait_P(_T(MSG_TM_NOT_CAL));
@@ -1630,6 +1635,9 @@ void setup()
 #endif //UVLO_SUPPORT
 
   fCheckModeInit();
+#ifdef FTS_STEPPER
+  fts_shaper_load();
+#endif //FTS_STEPPER
   KEEPALIVE_STATE(NOT_BUSY);
 #ifdef WATCHDOG
   wdt_enable(WDTO_4S);
@@ -1911,6 +1919,126 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
     feedmultiply = original_feedmultiply;
     previous_millis_cmd.start();
 }
+
+#ifdef FTS_STEPPER
+uint8_t fts_shaper_type = 0;
+float fts_shaper_freq[2] = { 0, 0 };
+
+// Sends the shaper settings to the stepper.
+void fts_shaper_apply() {
+    if (!st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
+                           fts_shaper_freq[Y_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[Y_AXIS])) {
+        SERIAL_ERROR_START;
+        SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
+    }
+}
+
+// Stored settings (M500, Settings menu): enable 0/1, type, X and Y in 0.1 Hz (0 = none, else 5 to 500 Hz).
+// Blank (0xFF) or out of range values mean no shaper and the default S.
+void fts_shaper_store() {
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, st_fts_enabled() ? 1 : 0);
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_TYPE, fts_shaper_type);
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
+                                  (uint16_t)constrain(lroundf(fts_shaper_freq[axis] * 10), 0, 5000));
+}
+
+void fts_shaper_load() {
+    // Each field is checked on its own, so one bad value does not discard the others.
+    const uint8_t en = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_ENABLE);
+    const uint8_t type = eeprom_read_byte((uint8_t*)EEPROM_FTS_SHAPER_TYPE);
+    const bool had_shaper = fts_shaper_freq[X_AXIS] > 0 || fts_shaper_freq[Y_AXIS] > 0;
+    bool stored = en <= 1;
+    fts_shaper_type = type <= FTS_SHAPER_3HUMP_EI ? type : 0;
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const uint16_t f = eeprom_read_word((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y));
+        const bool ok = f >= 50 && f <= 5000;
+        fts_shaper_freq[axis] = ok ? f * 0.1f : 0;
+        stored |= ok;
+    }
+    // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
+    if (en <= 1) st_fts_set_enabled(en == 1);
+    // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
+    if (stored || had_shaper) fts_shaper_apply();
+}
+
+void fts_shaper_print() {
+    printf_P(PSTR("%SInput shaping:\n%S  M593 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+             fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
+}
+
+inline void gcode_M593() {
+    bool changed = false;
+    if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
+    // Values that could not be stored are refused: type 0 to 6, frequency 0 (none) or 5 to 500 Hz
+    if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_3HUMP_EI) { fts_shaper_type = t; changed = true; } }
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        if (code_seen(axis_codes[axis])) {
+            const float f = code_value();
+            if (f == 0 || (f >= 5 && f <= 500)) { fts_shaper_freq[axis] = f; changed = true; }
+        }
+    if (changed) fts_shaper_apply();
+    SERIAL_ECHO_START;
+    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
+             (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
+#ifdef FTS_EVENT
+    st_fts_ev_report();
+#endif
+}
+
+#ifdef FTS_HARMONICS
+// M594: harmonic compensation of the motor's torque ripple (experimental, not stored).
+//   M594 X|Y [A<1/1000 step>] [B<deg>] [C<1/1000 step>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]
+// The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
+// angle of the motor read from the driver. R1 = the angle falls with rising position.
+// The shift fades in between the axis speeds F and S and is off again from H on (0 = no
+// limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
+// Without X or Y it only reports. Only for axes at 8 microsteps. Send it again after homing:
+// homing with the driver's own step commands is not tracked.
+static int16_t fts_hc_par[2][4];
+static uint8_t fts_hc_rev;
+static uint8_t fts_hc_spd[2][3]; // F, S, H in mm/s
+
+inline void gcode_M594() {
+    st_synchronize();
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
+        if (code_seen(axis_codes[axis])) {
+            if (tmc2130_get_res(axis) != 8) {
+                // the table is one electrical period of 32 steps
+                SERIAL_ERROR_START;
+                SERIAL_ERRORLNPGM("M594 needs 8 microsteps on this axis");
+                continue;
+            }
+            int16_t *par = fts_hc_par[axis];
+            if (code_seen('A')) par[0] = code_value_short();
+            if (code_seen('B')) par[1] = code_value_short();
+            if (code_seen('C')) par[2] = code_value_short();
+            if (code_seen('D')) par[3] = code_value_short();
+            if (code_seen('R')) { if (code_value_uint8()) fts_hc_rev |= _BV(axis); else fts_hc_rev &= ~_BV(axis); }
+            // speeds are kept in a byte: anything above 255 mm/s is taken as 255
+            for (uint8_t k = 0; k < 3; ++k)
+                if (code_seen("FSH"[k])) fts_hc_spd[axis][k] = (uint8_t)constrain(code_value_short(), 0, 255);
+            const float mag_per_mm_s = cs.axis_steps_per_mm[axis] * 0.256f;
+            int8_t d[32];
+            for (uint8_t j = 0; j < 32; ++j) {
+                int16_t m = 32 * j + 16;
+                if (fts_hc_rev & _BV(axis)) m = -m;
+                const float t = (float)(int16_t)(mscnt + m) * (2 * M_PI / 1024);
+                const float v = par[0] * sin(t + par[1] * (M_PI / 180)) + par[2] * sin(2 * t + par[3] * (M_PI / 180));
+                d[j] = (int8_t)lround(constrain(v, -400, 400) * 0.256f);
+            }
+            if (!st_fts_set_harmonics(axis, d, (uint16_t)(fts_hc_spd[axis][0] * mag_per_mm_s),
+                    (uint16_t)(fts_hc_spd[axis][1] * mag_per_mm_s), (uint16_t)(fts_hc_spd[axis][2] * mag_per_mm_s))) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("Harmonic compensation too large"); }
+        }
+        SERIAL_ECHO_START;
+        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d F%u S%u H%u MSCNT %u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
+                 fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, fts_hc_spd[axis][0], fts_hc_spd[axis][1],
+                 fts_hc_spd[axis][2], mscnt);
+    }
+}
+#endif //FTS_HARMONICS
+#endif //FTS_STEPPER
 
 #ifdef LIN_ADVANCE
    /**
@@ -3833,6 +3961,7 @@ void process_commands()
         - CRASH RECOVER
         - CRASH_CANCEL
         - TMC_SET_WAVE
+        - TMC_SET_WALG
         - TMC_SET_STEP
         - TMC_SET_CHOP
     */
@@ -3875,6 +4004,44 @@ void process_commands()
 				uint8_t fac = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
 				tmc2130_set_wave(axis, 247, fac);
 			}
+		}
+
+    // ### TMC_SET_WALG
+    // Wave algorithm for the following TMC_SET_WAVE_ commands, until the next restart and
+    // without touching the EEPROM: 0 = stock, 1 = constant torque, 254 = back to the stored one
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_WALG"), 8) == 0)
+		{
+			const uint8_t alg = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 12, NULL, 10);
+			tmc2130_wave_algorithm_override = alg ? alg : TMC2130_WAVE_ALGORITHM_DEFAULT;
+		}
+
+    // ### TMC_SG_START_<axis>, TMC_SG_STOP, TMC_SET_SGT_<axis>
+    // Test commands for crash detection: average and lowest stallGuard reading between
+    // START and STOP, and the stallGuard threshold until the next restart.
+    // --------------------
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_START_"), 9) == 0)
+		{
+			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 13);
+			axis = (axis == 'E')?3:(axis - 'X');
+			if (axis < 4) tmc2130_sg_measure_start(axis);
+		}
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_STOP"), 7) == 0)
+		{
+			const uint16_t mn = tmc2130_sg_measure_min;
+			const uint16_t avg = tmc2130_sg_measure_stop();
+			CRITICAL_SECTION_START;
+			const uint16_t isr_count = tmc2130_sg_measure_isr; // written by the stepper interrupt
+			CRITICAL_SECTION_END;
+			printf_P(PSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), avg, mn,
+				tmc2130_sg_measure_min_tstep, tmc2130_sg_measure_zero, tmc2130_sg_measure_valid, tmc2130_sg_measure_diag,
+				isr_count, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
+		}
+		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_SGT_"), 8) == 0)
+		{
+			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 12);
+			axis = axis - 'X';
+			if (axis < 3) tmc2130_set_sg_thr(axis, (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 13, NULL, 10));
 		}
 
     // ### TMC_SET_STEP_
@@ -6933,6 +7100,9 @@ void process_commands()
     case 500:
     {
         Config_StoreSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_store();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -6947,6 +7117,9 @@ void process_commands()
     case 501:
     {
         Config_RetrieveSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_load();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -6961,6 +7134,12 @@ void process_commands()
     case 502:
     {
         Config_ResetDefault();
+#ifdef FTS_STEPPER
+        st_fts_set_enabled(true);
+        fts_shaper_type = 0;
+        fts_shaper_freq[X_AXIS] = fts_shaper_freq[Y_AXIS] = 0;
+        fts_shaper_apply();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -6975,6 +7154,9 @@ void process_commands()
     case 503:
     {
         Config_PrintSettings();
+#ifdef FTS_STEPPER
+        fts_shaper_print();
+#endif //FTS_STEPPER
     }
     break;
 
@@ -7567,6 +7749,30 @@ void process_commands()
         gcode_M900();
     break;
 #endif
+
+#ifdef FTS_STEPPER
+    /*!
+    ### M593 - Input shaping (time-sliced stepper)
+    Without parameters prints the current settings. M500 stores them, M501 loads them, M502 resets them (S1, no shaper).
+    #### Usage
+
+        M593 [ S | T | X | Y ]
+
+    #### Parameters
+    - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
+    - `T` - Shaper type for X and Y: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI
+    - `X` - Resonance frequency of the X axis in Hz
+    - `Y` - Resonance frequency of the Y axis in Hz
+    */
+    case 593:
+        gcode_M593();
+    break;
+#ifdef FTS_HARMONICS
+    case 594:
+        gcode_M594();
+    break;
+#endif //FTS_HARMONICS
+#endif //FTS_STEPPER
 
     /*!
     ### M907 - Set digital trimpot motor current in mA using axis codes <a href="https://reprap.org/wiki/G-code#M907:_Set_digital_trimpot_motor">M907: Set digital trimpot motor</a>
