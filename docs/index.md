@@ -35,7 +35,7 @@ See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning]
 | Pressure advance, same K as Linear Advance 1.5 | `M900 K`, Tune menu | Sim only |
 | Power panic, pause and crash resume on the new stepper | automatic | Sim only |
 | Exact step timing, no 62.5 µs grid (`FTS_EVENT`) | build option | On the printer (motion and sound tests, no print yet) |
-| Tone cancelling of the motors' torque ripple (`FTS_HARMONICS`) | `M594` | On the printer (Y axis) |
+| Tone cancelling of the motors' torque ripple (`FTS_HARMONICS`) | `M594`, Settings > Input shaping | On the printer (Y axis) |
 
 See [Input shaping](input-shaping.md), [Pressure advance](pressure-advance.md) and
 [Quieter motors](quiet-motors.md).

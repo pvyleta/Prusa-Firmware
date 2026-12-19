@@ -83,6 +83,11 @@ void fts_shaper_apply();
 void fts_shaper_store();
 void fts_shaper_load();
 void fts_shaper_print();
+#ifdef FTS_HARMONICS
+// Tone cancelling (M594): on/off as in the Settings menu, applied and stored right away
+bool fts_hc_enabled();
+void fts_hc_set_enabled(bool on);
+#endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 
 #define SERIAL_ERROR_START (serialprintPGM(errormagic))

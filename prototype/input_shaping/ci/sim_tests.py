@@ -26,6 +26,11 @@ and checks what can be checked without a printer:
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
+  - tone cancelling (--harm, --fineharm, --eventharm): the M594 table stays in line with the
+    motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27);
+  - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
+    Settings > Input shaping > Tone cancel toggle; blank EEPROM: off with the measured defaults,
+    garbage: defaults for the bad values only;
   - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
     on the event builds M593 after each pass reports no time line shift and the latest boundary
     within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
@@ -104,6 +109,10 @@ for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
 for b in ('fine', 'fineharm', 'event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
+for b in ('harm', 'fineharm', 'eventharm'):
+    RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
+for b in ('harm', 'eventharm'):
+    RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
 
 results = []   # (section, check, ok, detail)
@@ -410,6 +419,41 @@ def main():
         check('tick', '%s: no pause in %d passes' % (b, want - 1), len(reps) == want and shifts == 0 and worst <= 100 and reps[0][2] <= 300,
               '%d reports, %d time line shifts, %d late steps, latest tick boundary %d us in the passes (%d us in the setup)'
               % (len(reps), shifts, late, worst, reps[0][2] if reps else 0))
+
+    # --- M594 keeps its table in line with the motor over homing (issue 27) ---
+    for b in ('harm', 'fineharm', 'eventharm'):
+        n = b + '_hchome'
+        if n not in done: continue
+        reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', log(n))
+        # reports 1, 2 come from M594 X and M594 Y (the second axis was not set in the first); then
+        # after a move, after G28 X Y, after a move, after G28 X and a move
+        late = reps[3:]
+        bad = ['%s report %d: index %s, MSCNT gives %s' % (r[0], 1 + (k + 3) // 2, r[2], r[3])
+               for k, r in enumerate(late) if r[2] != r[3]]
+        check('harm', '%s: M594 table follows the motor over G28' % b, len(reps) == 12 and not bad,
+              '; '.join(bad) or '%d reports, index = MSCNT in all' % len(late) if len(reps) == 12 else '%d reports' % len(reps))
+
+    # --- M594 settings: EEPROM (M500 / M501), Settings menu, blank and garbage EEPROM ---
+    for b in ('harm', 'eventharm'):
+        n = b + '_hcset'
+        if n not in done: continue
+        L = log(n)
+        rep = re.findall(r'M594 (E\d [XY] A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
+        dx, dy = 'X A0 B0 C99 D171 R0', 'Y A0 B0 C100 D8 R1'
+        want = [('E0 ' + dx, 'E0 ' + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E1 X A0 B0 C60 D90 R0', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E1 X A0 B0 C400 D-360 R1', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy), ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy),
+                ('E1 X A0 B0 C99 D90 R0', 'E1 ' + dy)]
+        want = [w for p in want for w in p]
+        rep += [''] * (len(want) - len(rep))
+        for what, i in (('blank EEPROM: off, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
+                        ('C500 D-400 clamped to C400 D-360', [10, 11]), ('stored settings kept over a reset', [12, 13]),
+                        ('Settings menu: Tone cancel off, stored', [14, 15, 16, 17]),
+                        ('garbage EEPROM: defaults for the bad values only', [18, 19])):
+            check('eeprom', '%s: M594 %s' % (b, what), all(rep[k] == want[k] for k in i),
+                  ', '.join(rep[k] or 'missing' for k in i))
+        check('eeprom', '%s: M503 lists M594' % b, 'M594 E1 X A0 B0 C50 D90 R0\n' in L.replace('.\n', '\n'))
 
     # --- M593 settings and their EEPROM bytes ---
     if 'fts_settings' in done:

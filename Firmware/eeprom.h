@@ -424,6 +424,9 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0C0D 3085 | uint8   | EEPROM_FTS_SHAPER_TYPE                | 00h - 06h    | ffh 255 (= none)      | Shaper type (M593 T), see fts_shapers.h           | M500, LCD    | D3 Ax0c0d C1
 | 0x0C0B 3083 | uint16  | EEPROM_FTS_SHAPER_X                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper X frequency (M593 X) in 0.1 Hz             | M500, LCD    | D3 Ax0c0b C2
 | 0x0C09 3081 | uint16  | EEPROM_FTS_SHAPER_Y                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper Y frequency (M593 Y) in 0.1 Hz             | M500, LCD    | D3 Ax0c09 C2
+| 0x0C08 3080 | uint8   | EEPROM_FTS_HC_ENABLE                  | 00h/01h      | ffh 255 (= off)       | Tone cancelling (M594 E): __off__ / on            | M500, LCD    | D3 Ax0c08 C1
+| 0x0C07 3079 | uint8   | EEPROM_FTS_HC_REV                     | 00h - 03h    | ffh 255 (= default)   | Tone cancelling R flag, bit 0 X, bit 1 Y          | M500         | D3 Ax0c07 C1
+| 0x0BF7 3063 | int16   | EEPROM_FTS_HC_PAR                     | see M594     | ff ffh (= default)    | Tone cancelling X A B C D, Y A B C D, sign flipped| M500         | D3 Ax0bf7 C16
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -691,13 +694,17 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_FTS_SHAPER_TYPE (EEPROM_FTS_SHAPER_ENABLE - 1) // uint8: 0 to 6, see fts_shapers.h
 #define EEPROM_FTS_SHAPER_X (EEPROM_FTS_SHAPER_TYPE - 2) // uint16: X frequency in 0.1 Hz, 0 or 50 to 5000
 #define EEPROM_FTS_SHAPER_Y (EEPROM_FTS_SHAPER_X - 2) // uint16: Y frequency in 0.1 Hz, 0 or 50 to 5000
+// Tone cancelling M594 (FTS_HARMONICS builds only use these)
+#define EEPROM_FTS_HC_ENABLE (EEPROM_FTS_SHAPER_Y - 1) // uint8: 0/1, else off
+#define EEPROM_FTS_HC_REV (EEPROM_FTS_HC_ENABLE - 1) // uint8: R of X in bit 0, of Y in bit 1
+#define EEPROM_FTS_HC_PAR (EEPROM_FTS_HC_REV - 16) // 8 x int16 with the sign bit flipped: X A B C D, Y A B C D; A, C -400..400, B, D -360..360
 #ifdef __cplusplus
 static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay where the printer's other firmware line keeps them.");
 static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
 #endif
 
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_FTS_SHAPER_Y
+#define EEPROM_LAST_ITEM EEPROM_FTS_HC_PAR
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!
