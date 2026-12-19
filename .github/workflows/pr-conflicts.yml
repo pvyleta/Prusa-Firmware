@@ -74,18 +74,21 @@ jobs:
         pr: ${{ fromJSON(needs.check.outputs.resolve) }}
     concurrency:
       group: pr-conflicts-resolve-${{ matrix.pr }}
+    # The push goes through the App's token; the workflow token only reads and comments, and it is not in the Claude
+    # step's environment.
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
       issues: write
       id-token: write # the action exchanges it for the Claude GitHub App's token, which pushes
     env:
-      GH_TOKEN: ${{ github.token }}
       PR: ${{ matrix.pr }}
     steps:
       # A run queued behind another for the same pull request finds the label when that one handed over.
       - name: Read the pull request
         id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '
             "head=\(.head.ref)\nsha=\(.head.sha)\nbase=\(.base.ref)",
@@ -96,13 +99,13 @@ jobs:
           ref: ${{ steps.pr.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Take the script from the base branch
+      # From the commit this workflow runs from, which has it: a stacked pull request's base may be older.
+      - name: Take the script from the pushed commit
         if: steps.pr.outputs.skip != 'true'
-        env:
-          BASE: ${{ steps.pr.outputs.base }}
         run: |
-          git fetch --quiet --no-tags origin "$BASE"
-          git show "origin/$BASE:$SCRIPT" >"$RUNNER_TEMP/pr_conflicts.sh"
+          git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:$SCRIPT" >"$RUNNER_TEMP/script.tmp"
+          mv "$RUNNER_TEMP/script.tmp" "$RUNNER_TEMP/pr_conflicts.sh"
       - name: Merge the base in
         if: steps.pr.outputs.skip != 'true'
         id: merge
@@ -114,6 +117,7 @@ jobs:
             echo "::error::The branch moved since the check; the next event checks it again."
             exit 1
           fi
+          git fetch --quiet --no-tags origin "$BASE"
           git -c user.name=merge -c user.email=merge@localhost merge --no-ff --no-commit "origin/$BASE" || true
           files=$(git diff --name-only --diff-filter=U)
           if [[ -z "$files" ]]; then
@@ -157,6 +161,7 @@ jobs:
       - name: Report, or hand over to the pull request's owner
         if: always() && steps.pr.outcome == 'success' && steps.pr.outputs.skip != 'true' && !(steps.merge.outcome == 'success' && steps.merge.outputs.files == '')
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULT: ${{ steps.claude.outputs.structured_output }}
           SHA: ${{ steps.pr.outputs.sha }}
           BASE: ${{ steps.pr.outputs.base }}
@@ -171,6 +176,7 @@ jobs:
           elif [[ "$now" != "$SHA" ]]; then
             echo "::notice::The branch moved while this ran; the push that moved it is checked again."
           else
+            # Fails the job when the script step did not run: a red run is seen, a silent one is not.
             bash "$RUNNER_TEMP/pr_conflicts.sh" flag "$PR" "This pull request conflicts with \`$BASE\`, and the automatic resolution did not push ([run]($RUN)). Merge \`$BASE\` into the branch, resolve the conflicts and push. The \`conflict\` label comes off once it merges cleanly.${summary:+
 
           Why: $summary}"
