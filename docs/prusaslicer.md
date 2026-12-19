@@ -13,8 +13,18 @@ fork's own printer profile adds what the new features need from the slicer:
   `M74 W0` in the start G-code. `M74` needs a build with `ACCEL_ADXL345` and `FTS_STEPPER`; other builds
   answer `Unknown command` on the serial line and print on. Without `M74` (stock profile) the weight is 0,
   and homing sets it back to 0.
-- **Machine limits** 2,500 mm/s² for X / Y and for extruding moves (stock profile: 1,000 and 1,250), 200 mm/s and 8 mm/s jerk as in stock. Silent
-  mode keeps the stock 960 mm/s² and 100 mm/s.
+- **Machine limits** 4,000 mm/s² for X and 3,000 for Y (the heavier bed), 4,000 for extruding and
+  travel moves (stock profile: 1,000 and 1,250), 200 mm/s and 8 mm/s jerk as in stock. The firmware
+  accepts more than 2,500 only in `FTS_STEPPER` builds; other builds cap X and Y at 2,500, as stock does.
+  Silent mode keeps the stock 960 mm/s² and 100 mm/s.
+
+- **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
+  *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 2,500 for the outer wall,
+  2,000 for top surfaces, 1,000 for bridges and 800 for the first layer (the firmware limits each axis to
+  its machine limit, so Y moves stay at 3,000), the outer wall at 100 mm/s, aligned seams, and a
+  15 mm³/s flow limit (the filament profile's own limit still applies: Generic PETG is 8). Meant for
+  `FTS_STEPPER` builds, where input shaping should damp ringing at these accelerations (not yet checked
+  in a print).
 
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
 stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
@@ -28,7 +38,8 @@ printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 
 1. Download `MK3S_PRO_PrusaSlicer.ini` from the release of the firmware you flash, or from
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. Select the printer *Original Prusa i3 MK3S PRO*. If you print through PrusaLink or OctoPrint,
+3. The import selects the printer *Original Prusa i3 MK3S PRO* and the print preset *0.30mm FAST @MK3S PRO*;
+   pick another print preset for slower, finer prints. If you print through PrusaLink or OctoPrint,
    add the printer again as a physical printer with this preset.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under

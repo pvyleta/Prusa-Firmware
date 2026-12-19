@@ -106,6 +106,8 @@ RUNS = {
     'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
     'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
     'fts_settings': ('fts', 'm593_settings.txt', []),
+    'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
+    'fts_menuedit': ('fts', 'm593_menu_edit.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
@@ -125,6 +127,8 @@ RUNS = {
     'stock_namecus': ('stock', 'name_custom.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
+    'stock_acccap': ('stock', 'accel_cap.txt', []),
+    'fts_acccap':  ('fts', 'accel_cap.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -149,7 +153,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'calib': 25}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'calib': 25}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -633,6 +637,19 @@ def main():
             check('eeprom', 'M593 ' + what, all(rep[k] == want[k] for k in i),
                   ', '.join(rep[k] or 'missing' for k in i))
         check('eeprom', 'M503 lists M593', 'M593 S1 T2 X57.0 Y40.4' in log('fts_settings'))
+    # m593_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M593 X55.5 Y45 + M500
+    # (as the calibration M957 saves while the menu stays open), the menu left: the menu must not
+    # write its stale 40/30 back, before or after a reset
+    if 'fts_menuopen' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
+        check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
+              rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
+    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 43: the M593 sent after
+    # the edit wins (the menu shows it and stores nothing over it)
+    if 'fts_menuedit' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuedit'))
+        check('eeprom', 'M593 after an Hz edit in the open menu is kept on leaving it',
+              rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
     if 'fts_garbage' in done and 'stock_print' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))
         check('eeprom', 'garbage EEPROM: no shaper', rep == ['S1 T0 X0.0 Y0.0'], ', '.join(rep) or 'no report')
@@ -806,6 +823,12 @@ def main():
         m = re.search(r'ADXL345 result (\d+)', log('daily_adxl'))
         check('gcode', 'M955 at start-up: MMU UART off, sensor pins free', bool(m) and m.group(1) in ('2', '3'),
               'M955 result %s (2 or 3 = bus used, no sensor; 1 = pins held by UART2)' % (m.group(1) if m else 'none'))
+    # --- X/Y acceleration cap: M201 X5000 Y3000, M500, M501; normal mode caps at 4000 with FTS_STEPPER, 2500 on stock,
+    # stealth at 960 on both (NORMAL_MAX_ACCEL_XY, SILENT_MAX_ACCEL_XY in variants/MK3S.h) ---
+    for n, want in (('stock_acccap', ((2500, 2500), (960, 960))), ('fts_acccap', ((4000, 3000), (960, 960)))):
+        if n in runs:
+            got = tuple((int(x), int(y)) for x, y in re.findall(r'M201 X(\d+) Y(\d+)', log(n))[-2:])
+            check('gcode', '%s: M201 X/Y cap, normal and stealth' % n, got == want, '%s (want %s)' % (got, want))
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)

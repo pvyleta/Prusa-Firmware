@@ -1983,9 +1983,10 @@ static void gcode_M74() {
     if (!code_seen('W')) printf_P(PSTR("M74 W%u M%u: Y %.1f Hz\n"), fts_bed_g, fts_carriage_g, (double)fts_y_now);
 }
 
-// M957 [W<g>]: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
-// X and Y, moves to the bed centre, sweeps X with the sensor on the extruder and Y with it on the
-// bed (the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
+// M957 [X|Y|W<g>]: input shaper calibration (LCD wizard, also Settings > Input shaping > Calibrate,
+// Calibrate X, Calibrate Y). Homes X and Y (and Z if not homed yet), lifts to 50 mm, moves to the bed
+// centre, sweeps X with the sensor on the extruder and Y with it on the bed (X or Y: that axis only;
+// the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
 // method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
 static void gcode_M957() {

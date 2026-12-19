@@ -37,6 +37,13 @@ height during that move instead of before it. Going down to the bed and the meas
 stock stepper. In the MK404 simulator a 7x7 `G80` on a calibrated printer takes 37.6 s instead of 44.1 s,
 with the same mesh and the same probe positions as stock.
 
+## Acceleration limit
+
+`FTS_STEPPER` builds accept up to 4,000 mm/s² for X and Y in `M201` (stock and other builds: 2,500).
+Stock stays at 2,500 because higher accelerations ring; the shaper takes that out. The default stays
+1,000 until the slicer or `M201` raises it. Whether the motors keep their steps at 4,000, and how crash
+detection behaves there, has not been tested on the printer yet. Silent mode stays at 960 mm/s².
+
 ## Setting it up
 
 1. Measure the resonance frequency of X and Y. The firmware cannot read an accelerometer itself; one way

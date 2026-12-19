@@ -4701,13 +4701,14 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
 #ifdef FTS_STEPPER
 // Input shaper settings: changes are applied and stored right away.
 static int16_t fts_menu_hz[2]; // whole Hz while the menu is open
+static int16_t fts_menu_hz0[2]; // what they were before any edit here
 static void lcd_fts_shaper_menu();
 
 // Called on every pass of the Settings menu, so the shaper menu always opens with the current
 // frequencies, also after an abandoned edit or an M593 in between.
 static void lcd_fts_shaper_load() {
-    fts_menu_hz[X_AXIS] = (int16_t)lroundf(fts_shaper_freq[X_AXIS]);
-    fts_menu_hz[Y_AXIS] = (int16_t)lroundf(fts_shaper_freq[Y_AXIS]);
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
+        fts_menu_hz[axis] = fts_menu_hz0[axis] = (int16_t)lroundf(fts_shaper_freq[axis]);
 }
 
 static void lcd_fts_shaper_on_toggle() {
@@ -4728,8 +4729,9 @@ static void lcd_fts_hc_toggle() { fts_hc_set_enabled(!fts_hc_enabled()); }
 static void lcd_fts_shaper_menu_save() {
     bool changed = false;
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
-        // a frequency with decimals set by M593 is kept unless the whole Hz was edited here
-        if (fts_menu_hz[axis] != (int16_t)lroundf(fts_shaper_freq[axis])) {
+        // only an axis edited here: the calibration (M957) or M593 may have set a new frequency
+        // while the menu was open, and a frequency with decimals is kept unless edited here
+        if (fts_menu_hz[axis] != fts_menu_hz0[axis]) {
             if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < FTS_SHAPER_FREQ_MIN) fts_menu_hz[axis] = FTS_SHAPER_FREQ_MIN;
             fts_shaper_freq[axis] = fts_menu_hz[axis];
             changed = true;
@@ -4745,6 +4747,13 @@ static void lcd_fts_shaper_menu() {
     static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
     for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
+    // show what the calibration (M957) or M593 set while the menu is open: it wins over an edit
+    // made here before it
+    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+        const int16_t hz = (int16_t)lroundf(fts_shaper_freq[axis]);
+        if (fts_menu_hz[axis] == fts_menu_hz0[axis] || hz != fts_menu_hz0[axis])
+            fts_menu_hz[axis] = fts_menu_hz0[axis] = hz;
+    }
     MENU_BEGIN();
     ON_MENU_LEAVE(
         lcd_fts_shaper_menu_save();
