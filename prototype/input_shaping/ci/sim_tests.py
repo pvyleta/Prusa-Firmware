@@ -22,6 +22,8 @@ and checks what can be checked without a printer:
     by name and by time;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
+  - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
+    values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -84,6 +86,10 @@ RUNS = {
     'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
     'stock_crarc': ('stock', 'crash_arc.txt', []),
     'fts_crarc':   ('fts', 'crash_arc.txt', [MZV]),
+    'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
+    'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
+    'stock_tmcff': ('stock', 'tmc_blank.txt', []),
+    'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -91,6 +97,7 @@ for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
 
 results = []   # (section, check, ok, detail)
+symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
 def check(section, name, ok, detail=''):
     results.append((section, name, bool(ok), detail))
     print('%s  %-10s %-45s %s' % ('PASS' if ok else 'FAIL', section, name, detail), flush=True)
@@ -163,7 +170,7 @@ def run(name, hexes, mk404):
         if test in SCRIPTS:
             lines = SCRIPTS[test](d, mk404)
         else:
-            lines = open(os.path.join(MK, 'tests', test)).read().splitlines()
+            lines = open(os.path.join(MK, 'tests', test)).read().format(**symbols.get(build, {})).splitlines()
         i = next(k for k, l in enumerate(lines) if l.startswith('Board::WaitMs')) + 1
         for g in reversed(setup):
             lines[i:i] = ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)']
@@ -250,6 +257,7 @@ def main():
         nm = subprocess.run([tool('nm'), e], capture_output=True, text=True).stdout
         m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
         heap[b] = int(m.group(1), 16) & 0xFFFF if m else 0x200 + ram
+        symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
 
@@ -491,6 +499,23 @@ def main():
         ok = skipped <= 0.1 and replayed <= 0.1 and e0 - 0.02 <= es <= e1 + 0.02
         check('power', '%s: resumes in the move it stopped in' % n, ok,
               '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
+
+    # --- motor currents and chopper config from EEPROM ---
+    # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (an iRun above 31 or 0, which the
+    # menu never writes, keeps its default; the valid iHold next to it is used) and
+    # X chopper toff 3, hstr 5, hend 1, tbl 2, sync 5 (bytes d3 b0); tmc_blank.txt stores none.
+    # M913 prints hold and run current per axis (the log shows its tabs as dots); D2 dumps tmc2130_chopper_config (4 x 2 bytes).
+    want = {'tmcee': ({'X': (20, 22), 'Y': (24, 24), 'Z': (20, 34), 'E': (10, 30)}, 'd3 b0'),
+            'tmcff': ({'X': (16, 16), 'Y': (20, 20), 'Z': (34, 34), 'E': (30, 30)}, 'd3 10')}
+    for n in [n for n in runs if n.split('_')[1] in want]:
+        L = log(n)
+        cur, chop = want[n.split('_')[1]]
+        got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
+        m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
+        x = m.group(1) if m else None
+        check('eeprom', '%s: %s' % (n, 'stored values, out-of-range Z and E iRun ignored' if 'tmcee' in n else 'blank: defaults'),
+              got == cur and x == chop, 'M913 H/R %s, X chopper %s (want %s, %s)' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none', x,
+              ' '.join('%s%d/%d' % ((a,) + v) for a, v in cur.items()), chop))
 
     # --- stack ---
     for b in elfs:
