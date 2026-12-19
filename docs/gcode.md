@@ -17,7 +17,7 @@ menu stores the same settings.
 | `M900` | `K` | Pressure advance on the new stepper, Linear Advance 1.5 on the stock one |
 | `M594` | `X\|Y`, `A` / `B` 1st harmonic amplitude (1/1000 step) / phase (°), `C` / `D` 2nd harmonic, `R1` angle falls with position, `F` `S` `H` speed band in mm/s | `FTS_HARMONICS` builds, RAM, 8 microsteps only, resend after homing |
 | `M955` | | `ACCEL_ADXL345` builds. Checks the ADXL345 on P3 (MMU row: pin 1 5 V, 3 SCL, 5 SDA, 7 GND): prints one sample in 1/256 g (Z about 256 lying flat) and the result (0 OK, 1 MMU UART on: after the MMU has been used, turn it off and reboot, 2 no answer, 3 wrong device ID). |
-| `M957` | | `ACCEL_ADXL345` + `FTS_STEPPER` builds, also Settings > Input shaper > Calibrate. LCD wizard: homes X/Y, moves to the bed centre, measures X (sensor on the extruder), then Y (sensor on the bed), picks one shaper type and a frequency per axis with Klipper's method and saves them if you confirm (same EEPROM settings as M593 + M500). About 3 min. |
+| `M957` | | `ACCEL_ADXL345` + `FTS_STEPPER` builds, also Settings > Input shaper > Calibrate. LCD wizard: homes X/Y, moves to the bed centre, measures X (sensor on the extruder), then Y (sensor on the bed), picks the MZV frequency per axis with Klipper's method (MZV is Prusa's default on every printer), flags results outside 35-70 Hz, and saves them if you confirm (same EEPROM settings as M593 + M500). About 3 min. |
 
 ## Motor drivers
 

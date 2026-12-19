@@ -1,7 +1,7 @@
 // Host test of the shaper choice (Firmware/res_fit.c) against Klipper's method computed directly
 // in double (shaper_calibrate.py: fit_shaper with 0.2 Hz steps, find_best_shaper). For several
-// simulated responses the firmware's frequency per shaper type must score within 10 % of
-// Klipper's best for that type (scored the exact way), and both axes' pick must agree.
+// simulated responses the firmware's MZV frequency must score within 10 % of Klipper's best MZV
+// frequency (both scored the exact way), with smoothing within 1 % and vibrations within 2 points.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,37 +112,20 @@ int main(void)
     };
     const int nr = sizeof R / sizeof R[0];
     int fail = 0;
-    for (int c = 0; c < nr; c += 2) { // pairs: X = R[c], Y = R[c + 1]
-        res_fit_t fit[2][FTS_SHAPER_LAST];
-        double kfreq[2][7], ksc[2][7], ksm[2][7];
-        for (int ax = 0; ax < 2; ++ax) {
-            const resp_t *r = &R[c + ax];
-            double psd[RES_POINTS]; uint16_t amp[RES_POINTS];
-            make(r, psd, amp, 1 + c + ax);
-            res_fit(amp, RES_POINTS, fit[ax]);
-            printf("%s:\n", r->name);
-            for (int t = 1; t <= FTS_SHAPER_LAST; ++t) {
-                kfreq[ax][t] = klipper_fit(t, psd, &ksc[ax][t], &ksm[ax][t]);
-                double vb, sm;
-                const double f = fit[ax][t - 1].freq10 / 10.0, s = score(t, f, psd, &vb, &sm);
-                const double rel = s / ksc[ax][t];
-                printf("  type %d: firmware %5.1f Hz (vibrations %2u %%, smoothing %.3f) score %.5f; Klipper %5.1f Hz score %.5f vibr %.1f %% -> %+.1f %%\n",
-                       t, f, fit[ax][t - 1].vibr, fit[ax][t - 1].smooth, s, kfreq[ax][t], ksc[ax][t], 100 * vibr(t, kfreq[ax][t], psd), 100 * (rel - 1));
-                if (rel > 1.10) { printf("FAIL %s type %d: score %.1f %% worse than Klipper's\n", r->name, t, 100 * (rel - 1)); fail = 1; }
-                if (fabs(sm / fit[ax][t - 1].smooth - 1) > 0.01) { printf("FAIL smoothing %s type %d\n", r->name, t); fail = 1; }
-                if (fabs(vb * 100 - fit[ax][t - 1].vibr) > 2) { printf("FAIL vibrations %s type %d: %.1f vs %u %%\n", r->name, t, vb * 100, fit[ax][t - 1].vibr); fail = 1; }
-            }
-        }
-        // Klipper's pick on the sum of both axes
-        int kb = 0; double bs = 0, bm = 0;
-        for (int t = 1; t <= FTS_SHAPER_LAST; ++t) {
-            const double s = ksc[0][t] + ksc[1][t], m = ksm[0][t] + ksm[1][t];
-            if (!kb || s * 1.2 < bs || (s * 1.05 < bs && m * 1.1 < bm)) { kb = t; bs = s; bm = m; }
-        }
-        const int fb = res_pick(fit[0], fit[1]);
-        printf("pick for %s / %s: firmware type %d (X %.1f Hz, Y %.1f Hz), Klipper type %d (X %.1f, Y %.1f)\n", R[c].name, R[c + 1].name,
-               fb, fit[0][fb - 1].freq10 / 10.0, fit[1][fb - 1].freq10 / 10.0, kb, kfreq[0][kb], kfreq[1][kb]);
-        if (fb != kb) { printf("FAIL pick\n"); fail = 1; }
+    for (int c = 0; c < nr; ++c) {
+        const resp_t *r = &R[c];
+        double psd[RES_POINTS], ksc, ksm; uint16_t amp[RES_POINTS];
+        res_fit_t fit;
+        make(r, psd, amp, 1 + c);
+        res_fit(amp, RES_POINTS, &fit);
+        const double kf = klipper_fit(2, psd, &ksc, &ksm);
+        double vb, sm;
+        const double f = fit.freq10 / 10.0, sc = score(2, f, psd, &vb, &sm), rel = sc / ksc;
+        printf("%s: MZV firmware %5.1f Hz (vibrations %2u %%, smoothing %.3f) score %.5f; Klipper %5.1f Hz score %.5f vibr %.1f %% -> %+.1f %%\n",
+               r->name, f, fit.vibr, fit.smooth, sc, kf, ksc, 100 * vibr(2, kf, psd), 100 * (rel - 1));
+        if (rel > 1.10) { printf("FAIL %s: score %.1f %% worse than Klipper's\n", r->name, 100 * (rel - 1)); fail = 1; }
+        if (fabs(sm / fit.smooth - 1) > 0.01) { printf("FAIL smoothing %s\n", r->name); fail = 1; }
+        if (fabs(vb * 100 - fit.vibr) > 2) { printf("FAIL vibrations %s: %.1f vs %u %%\n", r->name, vb * 100, fit.vibr); fail = 1; }
     }
     printf("shaper choice: %s\n", fail ? "FAILED" : "ok");
     return fail;

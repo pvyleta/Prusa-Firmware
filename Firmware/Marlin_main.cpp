@@ -1944,16 +1944,11 @@ static void gcode_M955() {
 #ifdef FTS_EXCITE
 // M957: input shaper calibration (LCD wizard, also Settings > Input shaper > Calibrate). Homes
 // X and Y, moves to the bed centre, sweeps X with the sensor on the extruder and Y with it on the
-// bed (the response per Hz goes to the serial log), picks a shaper with Klipper's method and
-// saves it if confirmed.
-static void __attribute__((noinline)) res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]);
+// bed (the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
+// method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
 static void gcode_M957() {
-    res_fit_t fit[2][FTS_SHAPER_LAST]; // here: the AVR reaches only 63 bytes of a frame directly
-    res_wizard(fit);
-}
-
-static void res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]) {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
+    res_fit_t fit[2];
     lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on extruder"));
     gcode_G28(true, true, false);
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
@@ -1970,15 +1965,16 @@ static void res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]) {
             lcd_update_enable(true);
             return;
         }
-        res_fit(amp, RES_POINTS, fit[axis]);
+        res_fit(amp, RES_POINTS, &fit[axis]);
     }
-    const uint8_t t = res_pick(fit[X_AXIS], fit[Y_AXIS]);
-    const float fx = fit[X_AXIS][t - 1].freq10 * 0.1f, fy = fit[Y_AXIS][t - 1].freq10 * 0.1f;
-    printf_P(PSTR("Shaper %S X %.1f Y %.1f Hz\n"), fts_shaper_name(t), (double)fx, (double)fy);
+    const float fx = fit[X_AXIS].freq10 * 0.1f, fy = fit[Y_AXIS].freq10 * 0.1f;
+    printf_P(PSTR("MZV X %.1f Hz (%u %% left) Y %.1f Hz (%u %% left)\n"), (double)fx, fit[X_AXIS].vibr, (double)fy, fit[Y_AXIS].vibr);
+    // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
+    const bool odd = fx < 35 || fx > 70 || fy < 35 || fy > 70;
     lcd_clear();
-    lcd_printf_P(PSTR("%S X%.1f Y%.1f\nSave?"), fts_shaper_name(t), (double)fx, (double)fy);
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)fx, (double)fy, odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
-        fts_shaper_type = t;
+        fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = fx;
         fts_shaper_freq[Y_AXIS] = fy;
         st_fts_set_enabled(true);

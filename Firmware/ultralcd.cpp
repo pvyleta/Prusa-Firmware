@@ -4733,15 +4733,10 @@ static void lcd_fts_shaper_menu_save() {
     }
 }
 
-const char *fts_shaper_name(uint8_t type) {
+static void lcd_fts_shaper_menu() {
     static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
-    for (uint8_t i = 0; i < type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
-    return name;
-}
-
-static void lcd_fts_shaper_menu() {
-    const char *name = fts_shaper_name(fts_shaper_type);
+    for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
     MENU_BEGIN();
     ON_MENU_LEAVE(
         lcd_fts_shaper_menu_save();
