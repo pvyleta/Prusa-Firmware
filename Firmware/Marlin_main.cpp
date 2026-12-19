@@ -4031,9 +4031,13 @@ void process_commands()
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SG_STOP"), 7) == 0)
 		{
 			const uint16_t mn = tmc2130_sg_measure_min;
-			printf_P(PSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), tmc2130_sg_measure_stop(), mn,
+			const uint16_t avg = tmc2130_sg_measure_stop();
+			CRITICAL_SECTION_START;
+			const uint16_t isr_count = tmc2130_sg_measure_isr; // written by the stepper interrupt
+			CRITICAL_SECTION_END;
+			printf_P(PSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), avg, mn,
 				tmc2130_sg_measure_min_tstep, tmc2130_sg_measure_zero, tmc2130_sg_measure_valid, tmc2130_sg_measure_diag,
-				tmc2130_sg_measure_isr, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
+				isr_count, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_SGT_"), 8) == 0)
 		{
@@ -7751,7 +7755,7 @@ void process_commands()
 #ifdef FTS_STEPPER
     /*!
     ### M593 - Input shaping (time-sliced stepper)
-    Without parameters prints the current settings. M500 stores them in EEPROM.
+    Without parameters prints the current settings. M500 stores them, M501 loads them, M502 resets them (S1, no shaper).
     #### Usage
 
         M593 [ S | T | X | Y ]
