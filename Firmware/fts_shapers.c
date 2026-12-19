@@ -120,12 +120,14 @@ uint8_t fts_compute_taps(uint8_t type_x, float freq_x, uint8_t type_y, float fre
     make_pulses(type_x, freq_x, zeta, &px);
     make_pulses(type_y, freq_y, zeta, &py);
     const float cx = centroid(&px), cy = centroid(&py);
-    const float dc = cx > cy ? cx : cy; // common delay: every axis is centred on it
+    float dc = cx > cy ? cx : cy; // common delay: every axis is centred on it
+    // at least half the pressure advance window, so that the window around E's delay fits
+    if (dc < (float)FTS_PA_HALF) dc = (float)FTS_PA_HALF;
     pd.n = 1; pd.a[0] = 1; pd.t[0] = 0;
     uint8_t ok = quantise(&px, dc - cx, FTS_HIST, &out[FTS_X]) && quantise(&py, dc - cy, FTS_HIST, &out[FTS_Y])
               && quantise(&pd, dc, FTS_HIST_ZE, &out[FTS_Z]) && quantise(&pd, dc, FTS_HIST_ZE, &out[FTS_E]);
     if (!ok) {
-        for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) quantise(&pd, 0, FTS_HIST, &out[a]);
+        for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) quantise(&pd, (float)FTS_PA_HALF, FTS_HIST, &out[a]);
     }
     return ok;
 }

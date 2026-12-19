@@ -43,6 +43,8 @@ static struct {
 
 // What the generator made in the tick being built, per axis, in 1/256 step.
 static int16_t gen_d[FTS_NUM_AXIS];
+// The E of the tick being built may be advanced: it comes from blocks with pressure advance only.
+static uint8_t pa_tick;
 
 // steps/s -> steps/tick in 8.16 (x 65.536)
 static inline uint32_t rate_to_fix(uint32_t sps)
@@ -61,6 +63,7 @@ static inline void gen_out(uint8_t a, uint16_t v, uint8_t neg)
     g.pfrac[a] = t;
     uint8_t w = (uint8_t)(v >> 8);
     if (t < (uint8_t)v) ++w;
+    if (a == FTS_E && !g.b->pa) pa_tick = 0;
     if (neg) { gen_d[a] -= (int16_t)v; fts_gen_position[a] -= w; }
     else     { gen_d[a] += (int16_t)v; fts_gen_position[a] += w; }
 }
@@ -236,9 +239,11 @@ static void gen_tick(void)
 // Stage 2: delay lines + FIR (the input shaper), Stage 3: segment queue
 // ------------------------------------------------------------------------------------------
 // X and Y get the shaper; Z and E only a delay to the centre of the X/Y shapers (a pulse split
-// between two ticks, so two taps), which needs a shorter line.
+// between two ticks, so two taps), which needs a shorter line. E keeps the full length: the
+// pressure advance window reaches FTS_PA_HALF ticks beyond its delay.
 static int16_t    hist_xy[2][FTS_HIST];          // 1/256 step per tick
-static int16_t    hist_ze[2][FTS_HIST_ZE];
+static int16_t    hist_z[FTS_HIST_ZE];
+static int16_t    hist_e[FTS_HIST];
 static uint8_t    hist_head;
 static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not handed on yet (x/65536 step)
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
@@ -281,10 +286,11 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
 static __attribute__((noinline)) int16_t fir_ze(uint8_t i, uint8_t h)
 {
     const fts_tap_t *tp = taps_ze[i];
-    const int16_t *hb = hist_ze[i];
-    const int16_t v0 = hb[(uint8_t)(h - tp[0].delay) & (FTS_HIST_ZE - 1)];
+    const int16_t *hb = i ? hist_e : hist_z;
+    const uint8_t mask = i ? FTS_HIST - 1 : FTS_HIST_ZE - 1;
+    const int16_t v0 = hb[(uint8_t)(h - tp[0].delay) & mask];
     if (tp[0].delay == tp[1].delay) return v0;
-    const int16_t v1 = hb[(uint8_t)(h - tp[1].delay) & (FTS_HIST_ZE - 1)];
+    const int16_t v1 = hb[(uint8_t)(h - tp[1].delay) & mask];
     const uint8_t w0 = tp[0].weight, w1 = tp[1].weight;
     uint16_t lo = fir_rem[FTS_Z + i];
     lo += (uint16_t)(uint8_t)v0 * (uint16_t)w0;
@@ -329,6 +335,76 @@ void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
 }
 #endif
 
+// ------------------------------------------------------------------------------------------
+// Pressure advance. The offset of E is K times its speed. Klipper's way: the speed is averaged
+// over a window of L ticks around the delay of E, so a sudden change of speed (a junction) does
+// not ask for an infinite E step rate. With v the E per tick (1/256 step) of ticks whose E
+// comes only from blocks with pressure advance (0 for the others):
+//   W = sum of v over delays pa_a .. pa_b - 1 (L = pa_b - pa_a ticks)
+//   target offset T = K[ticks] * W / L,   handed on: T - (what was handed on so far)
+// W is kept as a running sum (+ v entering, - v leaving the window). It is exactly 0 once the
+// window holds no advanced E, so T is 0 and the advance has returned all its steps: the net E
+// step count is not changed, whatever K was on the way.
+// ------------------------------------------------------------------------------------------
+static uint8_t  pa_flag[FTS_HIST / 8]; // bit per tick in the delay line: E of that tick is advanced
+static uint8_t  pa_a = 0, pa_b = 1;    // window: delays pa_a .. pa_b - 1
+static uint16_t pa_k;                  // K in 1/10000 s
+static uint32_t pa_kq;                 // K[ticks] / L in 1/256
+static uint32_t pa_w;                  // window sum, 1/256 step
+static int32_t  pa_o;                  // advance handed on so far, 1/256 step
+static uint8_t  pa_live;               // ticks until no advanced E is left in delays 0 .. pa_b
+
+static void pa_scale(void)
+{
+    const uint16_t l10 = (uint16_t)(pa_b - pa_a) * 10u;
+    pa_kq = ((uint32_t)pa_k * 256u + l10 / 2) / l10;
+}
+
+void fts_set_pa(uint16_t k)
+{
+    if (k > 10000) k = 10000;
+    pa_k = k;
+    pa_scale();
+}
+
+// Window centred on the delay c of E, as wide as FTS_PA_HALF allows inside the delay line.
+static void pa_window(uint8_t c)
+{
+    uint8_t h = FTS_PA_HALF;
+    if (h > c) h = c;
+    if ((uint16_t)c + h > FTS_HIST - 1) h = (uint8_t)(FTS_HIST - 1 - c);
+    if (h) { pa_a = (uint8_t)(c - h); pa_b = (uint8_t)(c + h); }
+    else   { pa_a = c; pa_b = (uint8_t)(c + 1); } // no room: the plain speed, not averaged
+    pa_scale();
+}
+
+// E of the tick at delay line index i, if it is advanced
+static inline uint16_t pa_v(uint8_t i)
+{
+    i &= FTS_HIST - 1;
+    if (!(pa_flag[i >> 3] & (uint8_t)(1 << (i & 7)))) return 0;
+    const int16_t v = hist_e[i];
+    return v > 0 ? (uint16_t)v : 0;
+}
+
+// Once per tick, after hist_e[h] and its flag are in: the advance for this tick.
+static int16_t pa_step(uint8_t h)
+{
+    pa_w += pa_v(h - pa_a);
+    pa_w -= pa_v(h - pa_b);
+    int32_t t = 0;
+    if (pa_w && pa_kq) {
+        // pa_w * pa_kq / 256 in two parts, so that nothing overflows (pa_kq < 2^18,
+        // pa_w <= 63 * 25600)
+        t = (int32_t)(pa_w * (uint16_t)(pa_kq >> 8)) + (int32_t)((pa_w * (uint8_t)pa_kq) >> 8);
+    }
+    int32_t d = t - pa_o;
+    if (d > (int32_t)FTS_PA_MAX) d = FTS_PA_MAX;
+    else if (d < -(int32_t)FTS_PA_MAX) d = -(int32_t)FTS_PA_MAX;
+    pa_o += d;
+    return (int16_t)d;
+}
+
 uint8_t fts_produce(void)
 {
     uint8_t head = seg_head;
@@ -338,10 +414,14 @@ uint8_t fts_produce(void)
     if (!g.b && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
 
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
+    pa_tick = 1;
     if (!gen_frozen) gen_tick();
 
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
+    // With K = 0 nothing is marked, so the window stays empty and the advance costs nothing.
+    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= (uint8_t)(1 << (h & 7)); pa_live = pa_b + 1; }
+    else { pa_flag[h >> 3] &= (uint8_t)~(1 << (h & 7)); if (pa_live) --pa_live; }
     fts_seg_t *s = &segq[head];
     uint8_t dir = 0;
     uint8_t any = 0;
@@ -350,7 +430,11 @@ uint8_t fts_produce(void)
         if (d) any = 1;
         int16_t m;
         if (a < 2) { hist_xy[a][h] = d; m = fir_axis(a, h); }
-        else { hist_ze[a - 2][h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(a - 2, h); }
+        else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
+        else {
+            hist_e[h] = d; m = fir_ze(1, h);
+            if (pa_live || pa_o) m += pa_step(h);
+        }
         if (m < 0) { dir |= (uint8_t)(1 << a); m = -m; }
         s->mag[a] = (uint16_t)m;
 #ifdef FTS_HARMONICS
@@ -373,6 +457,8 @@ uint8_t fts_produce(void)
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
+    // advance that a limited rate has held back still has to come out
+    if (pa_o && !hist_busy) hist_busy = 1;
     seg_head = next;
     return 1;
 }
@@ -537,16 +623,17 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
     if (fts_busy()) return 0;
     memcpy(taps, t, sizeof(taps));
     // Z and E: fts_compute_taps() gives them two taps below FTS_HIST_ZE (a pulse split between
-    // two ticks, or 2 x 128 at one tick). Anything else is taken as no delay.
+    // two ticks, or 2 x 128 at one tick). Anything else is taken as the delay without a shaper.
     for (uint8_t a = 0; a < 2; ++a) {
         const fts_taps_t *z = &t[FTS_Z + a];
         if (z->ntaps == 2 && z->tap[0].delay < FTS_HIST_ZE && z->tap[1].delay < FTS_HIST_ZE) {
             memcpy(taps_ze[a], z->tap, sizeof(taps_ze[a]));
         } else {
-            taps_ze[a][0].delay = taps_ze[a][1].delay = 0;
+            taps_ze[a][0].delay = taps_ze[a][1].delay = FTS_PA_HALF;
             taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
         }
     }
+    pa_window(taps_ze[1][0].delay);
     return 1;
 }
 
@@ -559,8 +646,11 @@ void fts_flush(void)
         dda_fold_position();
     }
     memset(hist_xy, 0, sizeof(hist_xy));
-    memset(hist_ze, 0, sizeof(hist_ze));
+    memset(hist_z, 0, sizeof(hist_z));
+    memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
+    memset(pa_flag, 0, sizeof(pa_flag));
+    pa_w = 0; pa_o = 0; pa_live = 0;
     hist_busy = 0;
     if (g.b) { g.b = 0; gen_busy = 0; fts_hook_block_done(); }
     FTS_ATOMIC { for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) fts_gen_position[a] = fts_position[a]; }
@@ -576,7 +666,8 @@ void fts_init(void)
     memset(&g, 0, sizeof(g));
     memset(&fts_dda, 0, sizeof(fts_dda));
     memset(hist_xy, 0, sizeof(hist_xy));
-    memset(hist_ze, 0, sizeof(hist_ze));
+    memset(hist_z, 0, sizeof(hist_z));
+    memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
 #ifdef FTS_HARMONICS
     memset(fts_hc_dd, 0, sizeof(fts_hc_dd));
@@ -587,6 +678,8 @@ void fts_init(void)
     memset(fts_hc_gain, 16, sizeof(fts_hc_gain));
     memset(hc_tgt, 16, sizeof(hc_tgt));
 #endif
+    memset(pa_flag, 0, sizeof(pa_flag));
+    pa_w = 0; pa_o = 0; pa_k = 0; pa_live = 0;
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
@@ -596,13 +689,15 @@ void fts_init(void)
         fts_dda.cnt[a] = 2048;
 #endif
     }
-    // pass-through: weight 256 at zero delay (stored as 2 x 128)
+    // pass-through: weight 256 (stored as 2 x 128), delayed as fts_compute_taps() does
+    // without a shaper, so that the pressure advance window fits
     for (uint8_t a = 0; a < 2; ++a) {
         taps[a].ntaps = 2;
-        taps[a].tap[0].delay = taps[a].tap[1].delay = 0;
+        taps[a].tap[0].delay = taps[a].tap[1].delay = FTS_PA_HALF;
         taps[a].tap[0].weight = taps[a].tap[1].weight = 128;
-        taps_ze[a][0].delay = taps_ze[a][1].delay = 0;
+        taps_ze[a][0].delay = taps_ze[a][1].delay = FTS_PA_HALF;
         taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
     }
+    pa_window(FTS_PA_HALF);
 }
 #endif // FTS_STEPPER || FTS_STANDALONE
