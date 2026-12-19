@@ -628,8 +628,8 @@ def main():
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
 
-    # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes MK3Steroids, an owner's stays ---
-    for n, want in (('stock_nameold', 'MK3Steroids'), ('stock_namecus', 'My printer 0.9')):
+    # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes 'Prusa i3 MK3S PRO', an owner's stays ---
+    for n, want in (('stock_nameold', 'Prusa i3 MK3S PRO'), ('stock_namecus', 'My printer 0.9')):
         if n in runs:
             m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
             got = m.group(1) if m else None

@@ -17,7 +17,8 @@
 #define NOZZLE_TYPE "E3Dv6full"
 
 // Printer name
-#define CUSTOM_MENDEL_NAME "MK3Steroids"
+// Starts with the stock "Prusa i3 MK3S", which custom G-code and host scripts may match; 17 characters is the limit
+#define CUSTOM_MENDEL_NAME "Prusa i3 MK3S PRO"
 // The name earlier builds of this fork stored in the EEPROM: it is replaced by the one above at start
 #define CUSTOM_MENDEL_NAME_OLD "Prusa i3 MK3S 0.9"
 
