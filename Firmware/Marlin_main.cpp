@@ -2010,9 +2010,12 @@ static void gcode_M957() {
     for (uint8_t axis = first; axis <= last; ++axis) {
         // the sensor may be unplugged and plugged in again here: each sweep starts it anew
         if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
-        lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
-        uint8_t detail;
-        const uint8_t r = res_sweep(axis, 75, amp, true, &detail);
+        uint8_t detail, r;
+        do { // a sensor not found (unplugged, loose plug) may be fixed and tried again
+            lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+            r = res_sweep(axis, 75, amp, true, &detail);
+        } while (r == RES_ERR_SENSOR &&
+                 lcd_show_multiscreen_message_yes_no_and_wait_P(PSTR("Sensor not found. Try again?"), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
             printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
             lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
