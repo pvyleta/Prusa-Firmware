@@ -53,26 +53,20 @@ set(FW_SIZE_OPT
     )
 
 # Time-sliced stepper with input shaping for print moves (Firmware/fts_core.h). Off keeps the
-# stock stepper only.
+# stock stepper only. The other FTS_ options need FTS_STEPPER; FTS_FINE and FTS_EVENT exclude
+# each other.
 option(FTS_STEPPER "Time-sliced stepper with input shaping (experimental)" OFF)
-if(FTS_STEPPER)
-  add_compile_definitions(FTS_STEPPER)
-endif()
+option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
+option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not rounded to 62.5 us (experimental)" OFF)
+option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT)
+  if(${opt})
+    add_compile_definitions(${opt})
+  endif()
+endforeach()
 
 # For test builds only: do not show the "first layer calibration not done" notice at start-up,
 # which otherwise blocks the printer (and its serial line) until the knob is pressed.
-option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
-if(FTS_HARMONICS)
-  add_compile_definitions(FTS_HARMONICS)
-endif()
-option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not rounded to 62.5 us (experimental)" OFF)
-if(FTS_FINE)
-  add_compile_definitions(FTS_FINE)
-endif()
-option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
-if(FTS_EVENT)
-  add_compile_definitions(FTS_EVENT)
-endif()
 option(SKIP_LIVE_Z_NOTICE "Skip the first layer calibration notice at start-up (test builds)" OFF)
 if(SKIP_LIVE_Z_NOTICE)
   add_compile_definitions(SKIP_LIVE_Z_NOTICE)
