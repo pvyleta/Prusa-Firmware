@@ -2,9 +2,9 @@
 title: Home
 ---
 
-# MK3S firmware fork
+# MK3Steroids
 
-This is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14 for the Original Prusa
+MK3Steroids is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14 for the Original Prusa
 MK3S / MK3S+ with the Einsy RAMBo board. It started as 0.9° stepper support. By now it also has a new
 stepper with input shaping, Klipper-style pressure advance, exact step timing and several ways to make
 the motors quieter. Everything new is off by default or behind a build option: a default build behaves

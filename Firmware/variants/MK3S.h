@@ -17,7 +17,9 @@
 #define NOZZLE_TYPE "E3Dv6full"
 
 // Printer name
-#define CUSTOM_MENDEL_NAME "Prusa i3 MK3S 0.9"
+#define CUSTOM_MENDEL_NAME "MK3Steroids"
+// The name earlier builds of this fork stored in the EEPROM: it is replaced by the one above at start
+#define CUSTOM_MENDEL_NAME_OLD "Prusa i3 MK3S 0.9"
 
 // Electronics
 #define MOTHERBOARD BOARD_EINSY_1_0a

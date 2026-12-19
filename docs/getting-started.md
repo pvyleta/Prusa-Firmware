@@ -18,6 +18,11 @@ title: Getting started
 All of these are English-only: the builds with the new stepper do not fit with the language packs.
 Details and what does not combine: [Build options and combinations](build-options.md).
 
+The status screen greets you with "MK3Steroids OK.", and `M115` reports `MACHINE_TYPE:MK3Steroids`. A printer
+that ran an earlier build of this fork has "Prusa i3 MK3S 0.9" stored and gets the new name at the next start;
+a name you set yourself is kept. The printer model the slicer checks (`M862.3 P "MK3S"`) is unchanged, so stock
+PrusaSlicer MK3S profiles still work.
+
 ## Building
 
 ```

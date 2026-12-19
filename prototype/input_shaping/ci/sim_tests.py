@@ -102,6 +102,8 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'stock_nameold': ('stock', 'name_old.txt', []),
+    'stock_namecus': ('stock', 'name_custom.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -625,6 +627,13 @@ def main():
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+
+    # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes MK3Steroids, an owner's stays ---
+    for n, want in (('stock_nameold', 'MK3Steroids'), ('stock_namecus', 'My printer 0.9')):
+        if n in runs:
+            m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
+            got = m.group(1) if m else None
+            check('eeprom', '%s: M115 MACHINE_TYPE' % n, got == want, '%r (want %r)' % (got, want))
 
     # --- stack ---
     for b in elfs:
