@@ -574,6 +574,31 @@ void manage_heater()
 }
 
 #define PGM_RD_W(x)   (short)pgm_read_word(&x)
+
+// Piecewise linear lookup in a thermistor table of {raw ADC value, temperature} pairs sorted by
+// rising raw value (shared by the hotend, bed and ambient conversions below). Below the first
+// entry it returns 0, above the last entry the last temperature.
+static float temptable_lookup(const short (*tt)[2], uint8_t len, int raw) {
+    float celsius = 0;
+    uint8_t i;
+
+    for (i=1; i<len; i++)
+    {
+      if (PGM_RD_W(tt[i][0]) > raw)
+      {
+        celsius = PGM_RD_W(tt[i-1][1]) +
+          (raw - PGM_RD_W(tt[i-1][0])) *
+          (float)(PGM_RD_W(tt[i][1]) - PGM_RD_W(tt[i-1][1])) /
+          (float)(PGM_RD_W(tt[i][0]) - PGM_RD_W(tt[i-1][0]));
+        break;
+      }
+    }
+
+    // Overflow: Set to last value in the table
+    if (i == len) celsius = PGM_RD_W(tt[i-1][1]);
+
+    return celsius;
+}
 // Derived from RepRap FiveD extruder::getTemperature()
 // For hot end temperature measurement.
 static float analog2temp(int raw, uint8_t e) {
@@ -594,26 +619,7 @@ static float analog2temp(int raw, uint8_t e) {
 
   if(heater_ttbl_map[e] != NULL)
   {
-    float celsius = 0;
-    uint8_t i;
-    short (*tt)[][2] = (short (*)[][2])(heater_ttbl_map[e]);
-
-    for (i=1; i<heater_ttbllen_map[e]; i++)
-    {
-      if (PGM_RD_W((*tt)[i][0]) > raw)
-      {
-        celsius = PGM_RD_W((*tt)[i-1][1]) +
-          (raw - PGM_RD_W((*tt)[i-1][0])) *
-          (float)(PGM_RD_W((*tt)[i][1]) - PGM_RD_W((*tt)[i-1][1])) /
-          (float)(PGM_RD_W((*tt)[i][0]) - PGM_RD_W((*tt)[i-1][0]));
-        break;
-      }
-    }
-
-    // Overflow: Set to last value in the table
-    if (i == heater_ttbllen_map[e]) celsius = PGM_RD_W((*tt)[i-1][1]);
-
-    return celsius;
+    return temptable_lookup((const short (*)[2])heater_ttbl_map[e], heater_ttbllen_map[e], raw);
   }
   return ((raw * ((5.0 * 100.0) / 1024.0) / OVERSAMPLENR) * TEMP_SENSOR_AD595_GAIN) + TEMP_SENSOR_AD595_OFFSET;
 }
@@ -622,23 +628,7 @@ static float analog2temp(int raw, uint8_t e) {
 // For bed temperature measurement.
 static float analog2tempBed(int raw) {
   #ifdef BED_USES_THERMISTOR
-    float celsius = 0;
-    byte i;
-
-    for (i=1; i<BEDTEMPTABLE_LEN; i++)
-    {
-      if (PGM_RD_W(BEDTEMPTABLE[i][0]) > raw)
-      {
-        celsius  = PGM_RD_W(BEDTEMPTABLE[i-1][1]) +
-          (raw - PGM_RD_W(BEDTEMPTABLE[i-1][0])) *
-          (float)(PGM_RD_W(BEDTEMPTABLE[i][1]) - PGM_RD_W(BEDTEMPTABLE[i-1][1])) /
-          (float)(PGM_RD_W(BEDTEMPTABLE[i][0]) - PGM_RD_W(BEDTEMPTABLE[i-1][0]));
-        break;
-      }
-    }
-
-    // Overflow: Set to last value in the table
-    if (i == BEDTEMPTABLE_LEN) celsius = PGM_RD_W(BEDTEMPTABLE[i-1][1]);
+    float celsius = temptable_lookup(BEDTEMPTABLE, BEDTEMPTABLE_LEN, raw);
 
 
 	// temperature offset adjustment
@@ -676,23 +666,7 @@ static float analog2tempBed(int raw) {
 #ifdef AMBIENT_THERMISTOR
 static float analog2tempAmbient(int raw)
 {
-    float celsius = 0;
-    byte i;
-
-    for (i=1; i<AMBIENTTEMPTABLE_LEN; i++)
-    {
-      if (PGM_RD_W(AMBIENTTEMPTABLE[i][0]) > raw)
-      {
-        celsius  = PGM_RD_W(AMBIENTTEMPTABLE[i-1][1]) +
-          (raw - PGM_RD_W(AMBIENTTEMPTABLE[i-1][0])) *
-          (float)(PGM_RD_W(AMBIENTTEMPTABLE[i][1]) - PGM_RD_W(AMBIENTTEMPTABLE[i-1][1])) /
-          (float)(PGM_RD_W(AMBIENTTEMPTABLE[i][0]) - PGM_RD_W(AMBIENTTEMPTABLE[i-1][0]));
-        break;
-      }
-    }
-    // Overflow: Set to last value in the table
-    if (i == AMBIENTTEMPTABLE_LEN) celsius = PGM_RD_W(AMBIENTTEMPTABLE[i-1][1]);
-    return celsius;
+    return temptable_lookup(AMBIENTTEMPTABLE, AMBIENTTEMPTABLE_LEN, raw);
 }
 #endif //AMBIENT_THERMISTOR
 
