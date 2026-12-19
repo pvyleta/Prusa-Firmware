@@ -1,0 +1,50 @@
+---
+title: Getting started
+---
+
+# Getting started
+
+[Home](index.md)
+
+## Which build
+
+| Build | CMake options | For whom |
+|---|---|---|
+| Stock stepper | none | Only 0.9° motors and driver tuning. Closest to stock. |
+| Input shaping | `-DFTS_STEPPER=ON` | Input shaping and pressure advance. Pressure advance and power panic on the new stepper have only run in the simulator so far. |
+| Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON` | Adds step timing without the 62.5 µs grid. |
+| Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=1` | Adds `M594` tone cancelling. |
+
+All of these are English-only: the builds with the new stepper do not fit with the language packs.
+Details and what does not combine: [Build options and combinations](build-options.md).
+
+## Building
+
+```
+./utils/bootstrap.py          # fetches the toolchain (patched avr-gcc 15.3 on Linux)
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake [options from the table]
+ninja -C build MK3S_ENGLISH
+```
+
+`CMAKE_BUILD_TYPE=Release` is needed: without it the firmware does not fit in flash. The hex file is
+`build/build_gen/MK3S/MK3S_ENGLISH.hex`; flash it with PrusaSlicer's firmware updater as usual.
+
+## After flashing
+
+1. Pick your motors: Settings > HW Setup > Custom steppers. Selecting a stepper type sets its
+   microsteps and chopper defaults and stores them; nothing else needs a rebuild.
+2. If you built with `FTS_STEPPER`: set your resonance frequencies in Settings > Input shaping, or
+   with `M593 T2 X<Hz> Y<Hz>` and `M500`. Without frequencies the new stepper runs with no shaper.
+3. Your slicer's `M900 K` value means the same on the new stepper. Pressure advance and power panic
+   recovery on the new stepper have only run in the simulator so far: `M900 K0` turns pressure advance off,
+   and `M593 S0` puts print moves back on the stock stepper with stock Linear Advance.
+
+## Going back to stock firmware
+
+Before flashing stock, set all four axes to *Prusa* in Custom steppers. That clears the custom chopper
+settings from the EEPROM. Selecting *Prusa* is what clears them, so if you changed the chopper of an axis
+that is already *Prusa*, click through the other types back to *Prusa*.
+
+If your printer ever ran firmware newer than 3.14.1, reset the EEPROM before using this fork: newer
+firmware may have left values at addresses this fork uses.
