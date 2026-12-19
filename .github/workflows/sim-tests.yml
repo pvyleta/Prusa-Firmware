@@ -82,7 +82,7 @@ jobs:
         if grep -q FTS_STEPPER CMakeLists.txt; then
           builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON"
-          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON"
+          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
           builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
           echo "No FTS_STEPPER option on $TARGET: FTS builds and their simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
