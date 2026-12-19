@@ -16,6 +16,12 @@ fork's own printer profile adds what the new features need from the slicer:
 - **Machine limits** 2,500 mm/s² for X / Y and for extruding moves (stock profile: 1,000 and 1,250), 200 mm/s and 8 mm/s jerk as in stock. Silent
   mode keeps the stock 960 mm/s² and 100 mm/s.
 
+- **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
+  *0.30mm DRAFT @MK3* with 2,500 mm/s² for everything but the first layer (800), bridges (1,000) and top
+  surfaces (2,000), the outer wall at 100 mm/s, aligned seams, and a 15 mm³/s flow limit (the filament
+  profile's own limit still applies: Generic PETG is 8). Input shaping keeps the outer wall clean at these
+  accelerations.
+
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
 stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
 filament profiles that should only show up with this firmware.
@@ -28,7 +34,7 @@ printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 
 1. Download `MK3S_PRO_PrusaSlicer.ini` from the release of the firmware you flash, or from
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. Select the printer *Original Prusa i3 MK3S PRO*. If you print through PrusaLink or OctoPrint,
+3. Select the printer *Original Prusa i3 MK3S PRO* and, for fast prints, *0.30mm FAST @MK3S PRO*. If you print through PrusaLink or OctoPrint,
    add the printer again as a physical printer with this preset.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
