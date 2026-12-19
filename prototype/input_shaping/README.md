@@ -318,7 +318,8 @@ behind the axis is made at once.
 call scripts in `ci/`, which also run locally:
 
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
-  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table).
+  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
+  100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
   `FTS_HARMONICS` and with both, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).

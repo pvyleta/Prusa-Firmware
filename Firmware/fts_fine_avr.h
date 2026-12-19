@@ -165,6 +165,19 @@ static inline __attribute__((always_inline)) void fts_fine_event_next(uint8_t id
     TIMSK1 |= _BV(OCIE1C);
 }
 
+// End of the producer (TIMER1_COMPB), right after its cli(): a timed step that fell due while a
+// DDA event ran on top of the producer is made now. When the DDA event's return lands on that
+// cli(), the step would otherwise wait for both interrupts-off tails, about 10 us.
+static inline __attribute__((always_inline)) void fts_fine_take_due_step(void)
+{
+    if ((TIFR1 & _BV(OCF1A)) && (TIMSK1 & _BV(OCIE1A))) {
+        sei();
+        // the AVR runs one instruction after sei before an interrupt, simavr (and MK404) two
+        __asm__ __volatile__("nop\n\tnop");
+        cli();
+    }
+}
+
 // The DDA event and the timed steps just ahead of the timer again: at the start, after the
 // stepper interrupts were masked (st_isr_disable), or after interrupts were off for a long time.
 // While the path runs on time it changes nothing (the planner asks for this after every block),

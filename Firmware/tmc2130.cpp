@@ -462,11 +462,26 @@ uint8_t tmc2130_sample_diag()
 	return mask;
 }
 
+#ifdef FTS_STEPPER
+// (used: event stepping writes it from assembler, which link time optimisation does not see)
+__attribute__((used, externally_visible)) volatile uint8_t tmc2130_diag_latch;
+#endif
+
 void tmc2130_st_isr()
 {
+#ifdef FTS_STEPPER
+	uint8_t latched;
+	CRITICAL_SECTION_START;
+	latched = tmc2130_diag_latch;
+	tmc2130_diag_latch = 0;
+	CRITICAL_SECTION_END;
+#endif
 	if (tmc2130_mode == TMC2130_MODE_SILENT || tmc2130_sg_stop_on_crash == false || tmc2130_sg_homing_axes_mask != 0)
 		return;
 	uint8_t mask = tmc2130_sample_diag();
+#ifdef FTS_STEPPER
+	mask |= latched;
+#endif
 	// A read-out (TMC_SG_START) counts the stall output. Crash detection stays active meanwhile:
 	// turn it off in the Settings menu to measure without it.
 	if (tmc2130_sg_measure <= E_AXIS && (mask & (1 << tmc2130_sg_measure)) && tmc2130_sg_measure_isr != 0xffff)
