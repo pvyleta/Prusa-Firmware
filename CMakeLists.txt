@@ -8,6 +8,12 @@ resolve_version_variables()
 OPTION(ENFORCE_VERSION_MATCH "Enforce checking that configuration.h matches any parsed git tags" OFF)
 OPTION(NO_TAG_IS_FATAL "If tag parsing fails, issue a fatal error" OFF)
 OPTION(MMU_SUPPORT "Include support for the MMU (turn off to save flash and RAM on printers without an MMU)" ON)
+# Features that can be compiled out to save flash; all on by default, as in stock. Sizes saved on
+# MK3S_ENGLISH with avr-gcc 7.3 in the comments.
+OPTION(FARM_MODE "Include Prusa farm mode (English Einsy builds only; off saves ~2.2 KB)" ON)
+OPTION(CRASH_DUMP "Include crash dumps to the external flash, D20-D22 and the dump menu (off saves ~1 KB; after a crash the boot screen then shows the crash reason and waits for a click)" ON)
+OPTION(MEMORY_DCODES "Include the D2/D3/D6 memory debug G-codes (off saves ~0.9 KB)" ON)
+OPTION(MEATPACK "Include MeatPack G-code compression on the serial line (off saves ~0.7 KB flash, 24 B RAM)" ON)
 
 set(PROJECT_VERSION_HASH
     "<auto>"
@@ -37,9 +43,10 @@ set(CUSTOM_COMPILE_OPTIONS
     CACHE STRING "Allows adding custom C/C++ flags"
     )
 
-# Extra size optimizations. Measured on MK3S with avr-gcc 7.3: 1 frees about 7.5 KB of flash
-# (linker relaxation and shared function prologues), 2 about 10 KB (also gives up a few
-# speed optimizations in the main loop code). 0 keeps the stock flags.
+# Extra size optimizations, on top of -mrelax -fno-split-wide-types that every build has. Measured on
+# MK3S with avr-gcc 7.3 before those became default: 1 frees about 7.5 KB of flash (linker relaxation
+# and shared function prologues), 2 about 10 KB (also gives up a few speed optimizations in the main
+# loop code). 0 keeps the default flags.
 set(FW_SIZE_OPT
     "0"
     CACHE STRING "Extra size optimizations: 0 (stock), 1 or 2"
@@ -232,6 +239,18 @@ set(CMAKE_CXX_STANDARD 17)
 if(NOT MMU_SUPPORT)
   add_compile_definitions(MMU_SUPPORT_DISABLED)
 endif()
+if(NOT FARM_MODE)
+  add_compile_definitions(PRUSA_FARM_DISABLED)
+endif()
+if(NOT CRASH_DUMP)
+  add_compile_definitions(CRASH_DUMP_DISABLED)
+endif()
+if(NOT MEMORY_DCODES)
+  add_compile_definitions(MEMORY_DCODES_DISABLED)
+endif()
+if(NOT MEATPACK)
+  add_compile_definitions(MEATPACK_DISABLED)
+endif()
 
 # support _DEBUG macro (some code uses to recognize debug builds)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -385,14 +404,20 @@ if(CMAKE_CROSSCOMPILING)
   add_compile_options(-flto -fno-fat-lto-objects)
   add_link_options(-flto)
 
-  # optional extra size optimizations, see FW_SIZE_OPT above
+  # Size: avr-gcc 15 (utils/avr-gcc, the CI's compiler) makes about 2.8 KB more code than 7.3, which
+  # does not fit the multi-language builds. Linker relaxation (shorter calls and jumps, no slower) and
+  # keeping 32-bit values whole in the register allocator (no change in the simavr step timing tests)
+  # give back about 5.8 KB with gcc 15 (about 3 KB with 7.3), measured on MK3S_ENGLISH.
+  add_compile_options(-mrelax -fno-split-wide-types)
+  add_link_options(-mrelax)
+
+  # optional extra size optimizations, see FW_SIZE_OPT above (-mrelax and -fno-split-wide-types are always on)
   if(FW_SIZE_OPT GREATER 0)
     add_compile_options(-mcall-prologues)
-    add_link_options(-mrelax)
   endif()
   if(FW_SIZE_OPT GREATER 1)
     add_compile_options(
-      -fno-move-loop-invariants -fno-split-wide-types -fno-partial-inlining -fno-jump-tables
+      -fno-move-loop-invariants -fno-partial-inlining -fno-jump-tables
       -mstrict-X
       )
   endif()

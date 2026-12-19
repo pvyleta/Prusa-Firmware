@@ -8,6 +8,7 @@
 #       them if they are not.
 #
 # pylint: disable=line-too-long
+import hashlib
 import json
 import os
 import platform
@@ -45,12 +46,22 @@ dependencies = {
             'Darwin': 'https://github.com/Kitware/CMake/releases/download/v3.22.5/cmake-3.22.5-macos-universal.tar.gz',
         },
     },
+    # Linux: GCC 15.3 with one fix, built by utils/avr-gcc/build-toolchain.sh (binutils and avr-libc as in
+    # Microchip's 3.7.0). Elsewhere still Microchip's 3.7.0 (avr-gcc 7.3), until a build exists for it.
     'avr-gcc': {
-        'version': '7.3.0',
+        'version': {
+            'Linux': '15.3.0-p1',
+            'Windows': '7.3.0',
+            'Darwin': '7.3.0',
+        },
         'url': {
-            'Linux': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-3.7.0.1796-linux.any.x86_64.tar.gz',
+            'Linux': 'https://github.com/pvyleta/Prusa-Firmware/releases/download/avr-gcc-15.3.0-p1/avr-gcc-15.3.0-p1-linux-x86_64.tar.xz',
             'Windows': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-3.7.0.1796-win32.any.x86_64.zip',
             'Darwin': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-osx-3.7.0.518-darwin.any.x86_64.tar.gz',
+        },
+        # the download must be exactly the build that was tested (a manual run of avr-gcc.yml can replace it)
+        'sha256': {
+            'Linux': '6a661b27815a1899287fafaa720f9f4ad53817502e532e477d4b524cf34f1ebc',
         },
     },
     'prusa3dboards': {
@@ -64,6 +75,13 @@ dependencies = {
 }
 pip_dependencies = ["pyelftools","polib","regex"]
 # yapf: enable
+
+
+def version_of(dependency):
+    version = dependencies[dependency]['version']
+    if isinstance(version, dict):
+        version = version[platform.system()]
+    return version
 
 
 def directory_for_dependency(dependency, version):
@@ -80,7 +98,7 @@ def find_single_subdir(path: Path):
         raise RuntimeError
 
 
-def download_and_unzip(url: str, directory: Path):
+def download_and_unzip(url: str, directory: Path, sha256=None):
     """Download a compressed file and extract it at `directory`."""
     extract_dir = directory.with_suffix('.temp')
     shutil.rmtree(directory, ignore_errors=True)
@@ -88,6 +106,11 @@ def download_and_unzip(url: str, directory: Path):
 
     print('Downloading ' + directory.name)
     f, _ = urlretrieve(url, filename=None)
+    if sha256:
+        with open(f, 'rb') as fh:
+            got = hashlib.sha256(fh.read()).hexdigest()
+        if got != sha256:
+            raise RuntimeError('%s: sha256 %s, expected %s' % (url, got, sha256))
     print('Extracting ' + directory.name)
     if '.tar.bz2' in url or '.tar.gz' in url or '.tar.xz' in url:
         obj = tarfile.open(f)
@@ -123,7 +146,7 @@ def fix_executable_permissions(dependency, installation_directory):
 
 
 def recommended_version_is_available(dependency):
-    version = dependencies[dependency]['version']
+    version = version_of(dependency)
     directory = directory_for_dependency(dependency, version)
     return directory.exists() and directory.is_dir()
 
@@ -138,20 +161,21 @@ def get_installed_pip_packages():
 def install_dependency(dependency):
     specs = dependencies[dependency]
     installation_directory = directory_for_dependency(dependency,
-                                                      specs['version'])
+                                                      version_of(dependency))
     url = specs['url']
     if isinstance(url, dict):
         url = url[platform.system()]
-    download_and_unzip(url=url, directory=installation_directory)
+    sha256 = specs.get('sha256', {}).get(platform.system())
+    download_and_unzip(url=url, directory=installation_directory, sha256=sha256)
     fix_executable_permissions(dependency, installation_directory)
 
 
 def get_dependency_version(dependency):
-    return dependencies[dependency]['version']
+    return version_of(dependency)
 
 
 def get_dependency_directory(dependency) -> Path:
-    version = dependencies[dependency]['version']
+    version = version_of(dependency)
     return Path(directory_for_dependency(dependency, version))
 
 

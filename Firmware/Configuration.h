@@ -91,7 +91,9 @@ extern const char _sPrinterMmuName[] PROGMEM;
 #define BAUDRATE 115200
 
 // Enable g-code compression (see https://github.com/scottmudge/OctoPrint-MeatPack)
+#ifndef MEATPACK_DISABLED // CMake option MEATPACK=OFF compiles it out
 #define ENABLE_MEATPACK
+#endif
 
 // This enables the serial port associated to the Bluetooth interface
 //#define BTENABLED              // Enable BT interface on AT90USB devices
