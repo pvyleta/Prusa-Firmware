@@ -32,11 +32,8 @@ volatile uint32_t spin;       // stands in for the main loop
 __attribute__((used)) volatile uint8_t stall_latch;
 static inline __attribute__((always_inline)) void latch_stall(void)
 {
-    if ((PINK & _BV(2)) && (PINK & _BV(7))) return;
-    uint8_t m = 0;
-    if (!(PINK & _BV(2))) m |= 1;
-    if (!(PINK & _BV(7))) m |= 2;
-    stall_latch |= m;
+    const uint8_t p = (uint8_t)~PINK & (_BV(2) | _BV(7)); // one read: 6 cycles when no stall
+    if (p) stall_latch |= ((p & _BV(2)) ? 1 : 0) | ((p & _BV(7)) ? 2 : 0);
 }
 volatile uint8_t  producing;
 static volatile uint16_t blk_idx;
@@ -143,6 +140,7 @@ ISR(TIMER1_COMPB_vect)
     sei();
     while (fts_produce()) {}
     cli();
+    fts_fine_take_due_step();
     producing = 0;
 }
 #endif //FTS_FINE

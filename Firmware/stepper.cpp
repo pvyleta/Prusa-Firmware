@@ -1573,13 +1573,14 @@ void quickStop()
 // Crash detection looks at the stall outputs once per tick (tmc2130_st_isr), but a stall output
 // may last only one full step (1 ms on a 0.9 degree motor at 80 mm/s): the step interrupt
 // latches them for it.
+#if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
+#error "st_fts_latch_stall expects the stall outputs on PK2 (X) and PK7 (Y) of the Einsy RAMBo"
+#endif
 static inline void st_fts_latch_stall()
 {
-  if (READ(X_TMC2130_DIAG) && READ(Y_TMC2130_DIAG)) return; // (low active)
-  uint8_t m = 0;
-  if (!READ(X_TMC2130_DIAG)) m |= X_AXIS_MASK;
-  if (!READ(Y_TMC2130_DIAG)) m |= Y_AXIS_MASK;
-  tmc2130_diag_latch |= m;
+  // one read of port K: 6 cycles when nothing stalls (low active)
+  const uint8_t p = (uint8_t)~PINK & (_BV(2) | _BV(7));
+  if (p) tmc2130_diag_latch |= ((p & _BV(2)) ? X_AXIS_MASK : 0) | ((p & _BV(7)) ? Y_AXIS_MASK : 0);
 }
 #else
 static inline void st_fts_latch_stall() {}
@@ -2003,6 +2004,9 @@ ISR(TIMER1_COMPB_vect)
   sei();
   while (fts_produce()) {}
   cli();
+#ifdef FTS_FINE
+  fts_fine_take_due_step();
+#endif
   st_fts_retire();
   fts_producing = 0;
 
