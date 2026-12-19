@@ -2677,17 +2677,28 @@ void lcd_e_stepper_set()
 }
 
 typedef struct
-{	// 12bytes + 5bytes = 17bytes total
-    menu_data_edit_t reserved; //12 bytes reserved for number editing functions
+{	// 13bytes + 8bytes = 21bytes total
+    menu_data_edit_t reserved; //13 bytes reserved for number editing functions
 	uint8_t status;            // 1byte
 	uint8_t toff;              // 1byte
 	uint8_t hstr;              // 1byte
 	uint8_t hend;              // 1byte
 	uint8_t tbl;               // 1byte
-} _menu_data_chopper_config_t;
+	uint8_t sync;              // 1byte
+	uint8_t irun;              // 1byte
+	uint8_t ihold;             // 1byte
+} __attribute__((packed)) _menu_data_chopper_config_t;
 static_assert(sizeof(menu_data)>= sizeof(_menu_data_chopper_config_t),"_menu_data_chopper_config_t doesn't fit into menu_data");
 
-void _lcd_chopper_config_set(AxisEnum axis) {
+// The menu edits currents in 0 to 31. A current above that (Z runs at 35) is shown as 31 and only changes when the
+// knob changed it.
+static uint8_t chopper_menu_current(uint8_t current) {
+    return current > 31 ? 31 : current;
+}
+
+// live: the Tune menu's variant, reachable during a print. It edits only sync and the run and hold currents, which
+// are applied with the same register writes as M907/M911/M912; toff, hysteresis and blanking stay as they are.
+static void _lcd_chopper_config_set(AxisEnum axis, bool live) {
 	_menu_data_chopper_config_t* _md = (_menu_data_chopper_config_t*)&(menu_data[0]);
     tmc2130_chopper_config_t* const eeprom_chopper_config = &((tmc2130_chopper_config_t*)EEPROM_TMC2130_CHOPPER_CONFIG)[axis];
 
@@ -2698,6 +2709,9 @@ void _lcd_chopper_config_set(AxisEnum axis) {
         _md->hstr = tmc2130_chopper_config[axis].hstr;
         _md->hend = tmc2130_chopper_config[axis].hend;
         _md->tbl = tmc2130_chopper_config[axis].tbl;
+        _md->sync = tmc2130_chopper_config[axis].sync;
+        _md->irun = chopper_menu_current(currents[axis].getOriginaliRun());
+        _md->ihold = chopper_menu_current(currents[axis].getOriginaliHold());
     }
 
     MENU_BEGIN();
@@ -2706,32 +2720,76 @@ void _lcd_chopper_config_set(AxisEnum axis) {
         tmc2130_chopper_config[axis].hstr = _md->hstr & 7;
         tmc2130_chopper_config[axis].hend = _md->hend & 15;
         tmc2130_chopper_config[axis].tbl = _md->tbl & 3;
+        tmc2130_chopper_config[axis].sync = _md->sync & 7;
+        // Only an edited current is applied and stored.
+        const bool irun_edited = _md->irun != chopper_menu_current(currents[axis].getOriginaliRun());
+        const bool ihold_edited = _md->ihold != chopper_menu_current(currents[axis].getOriginaliHold());
+        if (irun_edited)
+            currents[axis].setiRun(_md->irun);
+        if (ihold_edited)
+            currents[axis].setiHold(_md->ihold);
+        if (irun_edited || ihold_edited)
+            motor_currents_eeprom_save_settings(axis);
         tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
         eeprom_write_block_notify(&tmc2130_chopper_config[axis], eeprom_chopper_config, sizeof(tmc2130_chopper_config[0]));
     );
 	MENU_ITEM_BACK_P(_T(MSG_CUSTOM_STEPPERS));
     // See https://www.analog.com/media/en/technical-documentation/data-sheets/TMC2130_datasheet_rev1.16.pdf
-    MENU_ITEM_EDIT_int3_P(_T(MSG_TOFF), &_md->toff, 0, 15);
-    MENU_ITEM_EDIT_int3_P(_T(MSG_HSTR), &_md->hstr, 0, 8);
-    MENU_ITEM_EDIT_int3_P(_T(MSG_HEND), &_md->hend, 0, 15);
-    MENU_ITEM_EDIT_int3_P(_T(MSG_TBL), &_md->tbl, 0, 3);
+    if (!live) {
+        MENU_ITEM_EDIT_int3_P(_T(MSG_TOFF), &_md->toff, 0, 15);
+        MENU_ITEM_EDIT_int3_P(_T(MSG_HSTR), &_md->hstr, 0, 7);
+        MENU_ITEM_EDIT_int3_P(_T(MSG_HEND), &_md->hend, 0, 15);
+        MENU_ITEM_EDIT_int3_P(_T(MSG_TBL), &_md->tbl, 0, 3);
+    }
+    MENU_ITEM_EDIT_int3_P(_T(MSG_SYNC), &_md->sync, 0, 7);
+    MENU_ITEM_EDIT_int3_P(_T(MSG_IRUN), &_md->irun, 1, 31);
+    MENU_ITEM_EDIT_int3_P(_T(MSG_IHOLD), &_md->ihold, 0, 31);
 	MENU_END();
 }
 
 static void lcd_x_chopper_config_set() {
-    _lcd_chopper_config_set(X_AXIS);
+    _lcd_chopper_config_set(X_AXIS, false);
 }
 
 static void lcd_y_chopper_config_set() {
-    _lcd_chopper_config_set(Y_AXIS);
+    _lcd_chopper_config_set(Y_AXIS, false);
 }
 
 static void lcd_z_chopper_config_set() {
-    _lcd_chopper_config_set(Z_AXIS);
+    _lcd_chopper_config_set(Z_AXIS, false);
 }
 
 static void lcd_e_chopper_config_set() {
-    _lcd_chopper_config_set(E_AXIS);
+    _lcd_chopper_config_set(E_AXIS, false);
+}
+
+static void lcd_x_chopper_live_set() {
+    _lcd_chopper_config_set(X_AXIS, true);
+}
+
+static void lcd_y_chopper_live_set() {
+    _lcd_chopper_config_set(Y_AXIS, true);
+}
+
+static void lcd_z_chopper_live_set() {
+    _lcd_chopper_config_set(Z_AXIS, true);
+}
+
+static void lcd_e_chopper_live_set() {
+    _lcd_chopper_config_set(E_AXIS, true);
+}
+
+// Tune menu: sync and run/hold currents per axis, without the stepper type toggle and the chopper timing of
+// lcd_custom_steppers, which must not change during a print.
+static void lcd_tune_steppers()
+{
+	MENU_BEGIN();
+	MENU_ITEM_BACK_P(_T(MSG_BACK));
+	MENU_ITEM_SUBMENU_P(_T(MSG_X_CHOPPER_CFG), lcd_x_chopper_live_set);
+	MENU_ITEM_SUBMENU_P(_T(MSG_Y_CHOPPER_CFG), lcd_y_chopper_live_set);
+	MENU_ITEM_SUBMENU_P(_T(MSG_Z_CHOPPER_CFG), lcd_z_chopper_live_set);
+	MENU_ITEM_SUBMENU_P(_T(MSG_E_CHOPPER_CFG), lcd_e_chopper_live_set);
+	MENU_END();
 }
 
 static const char * stepper_type_to_str(uint8_t stepper_type) {
@@ -5817,6 +5875,9 @@ static void lcd_tune_menu()
     }
 
     SETTINGS_FANS_CHECK();
+#ifdef TMC2130
+    MENU_ITEM_SUBMENU_P(_T(MSG_CUSTOM_STEPPERS), lcd_tune_steppers);
+#endif //TMC2130
     SETTINGS_SILENT_MODE();
     SETTINGS_SOUND;
 #ifdef LCD_BL_PIN
