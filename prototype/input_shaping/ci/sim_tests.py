@@ -13,7 +13,8 @@ and checks what can be checked without a printer:
   - power panic in an SD print at speed: the position saved to EEPROM is where the motors
     stopped (step trace), the print recovers on its own after the reset and ends where it should;
   - a G-code from the stock PrusaSlicer MK3S profile (start G-code with M862, G28 W, G80, M900 K,
-    200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes: every
+    200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes (but warm:
+    the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
   - M593: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
@@ -35,11 +36,15 @@ and checks what can be checked without a printer:
     on the event builds M593 after each pass reports no time line shift and the latest boundary
     within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
     the step period in the steady part of any pass;
+  - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
+    shaped and faster; the mesh and the X, Y steps where it probes are those of stock, and it
+    finishes at least MBL_SAVE seconds sooner;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
 usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
                     [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--daily <.elf>] [--mk404 MK404] [--jobs N]
+                    [--only REGEX] [--shard K/N] [--run-only | --check-only]
 --fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
 FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only).
 --daily: the owner's daily build (FTS_EVENT + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off):
@@ -47,8 +52,9 @@ stock profile print and the ADXL345 pins at start-up. Without --fts (a branch wi
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
-Exit code 0 when every check passed."""
-import argparse, os, re, subprocess, sys
+--shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
+--check-only checks the out/ directories they left. Exit code 0 when every check passed."""
+import argparse, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +75,12 @@ PA_HALF = 0.020               # half the averaging window of the FTS pressure ad
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
+# XYZ calibration done, as on a calibrated printer: EEPROM_BED_CALIBRATION_Z_JITTER (4037, 8 x int16)
+# at 0 = a flat bed, VEC_Y (4053) = (0, 1), VEC_X (4061) = (1, 0), CENTER (4069) = (0, 0) as floats.
+# Without a valid skew matrix the firmware resets the Z jitter too, and G80 then lifts 5 mm at every point.
+ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
+        enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
+MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
@@ -104,18 +116,45 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
+    'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
+    'stock_nameold': ('stock', 'name_old.txt', []),
+    'stock_namecus': ('stock', 'name_custom.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
+# The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
+# mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
+# that mask the temperature interrupts the most).
+WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)']
 for b in ('stock',) + VARIANTS:
-    RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
+    RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
+for b in ('stock', 'fineharm', 'eventharm'):
+    RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
 for b in ('fine', 'fineharm', 'event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
 for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
+# Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
+# on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
+# of about equal time. Runs not listed count 30 s.
+COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
+        'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5}
+def cost(name):
+    return COST.get(name.split('_', 1)[1], 30)
+
+def shard(runs, k, n, jobs):
+    """The runs of part k (1..n): longest first onto whichever of the n x jobs slots frees up first;
+    part k gets the slots (k-1)*jobs .. k*jobs-1."""
+    load = [0.0] * (n * jobs); part = {}
+    for r in sorted(runs, key=cost, reverse=True):
+        i = load.index(min(load)); load[i] += cost(r); part[r] = i // jobs + 1
+    return [r for r in runs if part[r] == k]
+
 PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
 
 results = []   # (section, check, ok, detail)
@@ -178,6 +217,14 @@ SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
 
 def run(name, hexes, mk404):
+    t0 = time.time()
+    try:
+        return run1(name, hexes, mk404)
+    finally:
+        # wall time per run, to keep COST in line with the CI runners
+        print('ran %-20s %4.0f s' % (name, time.time() - t0), flush=True)
+
+def run1(name, hexes, mk404):
     build, test, setup = RUNS[name][:3]
     hexf = hexes[build]
     d = os.path.join(MK, 'out', name)
@@ -259,6 +306,10 @@ def main():
     for b in VARIANTS[1:]: ap.add_argument('--' + b)
     ap.add_argument('--only', help='run only the runs whose name matches this regular expression')
     ap.add_argument('--mk404', default='MK404'); ap.add_argument('--jobs', type=int, default=os.cpu_count())
+    ap.add_argument('--shard', help='K/N: only the K-th of N parts of the runs (with --run-only)')
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument('--run-only', action='store_true', help='run MK404, check nothing')
+    g.add_argument('--check-only', action='store_true', help='check the runs already in out/')
     a = ap.parse_args()
     elfs = {'stock': os.path.abspath(a.stock)}
     for b in VARIANTS:
@@ -266,6 +317,10 @@ def main():
     runs = [n for n in RUNS if RUNS[n][0] in elfs]
     if 'fts' not in elfs: runs.remove('stock_pa') # only the reference for fts_pa
     if a.only: runs = [n for n in runs if re.search(a.only, n)]
+    if a.shard:
+        k, n = map(int, a.shard.split('/'))
+        runs = shard(runs, k, n, a.jobs)
+        print('part %d of %d: %s' % (k, n, ' '.join(runs)), flush=True)
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
@@ -284,8 +339,11 @@ def main():
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
 
     # --- simulator runs, in parallel ---
-    with ThreadPoolExecutor(a.jobs) as ex:
-        list(ex.map(lambda n: run(n, hexes, mk404), runs))
+    if not a.check_only:
+        with ThreadPoolExecutor(a.jobs) as ex:
+            list(ex.map(lambda n: run(n, hexes, mk404), sorted(runs, key=cost, reverse=True)))
+        if a.run_only:
+            return 0
 
     minsp, done = {}, set()
     for n in runs:
@@ -392,6 +450,51 @@ def main():
             e = o['E'][1].sum()
             check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
                   'E net %d, G-code %.1f' % (e, want_e))
+
+    # --- G80: shaped travel between the probe points, probing as stock ---
+    if 'stock_mbl' in done and 'fts_mbl' in done:
+        def mesh(n):
+            L = log(n)
+            i = L.rfind('Measured points:')
+            return [float(v) for v in re.findall(r'-?\d+\.\d+', L[i:].split('ok')[0])] if i >= 0 else []
+        def probes(r):
+            # X, Y (steps) where Z makes 20 steps or more while X and Y stand: the probe points
+            t = r['Z'][0]
+            xy = np.stack([V.position(r, 'X', t), V.position(r, 'Y', t)], 1)
+            pts, cnt = np.unique(xy, axis=0, return_counts=True)
+            return {tuple(p) for p, c in zip(pts, cnt) if c >= 20}
+        def g80_time(r):
+            return r['Z'][0].max() - r['Z'][0].min()
+        rs, o = vcd('stock_mbl'), vcd('fts_mbl')
+        ms, mf = mesh('stock_mbl'), mesh('fts_mbl')
+        failed = [n for n in ('stock_mbl', 'fts_mbl') if 'leveling failed' in log(n).lower()]
+        check('mbl', 'G80 7x7 finishes on stock and FTS', not failed and len(ms) == 49 and len(mf) == 49,
+              'failed: %s' % failed if failed else '%d / %d mesh values' % (len(ms), len(mf)))
+        dz = max((abs(a - b) for a, b in zip(ms, mf)), default=0)
+        check('mbl', 'FTS mesh = stock mesh', len(ms) == len(mf) == 49 and dz <= 0.001,
+              'largest difference %.5f mm' % dz)
+        ps, pf = probes(rs), probes(o)
+        check('mbl', 'FTS probes at the X, Y steps of stock', ps == pf and len(ps) >= 49,
+              '%d / %d probe points, %d differ' % (len(ps), len(pf), len(ps ^ pf)))
+        ts, tf = g80_time(rs), g80_time(o)
+        check('mbl', 'G80 with the shaper >= %g s faster than stock' % MBL_SAVE, ts - tf >= MBL_SAVE,
+              'stock %.1f s, FTS %.1f s' % (ts, tf))
+
+    # --- heat-up from cold (the profile prints start warm) ---
+    for b in ('stock', 'fineharm', 'eventharm'):
+        n = b + '_warmup'
+        if n not in done: continue
+        L = log(n)
+        m = re.findall(r'T:([\d.]+) */([\d.]+) B:([\d.]+) */([\d.]+)', L)
+        bad = re.findall(r'(?i)runaway|mintemp|maxtemp|stopped|kill', L)
+        r = vcd(n)
+        # homing (the first X / Y / Z step, in simulated seconds since power on) starts once M190 and M109 are done
+        t = min([r[ax][0][0] for ax in 'XYZ' if len(r[ax][0])] or [0])
+        ok = bool(m) and abs(float(m[-1][0]) - 215) <= 5 and abs(float(m[-1][2]) - 60) <= 2 and not bad
+        check('heat', '%s: heats to 215 / 60 C and homes, no thermal error' % b, ok,
+              'M105 %s, homing %.0f s after power on (simulated), %d TM warnings%s' % (
+                  'T%s B%s' % (m[-1][0], m[-1][2]) if m else 'missing', t, L.count('TM: error'),
+                  ', ' + ', '.join(sorted(set(bad))) if bad else ''))
 
     # --- the 1 ms tick is never held up (issue 75) ---
     for b in ('fine', 'fineharm', 'event', 'eventharm'):
@@ -628,6 +731,13 @@ def main():
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+
+    # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes 'Prusa i3 MK3S PRO', an owner's stays ---
+    for n, want in (('stock_nameold', 'Prusa i3 MK3S PRO'), ('stock_namecus', 'My printer 0.9')):
+        if n in runs:
+            m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
+            got = m.group(1) if m else None
+            check('eeprom', '%s: M115 MACHINE_TYPE' % n, got == want, '%r (want %r)' % (got, want))
 
     # --- ADXL345 pins at start-up (the owner's daily build: ACCEL_ADXL345, MMU off) ---
     # simavr, like Prusa's bootloader, starts with the MMU UART transmitter on: setup() must turn it

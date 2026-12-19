@@ -34,6 +34,9 @@ void st_isr_disable();
 
 // Planner: may the block that is being planned right now run on the time-sliced path?
 bool st_fts_block_allowed();
+// G80: the next planned block is a travel between two probe points and may run on the
+// time-sliced path although bed levelling is in progress.
+void st_fts_set_mbl_travel(bool on);
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
 #ifdef FTS_EVENT
