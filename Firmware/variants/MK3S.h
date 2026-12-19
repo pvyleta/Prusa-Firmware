@@ -79,11 +79,16 @@
 #define TMC2130_HEND_XYZE_0_9 0
 #define TMC2130_TBL_XYZE_0_9  2
 
-// 0 since test build 8 (was 4 and 5). Measured on the printer with OMC 17HM15-0904S motors: no
-// stall signal in free moves and zigzags up to 200 mm/s at 3, 0 and -3; first false signals at
-// -6 (X) and -10 (Y). Whether 0 catches a real collision is not tested yet.
-#define TMC2130_SG_THRS_X_0_9 0
-#define TMC2130_SG_THRS_Y_0_9 0
+// Signed 7 bit values. Measured on the printer on 2026-12-19 with OMC 17HM15-0904S motors at 8
+// microsteps and the default run currents below (X 16, Y 20), see issue 13. The first false stall
+// signals above 35 mm/s came at -7 (X) and -5 (Y). Runs into the end stop stopped the printer 3 of 3
+// times on X (50 to 120 mm/s); on Y 2 of 3 times at 50, 1 of 3 at 80 and not at 120 mm/s.
+// Higher run currents need lower values: at X 22 / Y 24 and 0 no hit was noticed.
+#define TMC2130_SG_THRS_X_0_9 (-5 & 0x7F)
+#define TMC2130_SG_THRS_Y_0_9 (-3 & 0x7F)
+// Below about 30 mm/s the same values give false stall signals (curves pass through that range), so
+// crash detection on X and Y starts at this speed in mm/s. Homing keeps TMC2130_TCOOLTHRS_X/Y_SPEED.
+#define TMC2130_CRASH_MIN_SPEED_0_9 35
 #define TMC2130_SG_THRS_Z_0_9 4
 #define TMC2130_SG_THRS_E_0_9 3
 
