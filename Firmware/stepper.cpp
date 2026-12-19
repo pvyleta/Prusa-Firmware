@@ -1663,6 +1663,19 @@ static void st_fts_takeover()
 }
 
 #ifdef FTS_EVENT
+void st_fts_ev_report()
+{
+  // read and clear together: the interrupts update these
+  CRITICAL_SECTION_START;
+  const uint16_t late = fts_ev_late_steps, lb = fts_ev_late_max[0], lr = fts_ev_late_max[1];
+  const uint8_t held = fts_ev_stat[0], shifts = fts_ev_stat[1], rs = fts_ev_stat[2];
+  fts_ev_late_steps = 0; fts_ev_late_max[0] = fts_ev_late_max[1] = 0;
+  fts_ev_stat[0] = fts_ev_stat[1] = fts_ev_stat[2] = 0;
+  CRITICAL_SECTION_END;
+  printf_P(PSTR("Event stepping: late steps %u, shifts %u (resync %u), held ticks %u, latest boundary %u us, resync %u us\n"),
+           late, shifts, rs, held, lb / 2, lr / 2);
+}
+
 // After the producer (interrupts off, compare B masked): back to the stock interrupt once the
 // next block wants it and nothing is left anywhere, the event queues included.
 static void st_fts_ev_after_produce()

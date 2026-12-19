@@ -44,7 +44,9 @@ extern fts_evax_t ev_q[4][EV_Q];    // ticks planned ahead, per axis
 extern uint8_t ev_qh[4], ev_qt[4];
 extern uint16_t ev_tick;            // timer count at which the next tick boundary is due
 extern volatile uint8_t ev_producing, ev_in_b;
-extern volatile uint8_t fts_ev_stat[4]; // [0] ticks held back (a queue full), [1] time line shifts
+extern volatile uint8_t fts_ev_stat[4]; // [0] ticks held back (a queue full), [1] time line shifts, [2] of them at a resync
+extern uint16_t fts_ev_late_steps;     // X / Y steps made more than EV_LATE_STEP late (interrupts were off)
+extern uint16_t fts_ev_late_max[2];   // the latest a tick boundary [0] / a step at a resync [1] ran, timer counts
 void ev_compb(void);
 uint8_t fts_ev_idle(void);          // no step left anywhere in the queues
 int16_t fts_ev_pending(uint8_t a);  // steps counted into the position but not made (interrupts off)
@@ -71,8 +73,8 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // The compare register is written first and the timer read after: with more than EV_SPIN counts
 // to go at that read the match is still ahead for certain (a write also blocks a match in the
 // following timer clock), anything closer is waited for here.
-// Registers: r22-r25 and SREG, Z in the refill. One step per entry: 85 cycles with the interrupt
-// response (5.3 us), plus 8 where compare A is shared with the stock interrupt.
+// Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
+// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt.
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else
@@ -83,6 +85,7 @@ __asm__(R"(
 .equ EV_SPIN, 6
 .equ EV_QN, 4
 .equ EV_KICKN, 4
+.equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
 .macro EVAXIS k, vect, ocrl, ocrh, shared
     .section .text.\vect, "ax", @progbits
     .global \vect
@@ -105,14 +108,20 @@ __asm__(R"(
     push  r23
     lds   r24, ev_act + 8 * \k + 6
     tst   r24
-    breq  .Lnext\k                  ; idle: a tick may have been queued since
+    breq  .Lidle\k                  ; idle: a tick may have been queued since
     lds   r22, \ocrl                ; r23:r22 = step time (not through the timer's TEMP)
     lds   r23, \ocrh
     lds   r24, 0x84
     lds   r25, 0x85
     sub   r24, r22
     sbc   r25, r23                  ; now - step time
-    brpl  .Lstep\k                  ; due or late (the usual entry)
+    brmi  .Learly\k
+    sbiw  r24, EV_LATE_STEP          ; due (the usual entry): over 20 us late is counted
+    brmi  .Lstep\k
+    rjmp  .Lcount\k
+.Lidle\k:
+    rjmp  .Lnext\k                  ; (in reach of the branch above)
+.Learly\k:
     adiw  r24, EV_SPIN
     brmi  .Lexit\k                  ; a stale match: the compare is at the step time already
 .Lspin\k:
@@ -196,6 +205,14 @@ __asm__(R"(
     eor   r24, r25
     sts   0x10b, r24
     rjmp  .Lset\k
+.Lcount\k:
+    lds   r24, fts_ev_late_steps     ; up to 65535
+    lds   r25, fts_ev_late_steps + 1
+    adiw  r24, 1
+    breq  1f
+    sts   fts_ev_late_steps + 1, r25
+    sts   fts_ev_late_steps, r24
+1:  rjmp  .Lstep\k
 .endm
 
 EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(
@@ -285,10 +302,12 @@ extern "C" {
 __attribute__((used)) fts_evax_t ev_act[4];
 __attribute__((used)) fts_evax_t ev_q[4][EV_Q];
 __attribute__((used)) uint8_t ev_qh[4], ev_qt[4];
+__attribute__((used)) uint16_t fts_ev_late_steps;
 __attribute__((used)) volatile uint8_t ev_compb_on; // compare B is ours (fts_mode)
 uint16_t ev_tick;
 volatile uint8_t ev_producing, ev_in_b;
 volatile uint8_t fts_ev_stat[4];
+uint16_t fts_ev_late_max[2];
 
 #define EV_INLINE static inline __attribute__((always_inline))
 #define EV_NOINLINE __attribute__((noinline))
@@ -420,6 +439,7 @@ __attribute__((used)) void ev_compb(void)
         sei();
         const int16_t late = (int16_t)(ev_now() - ev_tick);
         if (late >= 0) {
+            if ((uint16_t)late > fts_ev_late_max[0]) fts_ev_late_max[0] = (uint16_t)late;
             if (late > EV_LATE) { cli(); ev_shift((uint16_t)late); sei(); }
             ev_plan_tick();
             ev_tick += 2000;
@@ -431,7 +451,9 @@ __attribute__((used)) void ev_compb(void)
         FTS_EVENT_RELEASE();
         sei();
     }
-    if (ticked) FTS_EVENT_TICK_HOOK();
+    // crash detection may stop the print (quickStop): never while the producer is half-way
+    // through a segment (this is then a nested compare B inside it)
+    if (ticked && !ev_producing) FTS_EVENT_TICK_HOOK();
     ev_in_b = 0;
     if (ticked && !ev_producing) ev_produce();
 }
@@ -462,6 +484,9 @@ void fts_ev_flush(void)
         ev_act[a].n = 0;
         ev_qt[a] = ev_qh[a];
     }
+    // A stop from an interrupt that came inside the producer and never returns to it (power
+    // panic: it plans its retract and waits for it): the next ticks must produce again.
+    ev_producing = 0;
 }
 
 void fts_ev_start(void)
@@ -481,7 +506,8 @@ void fts_ev_resync(void)
     int16_t late = (int16_t)(now - ev_tick);
     if (ev_act[0].n) { const int16_t l = (int16_t)(now - OCR1A); if (l > late) late = l; }
     if (ev_act[1].n) { const int16_t l = (int16_t)(now - OCR1C); if (l > late) late = l; }
-    if (late > EV_LATE_RESYNC) ev_shift((uint16_t)late + EV_KICK);
+    if (late > 0 && (uint16_t)late > fts_ev_late_max[1]) fts_ev_late_max[1] = (uint16_t)late;
+    if (late > EV_LATE_RESYNC) { ev_shift((uint16_t)late + EV_KICK); ++fts_ev_stat[2]; }
     // idle X / Y with a tick queued: let their interrupt take it
     if (!ev_act[0].n && ev_qh[0] != ev_qt[0]) OCR1A = TCNT1 + EV_KICK;
     if (!ev_act[1].n && ev_qh[1] != ev_qt[1]) OCR1C = TCNT1 + EV_KICK;

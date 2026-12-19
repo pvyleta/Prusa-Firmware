@@ -68,9 +68,12 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 #define FTS_EVENT_TICK_HOOK() do {} while (0)
 #define FTS_EVENT_AFTER_PRODUCE() do {} while (0)
 volatile uint8_t ev_idle_moving; // empty ticks while blocks were left (must stay 0)
-#define FTS_EVENT_IDLE_TICK() do { if (blk_idx < TEST_NBLOCKS) ++ev_idle_moving; } while (0)
+#define FTS_EVENT_IDLE_TICK() do { if (blk_idx < TEST_NBLOCKS && fts_busy()) ++ev_idle_moving; } while (0) // (not the very first tick)
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
+// what went wrong, for run_avr.sh EV_REPORT=1 (all 0 in a good run): empty ticks while blocks were
+// left, ticks held back, time line shifts, X / Y steps over 20 us late (2 bytes)
+volatile uint8_t ev_report[6];
 
 #elif !defined(FTS_FINE)
 // Step ISR: only the DDA fast path. Short, so nothing else needs to be polled from here.
@@ -170,6 +173,10 @@ int main(void)
                 sei();
             }
         }
+#endif
+#ifdef FTS_EVENT
+        ev_report[0] = ev_idle_moving; ev_report[1] = fts_ev_stat[0]; ev_report[2] = fts_ev_stat[1];
+        ev_report[3] = fts_ev_stat[2]; ev_report[4] = (uint8_t)fts_ev_late_steps; ev_report[5] = (uint8_t)(fts_ev_late_steps >> 8);
 #endif
         if (blk_idx >= TEST_NBLOCKS && !fts_busy()) PORTB |= 2; // all done
     }

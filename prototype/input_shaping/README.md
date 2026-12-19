@@ -274,10 +274,14 @@ What the firmware part adds (stepper.cpp):
 - The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
   too; `st_synchronize` waits for them.
 
-Cost against `FTS_STEPPER` alone: +3,594 B flash, +212 B RAM. MK404: all 24 checks of
-`ci/sim_tests.py` pass with it (1,032 B of stack never touched). Not tried on the printer.
+Cost against `FTS_STEPPER` alone: +3,956 B flash, +218 B RAM. MK404: all 28 checks of
+`ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,276 B of stack never touched).
+Not tried on the printer.
 Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
 out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
+`M593` reports, and then clears, how often this happened since its last report: X / Y steps made
+more than 20 us late, time line shifts (of them at a resync), ticks held back, and the latest tick
+boundary and resync. The harness checks that all of these stay 0 (`run_avr.sh` with `EV_REPORT=1`).
 
 ## Continuous integration
 

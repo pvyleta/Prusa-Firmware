@@ -36,6 +36,10 @@ void st_isr_disable();
 bool st_fts_block_allowed();
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
+#ifdef FTS_EVENT
+// M593: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
+void st_fts_ev_report();
+#endif
 // Switch the time-sliced path on or off for the blocks planned from now on.
 void st_fts_set_enabled(bool on);
 bool st_fts_enabled();
