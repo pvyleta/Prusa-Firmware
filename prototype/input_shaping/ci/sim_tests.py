@@ -26,6 +26,8 @@ and checks what can be checked without a printer:
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
+  - tone cancelling (--harm, --fineharm, --eventharm): the M594 table stays in line with the
+    motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27);
   - event stepping (--event, --eventharm): Y passes with tone cancelling, M593 after each: the 1 ms
     tick is never held up (no time line shift, latest boundary within 100 us; issue 75);
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
@@ -102,6 +104,8 @@ for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', [], 'profile.gco')
 for b in ('event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
+for b in ('harm', 'fineharm', 'eventharm'):
+    RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -389,6 +393,19 @@ def main():
         worst = max([r[2] for r in reps] or [0])
         check('tick', '%s: no pause in %d passes' % (b, want - 1), len(reps) == want and shifts == 0 and late == 0 and worst <= 100,
               '%d reports, %d time line shifts, %d late steps, latest tick boundary %d us' % (len(reps), shifts, late, worst))
+
+    # --- M594 keeps its table in line with the motor over homing (issue 27) ---
+    for b in ('harm', 'fineharm', 'eventharm'):
+        n = b + '_hchome'
+        if n not in done: continue
+        reps = re.findall(r'Harmonics ([XY]) .*? MSCNT (\d+) I(\d+) E(\d+)', log(n))
+        # reports 1, 2 come from M594 X and M594 Y (the second axis was not set in the first); then
+        # after a move, after G28 X Y, after a move, after G28 X and a move
+        late = reps[3:]
+        bad = ['%s report %d: index %s, MSCNT gives %s' % (r[0], 1 + (k + 3) // 2, r[2], r[3])
+               for k, r in enumerate(late) if r[2] != r[3]]
+        check('harm', '%s: M594 table follows the motor over G28' % b, len(reps) == 12 and not bad,
+              '; '.join(bad) or '%d reports, index = MSCNT in all' % len(late) if len(reps) == 12 else '%d reports' % len(reps))
 
     # --- M593 settings and their EEPROM bytes ---
     if 'fts_settings' in done:

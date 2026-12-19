@@ -1995,11 +1995,24 @@ static inline void gcode_M593() {
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
 // limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
-// Without X or Y it only reports. Only for axes at 8 microsteps. Send it again after homing:
-// homing with the driver's own step commands is not tracked.
+// Without X or Y it only reports. Only for axes at 8 microsteps. Homing ends with steps the
+// firmware makes through the driver directly (tmc2130_goto_step); homeaxis() then puts the table
+// back in line with the motor's electrical angle (fts_hc_resync).
 static int16_t fts_hc_par[2][4];
 static uint8_t fts_hc_rev;
 static uint8_t fts_hc_spd[2][3]; // F, S, H in mm/s
+static uint16_t fts_hc_mscnt0[2]; // MSCNT where the table index is 0
+
+// Index of the table from the driver's MSCNT (1024 per electrical period, 32 per 1/8 step).
+static uint8_t fts_hc_index(uint8_t axis, uint16_t mscnt) {
+    uint8_t i = (uint8_t)((int16_t)(mscnt - fts_hc_mscnt0[axis] + 16) >> 5);
+    if (fts_hc_rev & _BV(axis)) i = -i;
+    return i & 31;
+}
+
+static void fts_hc_resync(uint8_t axis) {
+    st_fts_hc_set_index(axis, fts_hc_index(axis, tmc2130_rd_MSCNT(axis)));
+}
 
 static inline void gcode_M594() {
     st_synchronize();
@@ -2032,11 +2045,13 @@ static inline void gcode_M594() {
             }
             if (!st_fts_set_harmonics(axis, d, (uint16_t)(fts_hc_spd[axis][0] * mag_per_mm_s),
                     (uint16_t)(fts_hc_spd[axis][1] * mag_per_mm_s), (uint16_t)(fts_hc_spd[axis][2] * mag_per_mm_s))) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("Harmonic compensation too large"); }
+            else fts_hc_mscnt0[axis] = mscnt;
         }
         SERIAL_ECHO_START;
-        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d F%u S%u H%u MSCNT %u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
+        // I: the table index the stepper is at, E: the one MSCNT gives (they must agree)
+        printf_P(PSTR("Harmonics %c A%d B%d C%d D%d R%d F%u S%u H%u MSCNT %u I%u E%u\n"), axis_codes[axis], fts_hc_par[axis][0], fts_hc_par[axis][1],
                  fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1, fts_hc_spd[axis][0], fts_hc_spd[axis][1],
-                 fts_hc_spd[axis][2], mscnt);
+                 fts_hc_spd[axis][2], mscnt, st_fts_hc_get_index(axis), fts_hc_index(axis, mscnt));
     }
 }
 #endif //FTS_HARMONICS
@@ -2304,6 +2319,10 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 		else
 			tmc2130_do_steps(axis, 8, -axis_home_dir, 1000);
 		tmc2130_home_exit();
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
+		// the steps above went to the driver directly: M594's table lost track of the motor
+		if (axis <= Y_AXIS) fts_hc_resync(axis);
+#endif
 #endif //TMC2130
 
         axis_is_at_home(axis);
