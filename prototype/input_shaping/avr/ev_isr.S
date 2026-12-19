@@ -129,3 +129,75 @@
 
 EVAXIS 0, TIMER1_COMPA_vect, m(OCR1AL), m(OCR1AH)
 EVAXIS 1, TIMER1_COMPC_vect, m(OCR1CL), m(OCR1CH)
+
+; Compare B (tick boundary, Z and E steps, producer): the frame around ev_compb() in main.c.
+; Compare B is masked at once, then everything runs with interrupts on, the saving and
+; restoring of the registers too. It is let in again only in the last instructions before
+; reti, with interrupts off: so it never nests on a frame that is about to be dropped, and X
+; and Y steps wait about 2.5 us for this at most.
+; If its compare time has passed while it was masked, the compare is set just ahead (real
+; hardware would keep the flag and come back at once anyway; simavr drops a flag raised while
+; masked).
+#define EV_KICK 3
+    .section .text.TIMER1_COMPB_vect, "ax", @progbits
+    .global TIMER1_COMPB_vect
+TIMER1_COMPB_vect:
+    push  r24
+    in    r24, io(SREG)
+    push  r24
+    lds   r24, m(TIMSK1)
+    andi  r24, ~(1 << OCIE1B)
+    sts   m(TIMSK1), r24
+    sei
+    push  r25
+    push  r18
+    push  r19
+    push  r0
+    push  r1
+    clr   r1
+    in    r0, io(RAMPZ)
+    push  r0
+    push  r20
+    push  r21
+    push  r22
+    push  r23
+    push  r26
+    push  r27
+    push  r30
+    push  r31
+    call  ev_compb
+    pop   r31
+    pop   r30
+    pop   r27
+    pop   r26
+    pop   r23
+    pop   r22
+    pop   r21
+    pop   r20
+    pop   r0
+    out   io(RAMPZ), r0
+    pop   r1
+    pop   r0
+    cli
+    lds   r24, m(TIMSK1)
+    ori   r24, 1 << OCIE1B
+    sts   m(TIMSK1), r24
+    lds   r24, m(OCR1BL)
+    lds   r25, m(OCR1BH)
+    lds   r18, m(TCNT1L)
+    lds   r19, m(TCNT1H)
+    sub   r24, r18
+    sbc   r25, r19
+    sbiw  r24, EV_KICK
+    brpl  1f
+    subi  r18, lo8(-EV_KICK)
+    sbci  r19, hi8(-EV_KICK)
+    sts   m(OCR1BH), r19
+    sts   m(OCR1BL), r18
+1:  pop   r19
+    pop   r18
+    pop   r25
+    pop   r24
+    out   io(SREG), r24
+    pop   r24
+    reti
