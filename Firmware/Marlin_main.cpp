@@ -4326,7 +4326,7 @@ void process_commands()
     */
     case 4:
       codenum = 0;
-      if(code_seen('P')) codenum = code_value(); // milliseconds to wait
+      if(code_seen('P')) codenum = code_value_long(); // milliseconds to wait
       if(code_seen('S')) codenum = code_value() * 1000; // seconds to wait
       if(codenum != 0)
       {
@@ -5385,9 +5385,9 @@ void process_commands()
     case 73: //M73 show percent done, time remaining and time to change/pause
     {
         if(code_seen('P')) print_percent_done_normal = code_value_uint8();
-        if(code_seen('R')) print_time_remaining_normal = code_value();
+        if(code_seen('R')) print_time_remaining_normal = code_value_long();
         if(code_seen('Q')) print_percent_done_silent = code_value_uint8();
-        if(code_seen('S')) print_time_remaining_silent = code_value();
+        if(code_seen('S')) print_time_remaining_silent = code_value_long();
         if(code_seen('C')){
             float print_time_to_change_normal_f = code_value();
             print_time_to_change_normal = ( print_time_to_change_normal_f <= 0 ) ? PRINT_TIME_REMAINING_INIT : print_time_to_change_normal_f;
@@ -5462,10 +5462,10 @@ void process_commands()
           _min = print_job_timer.duration() / 60;
         } else {
           if (code_seen('S')) {
-          eeprom_update_dword_notify((uint32_t *)EEPROM_FILAMENTUSED, code_value());
+          eeprom_update_dword_notify((uint32_t *)EEPROM_FILAMENTUSED, code_value_long());
           }
           if (code_seen('T')) {
-          eeprom_update_dword_notify((uint32_t *)EEPROM_TOTALTIME, code_value());
+          eeprom_update_dword_notify((uint32_t *)EEPROM_TOTALTIME, code_value_long());
           }
           _m_fil = _O(MSG_TOTAL_FILAMENT);
           _m_time = _O(MSG_TOTAL_PRINT_TIME);
@@ -6014,8 +6014,10 @@ void process_commands()
           // pause the print for 30s and ask the user to upgrade the firmware.
           show_upgrade_dialog_if_version_newer(++ strchr_pointer);
       } else {
-          char custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH];
+          // a name of the full length has no NUL in EEPROM
+          char custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH + 1];
           eeprom_read_block(custom_mendel_name,(char*)EEPROM_CUSTOM_MENDEL_NAME,MAX_CUSTOM_MENDEL_NAME_LENGTH);
+          custom_mendel_name[MAX_CUSTOM_MENDEL_NAME_LENGTH] = 0;
           SERIAL_ECHOPGM("FIRMWARE_NAME:Prusa-Firmware ");
           SERIAL_ECHORPGM(FW_VERSION_STR_P());
           SERIAL_ECHOPGM("+");
@@ -6286,7 +6288,7 @@ void process_commands()
 		{
 			if (code_seen(axis_codes[i]))
 			{
-				unsigned long val = code_value();
+				unsigned long val = code_value_long();
 #ifdef TMC2130
 				unsigned long val_silent = val;
 				if ((i == X_AXIS) || (i == Y_AXIS))
@@ -6562,9 +6564,9 @@ void process_commands()
         // Extract all possible parameters if they appear
         float p = code_seen('P') ? code_value() : cs.mm_per_arc_segment;
         float s = code_seen('S') ? code_value() : cs.min_mm_per_arc_segment;
-        unsigned char n = code_seen('N') ? code_value() : cs.n_arc_correction;
-        unsigned short r = code_seen('R') ? code_value() : cs.min_arc_segments;
-        unsigned short f = code_seen('F') ? code_value() : cs.arc_segments_per_sec;
+        unsigned char n = code_seen('N') ? code_value_uint8() : cs.n_arc_correction;
+        unsigned short r = code_seen('R') ? code_value_long() : cs.min_arc_segments;
+        unsigned short f = code_seen('F') ? code_value_long() : cs.arc_segments_per_sec;
 
         // Ensure mm_per_arc_segment is greater than 0, and that min_mm_per_arc_segment is sero or greater than or equal to mm_per_arc_segment
         if (p <=0 || s < 0 || p < s)
@@ -6716,12 +6718,12 @@ void process_commands()
     */
     case 300: // M300
     {
-      uint16_t beepP = code_seen('P') ? min(code_value(), 3500) : 1000;
+      uint16_t beepP = code_seen('P') ? min(code_value_long(), 3500L) : 1000;
       uint16_t beepS;
       if (!code_seen('S'))
           beepS = 0;
       else {
-          beepS = code_value();
+          beepS = code_value_long();
           if (!beepS) {
               // handle S0 as a pause
               _delay(beepP);
@@ -8064,7 +8066,7 @@ void process_commands()
     {
       for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
         if (code_seen(axis_codes[axis])) {
-            tmc2130_sg_thr_home[axis] = code_value();
+            tmc2130_sg_thr_home[axis] = code_value_uint8();
             printf_P(_N("tmc2130_sg_thr_home[%c]=%d\n"), "XYZE"[axis], tmc2130_sg_thr_home[axis]);
         }
       }
@@ -8116,7 +8118,7 @@ void process_commands()
 		{
 			if(code_seen(axis_codes[i]))
 			{
-				uint16_t res_new = code_value();
+				uint16_t res_new = code_value_long();
 #ifdef ALLOW_ALL_MRES
 				bool res_valid = res_new > 0 && res_new <= 256 && !(res_new & (res_new - 1)); // must be a power of two
 #else

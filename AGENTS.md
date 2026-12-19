@@ -33,7 +33,8 @@ The user interface (LCD menus, messages, G-code behaviour) stays as in stock unl
   `CMAKE_BUILD_TYPE=Release` the link overflows flash.
 - Compiler: on Linux (and in CI) the fork builds with a patched avr-gcc 15.3 (`utils/avr-gcc/`, published as a
   release asset by `.github/workflows/avr-gcc.yml`); Windows and macOS still get Microchip's avr-gcc 7.3. A change
-  to the toolchain bumps `VERSION` in `build-toolchain.sh`, then the version and URL in `bootstrap.py`.
+  to the toolchain bumps `VERSION` in `build-toolchain.sh`, then the version, URL and `sha256` (of the published
+  `.tar.xz`, in the release notes) in `bootstrap.py`.
 - Tests without a printer: `prototype/input_shaping/ci/proto_tests.sh` (seconds) and
   `prototype/input_shaping/ci/sim_tests.py` (MK404, a few minutes); see `prototype/input_shaping/README.md`. CI runs
   both on every pull request (`.github/workflows/sim-tests.yml`).
