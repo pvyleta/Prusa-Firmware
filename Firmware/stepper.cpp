@@ -1636,12 +1636,17 @@ void st_isr_enable()
   CRITICAL_SECTION_END;
 }
 
+static bool fts_mbl_travel; // G80 is planning a travel move between two probe points
+
 bool st_fts_block_allowed()
 {
   // Moves that have to stop on an endstop or on the PINDA need the stock interrupt, which
-  // reacts within one step. Homing and bed levelling stay on it as a whole.
-  return fts_on && !check_endstops && !check_z_endstop && !homing_flag && !mesh_bed_leveling_flag;
+  // reacts within one step. Homing and bed levelling stay on it, except for the travel of G80
+  // between two probe points (no endstop is checked then).
+  return fts_on && !check_endstops && !check_z_endstop && !homing_flag && (!mesh_bed_leveling_flag || fts_mbl_travel);
 }
+
+void st_fts_set_mbl_travel(bool on) { fts_mbl_travel = on; }
 
 void st_fts_after_isr_abort()
 {

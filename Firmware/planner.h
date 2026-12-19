@@ -172,6 +172,11 @@ extern float* max_feedrate;
 // Use M201 to override by software
 extern uint32_t* max_acceleration_mm_per_s2;
 extern uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
+#ifdef FTS_STEPPER
+// mm/s^2, 0 = off. Set: moves without E use it instead of M204 T, and X and Y are not capped
+// by M201 (Z and E still are). Only for shaped travel (G80 between probe points).
+extern float plan_travel_accel_override;
+#endif
 
 extern long position[NUM_AXIS];
 

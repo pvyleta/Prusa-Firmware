@@ -36,6 +36,9 @@ and checks what can be checked without a printer:
     on the event builds M593 after each pass reports no time line shift and the latest boundary
     within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
     the step period in the steady part of any pass;
+  - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
+    shaped and faster; the mesh and the X, Y steps where it probes are those of stock, and it
+    finishes at least MBL_SAVE seconds sooner;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -70,6 +73,12 @@ PA_HALF = 0.020               # half the averaging window of the FTS pressure ad
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
+# XYZ calibration done, as on a calibrated printer: EEPROM_BED_CALIBRATION_Z_JITTER (4037, 8 x int16)
+# at 0 = a flat bed, VEC_Y (4053) = (0, 1), VEC_X (4061) = (1, 0), CENTER (4069) = (0, 0) as floats.
+# Without a valid skew matrix the firmware resets the Z jitter too, and G80 then lifts 5 mm at every point.
+ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
+        enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
+MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
@@ -105,6 +114,8 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
+    'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
     'stock_namecus': ('stock', 'name_custom.txt', []),
 }
@@ -128,7 +139,7 @@ for b in ('harm', 'eventharm'):
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
-        'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
+        'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
@@ -436,6 +447,35 @@ def main():
             e = o['E'][1].sum()
             check('profile', '%s: E steps = G-code' % b, abs(e - want_e) <= 1,
                   'E net %d, G-code %.1f' % (e, want_e))
+
+    # --- G80: shaped travel between the probe points, probing as stock ---
+    if 'stock_mbl' in done and 'fts_mbl' in done:
+        def mesh(n):
+            L = log(n)
+            i = L.rfind('Measured points:')
+            return [float(v) for v in re.findall(r'-?\d+\.\d+', L[i:].split('ok')[0])] if i >= 0 else []
+        def probes(r):
+            # X, Y (steps) where Z makes 20 steps or more while X and Y stand: the probe points
+            t = r['Z'][0]
+            xy = np.stack([V.position(r, 'X', t), V.position(r, 'Y', t)], 1)
+            pts, cnt = np.unique(xy, axis=0, return_counts=True)
+            return {tuple(p) for p, c in zip(pts, cnt) if c >= 20}
+        def g80_time(r):
+            return r['Z'][0].max() - r['Z'][0].min()
+        rs, o = vcd('stock_mbl'), vcd('fts_mbl')
+        ms, mf = mesh('stock_mbl'), mesh('fts_mbl')
+        failed = [n for n in ('stock_mbl', 'fts_mbl') if 'leveling failed' in log(n).lower()]
+        check('mbl', 'G80 7x7 finishes on stock and FTS', not failed and len(ms) == 49 and len(mf) == 49,
+              'failed: %s' % failed if failed else '%d / %d mesh values' % (len(ms), len(mf)))
+        dz = max((abs(a - b) for a, b in zip(ms, mf)), default=0)
+        check('mbl', 'FTS mesh = stock mesh', len(ms) == len(mf) == 49 and dz <= 0.001,
+              'largest difference %.5f mm' % dz)
+        ps, pf = probes(rs), probes(o)
+        check('mbl', 'FTS probes at the X, Y steps of stock', ps == pf and len(ps) >= 49,
+              '%d / %d probe points, %d differ' % (len(ps), len(pf), len(ps ^ pf)))
+        ts, tf = g80_time(rs), g80_time(o)
+        check('mbl', 'G80 with the shaper >= %g s faster than stock' % MBL_SAVE, ts - tf >= MBL_SAVE,
+              'stock %.1f s, FTS %.1f s' % (ts, tf))
 
     # --- heat-up from cold (the profile prints start warm) ---
     for b in ('stock', 'fineharm', 'eventharm'):
