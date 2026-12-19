@@ -117,11 +117,13 @@
 #define EMERGENCY_HANDLERS
 #endif
 
-//FARM_MODE
+//FARM_MODE (CMake option FARM_MODE=OFF compiles it out)
+#ifndef PRUSA_FARM_DISABLED
 #if ( LANG_MODE == 0 ) && defined(XFLASH) //Save resources on EINSY and disable FARM_MODE on multi-language version
 #define PRUSA_FARM
 #endif //PRUSA_FARM only in english on EINSYs
 #ifndef XFLASH //enable FARM_MODE on miniRAMBo boards
 #define PRUSA_FARM
 #endif
+#endif //PRUSA_FARM_DISABLED
 #endif //_CONFIG_H
