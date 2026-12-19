@@ -28,7 +28,7 @@ printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 
 1. Download `MK3Steroids_PrusaSlicer.ini` from the release of the firmware you flash, or from
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. Select the printer *Original Prusa i3 MK3S & MK3S+ MK3Steroids*. If you print through PrusaLink or OctoPrint,
+3. Select the printer *Original Prusa i3 MK3S PRO*. If you print through PrusaLink or OctoPrint,
    add the printer again as a physical printer with this preset.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
