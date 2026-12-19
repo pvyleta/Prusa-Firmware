@@ -5,7 +5,8 @@
 # toolchain 3.7.0 that the stock build uses. Only the compiler changes.
 #
 # Usage: utils/avr-gcc/build-toolchain.sh OUTDIR
-#   Needs: Ubuntu 24.04 with build-essential libgmp-dev libmpfr-dev libmpc-dev binutils-avr avr-libc.
+#   Needs: Ubuntu 24.04 with build-essential flex libgmp-dev libmpfr-dev libmpc-dev binutils-avr avr-libc
+#   (flex: a git checkout of GCC has no generated lexer).
 #   Writes OUTDIR/avr-gcc-$VERSION-linux-x86_64.tar.xz (~25 min on 4 cores).
 #   The workflow .github/workflows/avr-gcc.yml runs this and publishes the tarball as asset of the
 #   GitHub release "avr-gcc-$VERSION", where utils/bootstrap.py downloads it from.
