@@ -173,6 +173,52 @@ avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2
   the step interrupt is unchanged,
 - step traces of `print.gcode` and `home_between.gcode` in MK404 are identical to the 7.3 builds.
 
+## Exact step times (build option `FTS_FINE`, experimental)
+
+The DDA works on a 62.5 us grid, so each step is rounded to it. With the tone cancelling of
+`FTS_HARMONICS` (M594) that rounding mixes with the step shifts and makes new tones at low
+speed (438 Hz at 30 mm/s in MK404, 440 Hz on the printer). `-DFTS_FINE=ON` (with
+`FTS_STEPPER`) makes X and Y steps at their exact time instead:
+
+- Timer1 runs free. The DDA event (compare C, every 125 counts) runs one slot ahead and works
+  out where inside the next slot the phase crosses a step: (top - cnt) * 125 / mag with two
+  multiplies and a 256-byte table, error at most 0.88 us (`host/fine_test.c`).
+- It queues the step in an 8-entry queue; compare A (assembler, `Firmware/fts_fine_avr.h`)
+  toggles the step pin and sets the direction pin at that time. In the firmware the vector is
+  shared with the stock stepper interrupt through a jump on `fts_mode`.
+- At 8 kHz and above (mag >= 2048, `FTS_FINE_FAST`) X and Y step on the grid again: one
+  interrupt per step costs too much there (both axes timed up to 16 kHz: a 220 mm/s diagonal
+  took 93 % of the CPU with MZV), and the rounding is a smaller share of the step period.
+- Z and E still step in the DDA event.
+- The DDA event and the tick boundary run with interrupts on (the timed steps must not wait
+  for them). The DDA event masks its own compare meanwhile: after a resync its compare can
+  match again while it runs, and a nested DDA event corrupts the step counts. The temperature manager (about 1.4 ms of CPU every 0.27 s) and the soft PWM also
+  re-enable interrupts, so they are masked during those two; otherwise they hold up the DDA.
+- The segment queue is 8 ticks deep with the option (4 without): with the higher interrupt
+  load the producer can otherwise run dry while the temperature manager preempts it.
+
+Cost (avr-gcc 7.3, MK3S English): +2,340 B flash and +139 B RAM against `FTS_STEPPER` alone.
+CPU in the simavr harness with MZV, worst 10 ms (plain FTS in brackets, roughly): ring 50 % (28),
+circle 72 % (43), fast 63 % (31), diagonal at 220 mm/s with extrusion 67 % (36), fast circle
+(200 mm/s, r 30 mm) 72 % (43). The DDA event takes 20-28 us instead of 8-10 us, mostly saving
+and restoring registers; the timed step interrupt about 7-8 us. The tick boundary has
+interrupts off for only 5.7 us. Next lever: 125 us slots (the DDA event at 8 kHz), which needs
+every step of a slot timed.
+
+Timing in the harness: same steps and directions as the host model, about 1.1 us rms from the
+exact time, at most 7.4 us. In MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.gcode`,
+`mk404/tone.py`, 1/1000 step):
+
+| steps/s | grid, no M594 | exact, no M594 | grid, M594 C150 | exact, M594 C150 |
+|---|---|---|---|---|
+| 2000 | rms 1.3 | rms 2.5 | rms 33.1, 1000 Hz 19.1 | rms 2.9, top tone 1.4 |
+| 3000 | rms 53.6, 1000 Hz 55.6 | rms 4.2 | rms 54.1, 438 Hz 21.3 | rms 4.5, top tone 1.3 |
+| 5000 | rms 90.2, 1000 Hz 87.3 | rms 7.4 | rms 89.6, 375 Hz 47.0 | rms 7.6, top tone 2.6 |
+
+`ci/proto_tests.sh` step 5 checks the option in simavr (also CPU at most 80 % in the worst
+10 ms); `ci/sim_tests.py` passes all 24 checks
+with an `FTS_FINE` build (with and without `FTS_HARMONICS`). Not tried on the printer.
+
 ## Continuous integration
 
 `.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`), about

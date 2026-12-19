@@ -125,6 +125,17 @@ def paths(name):
     if name == 'fast':       # high speed travel style moves, 300 mm/s = 30 kHz
         m += [(200, 0, 0, 0, 300), (0, 200, 0, 0, 300), (200, 200, 0, 0, 300), (0, 0, 0, 0, 300)]
         return m, 4000
+    if name == 'diag':       # worst case for FTS_FINE: X and Y both just under 16 kHz, with extrusion
+        m += [(150, 150, 0, 6, 219), (0, 0, 0, 12, 219), (150, 150, 0, 18, 219), (0, 0, 0, 24, 219)]
+        return m, 4000
+    if name == 'circlefast': # a fast circle: every per-axis step rate up to 20 kHz, all quadrants
+        e = 0; r = 30; n = 120
+        m.append((r, 0, 0, 0, 200))
+        for k in range(1, 2 * n + 1):
+            ang = 2 * math.pi * k / n
+            e += 2 * math.pi * r / n * 0.033
+            m.append((r * math.cos(ang), r * math.sin(ang), 0, e, 200))
+        return m, 4000
     if name == 'mix':
         out = []
         for nme in ('ringxy', 'square', 'circle'):

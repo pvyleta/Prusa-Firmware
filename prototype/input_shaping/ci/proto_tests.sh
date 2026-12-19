@@ -53,6 +53,32 @@ for p in circle ringxy fast; do
   python3 -c "import sys; sys.exit(0 if float('${tb:-99}') <= 50 else 1)" || { echo "FAIL tick boundary $tb us"; fail=1; }
   echo "| $p | $host | $cmp | $ev us | $tb us |" >> "$sum"
 done
-rm -f out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf # built with the option: not for other users
+# 5. exact step times for X and Y (build option FTS_FINE): the step time inside a slot within
+#    1 us of the exact one (host), and the AVR harness makes the host model's steps at their
+#    exact times: same steps and directions, timing error of the single steps within 8 us
+#    (measured: 0.7-0.9 us rms, at most about 5.5 us when another interrupt holds one up).
+make -s out/fine_test >/dev/null || { echo "host build failed"; exit 1; }
+ft=$(./out/fine_test) || { echo "FAIL fine_test (limit 2 counts)"; fail=1; }
+echo "== exact step times: $ft"
+echo "" >> "$sum"; echo "Exact step times, offset inside a slot: $ft" >> "$sum"
+echo "" >> "$sum"; echo "| path, exact step times (MZV) | host exact | AVR = host, timing | stepper CPU load |" >> "$sum"
+echo "|---|---|---|---|" >> "$sum"
+for p in ring circle fast diag circlefast; do
+  make -s out/simfine_$p >/dev/null || { echo "host build failed"; exit 1; }
+  host=ok
+  ./out/simfine_$p 2 57 2 40.4 out/${p}_hostfine.csv 2> out/${p}_hostfine.err
+  grep -q "step counts exact" out/${p}_hostfine.err || { echo "FAIL host $p exact step times"; host=FAIL; fail=1; }
+  avr_out=$(AVREXTRA="-DFTS_FINE -Wno-maybe-uninitialized" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  echo "== $p, exact step times"; echo "$avr_out"
+  cmp_out=$(python3 host/compare_fine.py out/${p}_hostfine.csv out/avr_$p.csv 8) || { cmp_out="FAIL $cmp_out"; fail=1; }
+  echo "$cmp_out"
+  echo "$cmp_out" | grep "beyond" | grep -vq " 0.00 % beyond" && { echo "FAIL timing $p"; fail=1; }
+  cpu=$(echo "$avr_out" | sed -n 's/^stepper CPU load: \(.*\)/\1/p')
+  # limit: 80 % in the worst 10 ms (measured up to 72 %; the plain build stays below 45 %)
+  w=$(echo "$avr_out" | sed -n 's/.*worst 10 ms window \([0-9.]*\) %.*/\1/p')
+  python3 -c "import sys; sys.exit(0 if float('${w:-999}') <= 80 else 1)" || { echo "FAIL CPU load $w %"; fail=1; }
+  echo "| $p | $host | $(echo "$cmp_out" | tr '\n' ' ') | $cpu |" >> "$sum"
+done
+rm -f out/avr_ring.elf out/avr_circle.elf out/avr_ringxy.elf out/avr_fast.elf out/avr_diag.elf out/avr_circlefast.elf # built with an option: not for other users
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

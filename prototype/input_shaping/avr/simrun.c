@@ -13,6 +13,7 @@
 
 #define VEC_COMPA (17 * 4)
 #define VEC_COMPB (18 * 4)
+#define VEC_COMPC (19 * 4)
 
 static avr_t *avr;
 static FILE *out;
@@ -25,7 +26,7 @@ typedef struct { int vec; avr_cycle_count_t start, nested; uint32_t ret_pc; uint
 static frame_t fr[8];
 static int depth;
 typedef struct { unsigned long calls; avr_cycle_count_t total, max; } stat_t;
-static stat_t st_a, st_b;      // own time per vector while moving
+static stat_t st_a, st_b, st_c;      // own time per vector while moving
 static stat_t st_b_off;       // COMPB from its vector until it enables interrupts (or returns)
 static avr_cycle_count_t busy_total; // all interrupt time while moving
 static avr_cycle_count_t win_busy;
@@ -55,10 +56,30 @@ static void flag_hook(struct avr_irq_t *irq, uint32_t value, void *param)
 
 static uint16_t get_sp(void) { return avr->data[R_SPL] | (avr->data[R_SPH] << 8); }
 
+static int trace_on;
+static void trace(void)
+{
+    static uint16_t ocr = 0xffff; static uint8_t msk = 0xff;
+    uint16_t o = avr->data[0x88] | (avr->data[0x89] << 8);
+    uint8_t m = avr->data[0x6F];
+    if (o != ocr || m != msk || avr->pc == 17 * 4)
+        fprintf(stderr, "T %llu pc %05x OCR1A %04x TIMSK1 %02x TIFR1 %02x\n", (unsigned long long)avr->cycle, avr->pc, o, m, avr->data[0x36]);
+    ocr = o; msk = m;
+}
+// FTS_PCPROF=<vector number>: cycles spent per instruction address while that vector's
+// interrupt is the innermost one (written to pcprof.txt)
+static int prof_vec = -1;
+static unsigned long long prof[0x20000];
+static avr_cycle_count_t prof_last; static uint32_t prof_pc;
 static void track(void)
 {
     uint32_t pc = avr->pc;
-    if (pc == VEC_COMPA || pc == VEC_COMPB) {
+    if (trace_on) trace();
+    if (prof_vec >= 0) {
+        if (depth && fr[depth - 1].vec == prof_vec * 4 && prof_pc < 0x40000) prof[prof_pc / 2] += avr->cycle - prof_last;
+        prof_last = avr->cycle; prof_pc = pc;
+    }
+    if (pc == VEC_COMPA || pc == VEC_COMPB || pc == VEC_COMPC) {
         uint16_t sp = get_sp();
         frame_t *f = &fr[depth++];
         f->vec = pc; f->start = avr->cycle; f->nested = 0; f->sp = sp; f->open = 0;
@@ -76,7 +97,7 @@ static void track(void)
         if (depth) fr[depth - 1].nested += d;
         else if (t_first_step) { busy_total += d; win_busy += d; }
         if (t_first_step) {
-            stat_t *s = f->vec == VEC_COMPA ? &st_a : &st_b;
+            stat_t *s = f->vec == VEC_COMPA ? &st_a : f->vec == VEC_COMPC ? &st_c : &st_b;
             avr_cycle_count_t own = d - f->nested;
             ++s->calls; s->total += own; if (own > s->max) s->max = own;
         }
@@ -113,6 +134,8 @@ int main(int argc, char **argv)
     avr_cycle_count_t next = 0, limit = 16000000ull * 120, worst = 0, worst_at = 0;
     avr_cycle_count_t busy_at_last = 0, seen_last = 0;
     int profile = getenv("FTS_PROFILE") != 0;
+    trace_on = getenv("FTS_TRACE") != 0;
+    if (getenv("FTS_PCPROF")) prof_vec = atoi(getenv("FTS_PCPROF"));
     while (!done && avr->cycle < limit) {
         avr_run(avr);
         track();
@@ -129,10 +152,25 @@ int main(int argc, char **argv)
     printf("stepper CPU load: mean %.1f %%, worst 10 ms window %.1f %% (at %.2f s)\n",
            100.0 * busy_at_last / motion, 100.0 * worst / win, worst_at / 16e6);
     printf("TIMER1_COMPA: %lu calls, mean %.1f us, max %.1f us\n", st_a.calls, st_a.total / 16.0 / (st_a.calls ? st_a.calls : 1), st_a.max / 16.0);
+    if (st_c.calls)
+        printf("TIMER1_COMPC: %lu calls, mean %.1f us, max %.1f us (own time, preemption removed)\n", st_c.calls, st_c.total / 16.0 / st_c.calls, st_c.max / 16.0);
     if (st_b.calls)
         printf("TIMER1_COMPB: %lu calls, mean %.1f us, max %.1f us (own time, preemption removed)\n", st_b.calls, st_b.total / 16.0 / st_b.calls, st_b.max / 16.0);
     if (st_b_off.calls)
         printf("TIMER1_COMPB with interrupts off (tick boundary): mean %.1f us, max %.1f us\n", st_b_off.total / 16.0 / st_b_off.calls, st_b_off.max / 16.0);
+    // FTS_DUMP=addr,len: print RAM bytes at the end (addresses from avr-nm, minus 0x800000)
+    if (getenv("FTS_DUMP")) {
+        unsigned ad = 0, ln = 0;
+        sscanf(getenv("FTS_DUMP"), "%x,%u", &ad, &ln);
+        printf("RAM %04x:", ad);
+        for (unsigned i = 0; i < ln; ++i) printf(" %02x", avr->data[ad + i]);
+        printf("\n");
+    }
+    if (prof_vec >= 0) {
+        FILE *pf = fopen("pcprof.txt", "w");
+        for (unsigned i = 0; i < 0x20000; ++i) if (prof[i]) fprintf(pf, "%x %llu\n", i * 2, prof[i]);
+        fclose(pf);
+    }
     printf("%s\n", done ? "finished" : "TIMEOUT");
     if (out) fclose(out);
     return done ? 0 : 1;

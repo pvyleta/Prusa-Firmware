@@ -276,6 +276,37 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
 #ifdef FTS_HARMONICS
 static int8_t hc_target(uint8_t a, uint16_t m);
 #endif
+#ifdef FTS_FINE
+static uint16_t fine_mul[2];
+static uint8_t fine_iv[2];
+#endif
+
+#ifdef FTS_FINE
+#ifdef __AVR__
+#include <avr/pgmspace.h>
+#define FINE_RD(p) pgm_read_byte(p)
+#else
+#define PROGMEM
+#define FINE_RD(p) (*(p))
+#endif
+// 125 * 4096 / m for m = 2048..4095 in steps of 8 (the middle of each step), rounded
+static const uint8_t fine_inv[256] PROGMEM = {250,249,248,247,246,245,244,243,242,241,240,239,238,237,237,236,235,234,233,232,231,231,230,229,228,227,227,226,225,224,223,223,222,221,220,220,219,218,217,217,216,215,214,214,213,212,212,211,210,209,209,208,207,207,206,205,205,204,203,203,202,202,201,200,200,199,198,198,197,197,196,195,195,194,194,193,192,192,191,191,190,190,189,189,188,187,187,186,186,185,185,184,184,183,183,182,182,181,181,180,180,179,179,178,178,177,177,176,176,175,175,174,174,173,173,172,172,171,171,170,170,170,169,169,168,168,167,167,166,166,166,165,165,164,164,163,163,163,162,162,161,161,161,160,160,159,159,159,158,158,157,157,157,156,156,156,155,155,154,154,154,153,153,153,152,152,151,151,151,150,150,150,149,149,149,148,148,148,147,147,147,146,146,146,145,145,145,144,144,144,143,143,143,142,142,142,141,141,141,141,140,140,140,139,139,139,138,138,138,137,137,137,137,136,136,136,135,135,135,135,134,134,134,133,133,133,133,132,132,132,132,131,131,131,130,130,130,130,129,129,129,129,128,128,128,128,127,127,127,127,126,126,126,126,125,125};
+
+void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
+{
+    uint16_t p = 16;
+    if (!m) { *mul = 0; *inv = 0; return; }
+    if (m >= 4096) {
+        // fast axis (more than one step per slot is possible): only the first step is timed
+        *mul = 16;
+        *inv = (uint8_t)((uint16_t)(64000u / (m >> 3))); // 125 * 4096 / m, at most 125
+        return;
+    }
+    while (m < 2048) { m <<= 1; p <<= 1; }
+    *mul = p;
+    *inv = FINE_RD(&fine_inv[(m >> 3) - 256]);
+}
+#endif
 
 uint8_t fts_produce(void)
 {
@@ -302,6 +333,18 @@ uint8_t fts_produce(void)
         s->mag[a] = (uint16_t)m;
 #ifdef FTS_HARMONICS
         if (a < FTS_HC_AXES) s->hc[a] = hc_target(a, (uint16_t)m);
+#endif
+#ifdef FTS_FINE
+        if (a < 2) {
+            // the same speed as last time (cruise) needs no new scale
+            static uint16_t last[2];
+            if ((uint16_t)m != last[a]) {
+                last[a] = (uint16_t)m;
+                fts_fine_scale((uint16_t)m, &fine_mul[a], &fine_iv[a]);
+            }
+            s->fmul[a] = fine_mul[a];
+            s->finv[a] = fine_iv[a];
+        }
 #endif
     }
     s->dir = dir;
@@ -439,6 +482,10 @@ uint8_t fts_tick_boundary(void)
             }
         }
     }
+#ifdef FTS_FINE
+    fts_dda.fmul[0] = s->fmul[0]; fts_dda.fmul[1] = s->fmul[1];
+    fts_dda.finv[0] = s->finv[0]; fts_dda.finv[1] = s->finv[1];
+#endif
 #ifdef FTS_HARMONICS
     {
         // one axis per tick: at most one multiplication here. Written out per axis, so the

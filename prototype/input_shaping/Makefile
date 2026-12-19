@@ -12,6 +12,15 @@ out/sim_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $
 # host model with the harmonic compensation and a speed band on X and Y (see hc_gate_setup.h)
 out/simhc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
 	$(CC) $(CFLAGS) -DFTS_HARMONICS -DFTS_HC_GATE_TEST -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+# exact step times for X and Y (FTS_FINE), plain and with the speed band of the compensation
+out/simfine_%: out/blocks_%.h host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
+	$(CC) $(CFLAGS) -DFTS_FINE -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+out/simfinehc_%: out/blocks_%.h host/sim_main.c host/hc_gate_setup.h $(FW)/fts_core.c $(FW)/fts_shapers.c $(FW)/fts_core.h $(FW)/fts_shapers.h
+	$(CC) $(CFLAGS) -DFTS_FINE -DFTS_HARMONICS -DFTS_HC_GATE_TEST -DBLOCKS_H='"../out/blocks_$*.h"' -o $@ host/sim_main.c $(FW)/fts_core.c $(FW)/fts_shapers.c -lm
+# FTS_FINE: the step time inside a slot against the exact value, every mag and distance
+out/fine_test: host/fine_test.c $(FW)/fts_core.c $(FW)/fts_core.h
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DFTS_FINE -o $@ host/fine_test.c $(FW)/fts_core.c -lm
 # harmonic compensation in the DDA: random speeds and reversals, every step in its cell
 out/hc_test: host/hc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	@mkdir -p out
