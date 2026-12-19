@@ -40,12 +40,14 @@ and checks what can be checked without a printer:
 
 usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
                     [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--mk404 MK404] [--jobs N]
+                    [--only REGEX] [--shard K/N] [--run-only | --check-only]
 --fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
 FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
-Exit code 0 when every check passed."""
+--shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
+--check-only checks the out/ directories they left. Exit code 0 when every check passed."""
 import argparse, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -113,6 +115,22 @@ for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
+# Seconds a run takes on 4 busy cores (measured 2026-12-19), to start the longest first and to
+# split the runs into --shard parts of about equal time. Runs not listed count 20 s.
+COST = {'profile': 205, 'pause': 51, 'pp': 36, 'crarc': 32, 'sdtime': 31, 'pparc': 29, 'sdname': 28,
+        'crash': 26, 'hcset': 21, 'settings': 20, 'home': 18, 'print': 15, 'pa': 15, 'hchome': 15,
+        'garbage': 14, 'ringy': 10, 'ringx': 9, 'tmcee': 7, 'tmcff': 7, 'tmcgc': 6}
+def cost(name):
+    return COST.get(name.split('_', 1)[1], 20)
+
+def shard(runs, k, n, jobs):
+    """The runs of part k (1..n): longest first onto whichever of the n x jobs slots frees up first;
+    part k gets the slots (k-1)*jobs .. k*jobs-1."""
+    load = [0.0] * (n * jobs); part = {}
+    for r in sorted(runs, key=cost, reverse=True):
+        i = load.index(min(load)); load[i] += cost(r); part[r] = i // jobs + 1
+    return [r for r in runs if part[r] == k]
+
 PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
 
 results = []   # (section, check, ok, detail)
@@ -256,6 +274,10 @@ def main():
     for b in VARIANTS[1:]: ap.add_argument('--' + b)
     ap.add_argument('--only', help='run only the runs whose name matches this regular expression')
     ap.add_argument('--mk404', default='MK404'); ap.add_argument('--jobs', type=int, default=os.cpu_count())
+    ap.add_argument('--shard', help='K/N: only the K-th of N parts of the runs (with --run-only)')
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument('--run-only', action='store_true', help='run MK404, check nothing')
+    g.add_argument('--check-only', action='store_true', help='check the runs already in out/')
     a = ap.parse_args()
     elfs = {'stock': os.path.abspath(a.stock)}
     for b in VARIANTS:
@@ -263,6 +285,10 @@ def main():
     runs = [n for n in RUNS if RUNS[n][0] in elfs]
     if 'fts' not in elfs: runs.remove('stock_pa') # only the reference for fts_pa
     if a.only: runs = [n for n in runs if re.search(a.only, n)]
+    if a.shard:
+        k, n = map(int, a.shard.split('/'))
+        runs = shard(runs, k, n, a.jobs)
+        print('part %d of %d: %s' % (k, n, ' '.join(runs)), flush=True)
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
@@ -281,8 +307,11 @@ def main():
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
 
     # --- simulator runs, in parallel ---
-    with ThreadPoolExecutor(a.jobs) as ex:
-        list(ex.map(lambda n: run(n, hexes, mk404), runs))
+    if not a.check_only:
+        with ThreadPoolExecutor(a.jobs) as ex:
+            list(ex.map(lambda n: run(n, hexes, mk404), sorted(runs, key=cost, reverse=True)))
+        if a.run_only:
+            return 0
 
     minsp, done = {}, set()
     for n in runs:
