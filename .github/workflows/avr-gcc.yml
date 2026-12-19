@@ -33,7 +33,7 @@ jobs:
     - name: Install tools
       run: |
         sudo apt-get update
-        sudo apt-get install -y build-essential libgmp-dev libmpfr-dev libmpc-dev binutils-avr avr-libc
+        sudo apt-get install -y build-essential flex libgmp-dev libmpfr-dev libmpc-dev binutils-avr avr-libc
     - name: Build
       run: utils/avr-gcc/build-toolchain.sh out
     - name: Smoke test
