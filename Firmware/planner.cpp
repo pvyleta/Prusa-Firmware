@@ -90,6 +90,9 @@ long position[NUM_AXIS];   //rescaled from extern when axis_steps_per_mm are cha
 static float previous_speed[NUM_AXIS]; // Speed of previous path line segment
 static float previous_nominal_speed; // Nominal speed of previous path line segment
 static float previous_safe_speed; // Exit speed limited by a jerk to full halt of a previous last segment.
+#ifdef FTS_STEPPER
+static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS of the previous segment
+#endif
 
 #ifdef AUTOTEMP
 float autotemp_max=250;
@@ -1142,10 +1145,21 @@ Having the real displacement of the head, we can calculate the total movement le
           block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
           vmax_junction = safe_speed;
       }
+#ifdef FTS_STEPPER
+      if ((block->flag ^ previous_fts_flag) & BLOCK_FLAG_FTS) {
+          // The stock interrupt and the time-sliced path hand over only with the motors at rest:
+          // each side of the junction stops or starts within its jerk limit.
+          block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
+          vmax_junction = min(safe_speed, previous_safe_speed);
+      }
+#endif
   } else {
       block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
       vmax_junction = safe_speed;
   }
+#ifdef FTS_STEPPER
+  previous_fts_flag = block->flag & BLOCK_FLAG_FTS;
+#endif
 
   // Max entry speed of this block equals the max exit speed of the previous block.
   block->max_entry_speed = vmax_junction;
