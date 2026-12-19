@@ -18,6 +18,8 @@
 //   EV_DIR_Z, EV_DIR_E             PORTL bits of the Z and E direction pins (X, Y: PL0, PL1)
 //   EV_DIR_XOR                     PORTL bits that are high for a positive move
 //   FTS_EVENT_HOLD() / _RELEASE()  hold off other interrupts during the tick boundary
+//   FTS_EVENT_CATCH_UP()           (optional) right after the release, interrupts on: run what
+//                                  the hold kept back
 //   FTS_EVENT_TICK_HOOK()          once per tick after the boundary, interrupts on
 //   FTS_EVENT_AFTER_PRODUCE()      after the producer, interrupts off, compare B masked
 //   FTS_EVENT_IDLE_TICK()          a tick with nothing to step (counting, tests)
@@ -397,6 +399,9 @@ uint16_t fts_ev_late_max[2];
 
 #define EV_INLINE static inline __attribute__((always_inline))
 #define EV_NOINLINE __attribute__((noinline))
+#ifndef FTS_EVENT_CATCH_UP
+#define FTS_EVENT_CATCH_UP() do {} while (0)
+#endif
 
 // PORTL bit of each axis' direction pin
 EV_INLINE uint8_t ev_dirbit(uint8_t a)
@@ -546,6 +551,7 @@ __attribute__((used)) void ev_compb(void)
         ev_in_b = 0;
         FTS_EVENT_RELEASE();
         sei();
+        FTS_EVENT_CATCH_UP();
     }
     // crash detection may stop the print (quickStop): never while the producer is half-way
     // through a segment (this is then a nested compare B inside it)

@@ -167,9 +167,24 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 // tick into the position, nor a Z / E step between its pin and its count.
 #define FTS_EVENT_HOLD() \
   const uint8_t ev_m5 = TIMSK5, ev_m2 = TIMSK2, ev_int4 = EIMSK & _BV(INT4); \
+  uint8_t ev_due2, ev_due5; \
   TIMSK5 = ev_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = ev_m2 & (uint8_t)~_BV(OCIE2B); \
   EIMSK &= (uint8_t)~_BV(INT4)
-#define FTS_EVENT_RELEASE() do { TIMSK5 = ev_m5; TIMSK2 = ev_m2; EIMSK |= ev_int4; } while (0)
+// A compare match of the two timers during the hold (the soft PWM's comes every 1.024 ms, so
+// about one in ten falls into a hold of 0.1 ms) is run by the catch-up, not by the hardware:
+// its flag is cleared here and the interrupt called once interrupts are on. On the chip that is
+// what the kept flag would do anyway; simavr (MK404) drops a flag raised while masked, and lost
+// soft PWM ticks and temperature manager runs there upset the PID and the thermal model.
+// (OCF2B / OCIE2B and OCF5A / OCIE5A are the same bits.)
+#define FTS_EVENT_RELEASE() do { \
+    ev_due2 = TIFR2 & ev_m2 & _BV(OCF2B); ev_due5 = TIFR5 & ev_m5 & _BV(OCF5A); \
+    TIFR2 = ev_due2; TIFR5 = ev_due5; \
+    TIMSK5 = ev_m5; TIMSK2 = ev_m2; EIMSK |= ev_int4; } while (0)
+#define FTS_EV_STR2(v) #v
+#define FTS_EV_STR(v) FTS_EV_STR2(v)
+#define FTS_EVENT_CATCH_UP() do { \
+    if (ev_due2) __asm__ volatile("call " FTS_EV_STR(TIMER2_COMPB_vect) ::: "memory"); \
+    if (ev_due5) __asm__ volatile("call " FTS_EV_STR(TIMER5_COMPA_vect) ::: "memory"); } while (0)
 static void st_fts_ev_after_produce();
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
