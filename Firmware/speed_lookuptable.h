@@ -3,8 +3,8 @@
 
 #include "Marlin.h"
 
-extern const uint16_t speed_lookuptable_fast[256][2] PROGMEM;
-extern const uint16_t speed_lookuptable_slow[256][2] PROGMEM;
+extern const uint16_t speed_lookuptable_fast[257] PROGMEM;
+extern const uint16_t speed_lookuptable_slow[257] PROGMEM;
 
 #ifndef _NO_ASM
 
@@ -127,16 +127,17 @@ FORCE_INLINE unsigned short calc_timer(uint16_t step_rate, uint8_t& step_loops) 
   if(step_rate < (F_CPU/500000)) step_rate = (F_CPU/500000);
   step_rate -= (F_CPU/500000); // Correct for minimal speed
   if(step_rate >= (8*256)){ // higher step rate
-    unsigned short table_address = (unsigned short)&speed_lookuptable_fast[(unsigned char)(step_rate>>8)][0];
+    unsigned short table_address = (unsigned short)&speed_lookuptable_fast[(unsigned char)(step_rate>>8)];
     unsigned char tmp_step_rate = (step_rate & 0x00ff);
-    uint16_t gain = (uint16_t)pgm_read_word_near(table_address+2);
-    timer = (unsigned short)pgm_read_word_near(table_address) - MUL8x16R8(tmp_step_rate, gain);
+    uint16_t t0 = (uint16_t)pgm_read_word_near(table_address);
+    uint16_t gain = t0 - (uint16_t)pgm_read_word_near(table_address+2);
+    timer = t0 - MUL8x16R8(tmp_step_rate, gain);
   }
   else { // lower step rates
-    unsigned short table_address = (unsigned short)&speed_lookuptable_slow[0][0];
-    table_address += ((step_rate)>>1) & 0xfffc;
+    unsigned short table_address = (unsigned short)&speed_lookuptable_slow[0];
+    table_address += ((step_rate)>>2) & 0xfffe;
     timer = (unsigned short)pgm_read_word_near(table_address);
-    timer -= (((unsigned short)pgm_read_word_near(table_address+2) * (unsigned char)(step_rate & 0x0007))>>3);
+    timer -= (((unsigned short)(timer - pgm_read_word_near(table_address+2)) * (unsigned char)(step_rate & 0x0007))>>3);
   }
   if(timer < 100) { timer = 100; }//(20kHz this should never happen)////MSG_STEPPER_TOO_HIGH c=0 r=0
   return timer;
