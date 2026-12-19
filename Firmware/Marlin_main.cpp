@@ -2048,7 +2048,7 @@ inline void gcode_M594() {
     *
     *  K<factor>                  Set advance K factor
     */
-inline void gcode_M900() {
+static inline void gcode_M900() {
     float newK = code_seen('K') ? code_value() : -2;
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)

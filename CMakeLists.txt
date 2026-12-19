@@ -405,6 +405,12 @@ if(CMAKE_CROSSCOMPILING)
   add_compile_options(-mrelax -fno-split-wide-types)
   add_link_options(-mrelax)
 
+  # PSTR() strings in a mergeable section: the linker keeps one copy of identical strings and of
+  # strings that end another one (-~400 B flash on MK3S). See Firmware/pstr_merge.h.
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:C,CXX>:-include> $<$<COMPILE_LANGUAGE:C,CXX>:${CMAKE_SOURCE_DIR}/Firmware/pstr_merge.h>
+    )
+
   # optional extra size optimizations, see FW_SIZE_OPT above (-mrelax and -fno-split-wide-types are always on)
   if(FW_SIZE_OPT GREATER 0)
     add_compile_options(-mcall-prologues)
@@ -459,6 +465,14 @@ function(add_base_binary variant_name)
     POST_BUILD
     COMMAND ${CMAKE_OBJDUMP} --prefix ${CMAKE_SOURCE_DIR} -CSd ${variant_name} > ${variant_name}.asm
     BYPRODUCTS ${variant_name}.asm ${variant_name}.map
+    )
+
+  # PSTR() strings must stay in flash (Firmware/pstr_merge.h)
+  add_custom_command(
+    TARGET ${variant_name}
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -DOBJDUMP=${CMAKE_OBJDUMP} -DELF=${variant_name} -P
+            ${PROJECT_CMAKE_DIR}/Check_pstr_ram.cmake
     )
 
   # inform about the firmware's size in terminal
