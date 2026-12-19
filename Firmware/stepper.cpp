@@ -1722,6 +1722,13 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   if (!fts_busy()) {
     // Starting from rest: the stock path or a position reset may have moved the counters.
     memcpy(fts_gen_position, (const long *)count_position, sizeof(fts_gen_position));
+#ifndef FTS_EVENT
+    // Code that steps the motors itself (xyzcal, D-codes) may have changed the direction pins,
+    // and the tick boundary writes a pin only when the direction changes. (Event stepping sets
+    // the pin with every tick.)
+    for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
+      fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
+#endif
   }
   if (b->flag & BLOCK_FLAG_E_RESET) {
     // E counts from zero at the start of this block, which reaches the motor after the
