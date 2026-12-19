@@ -155,10 +155,10 @@ static inline __attribute__((always_inline)) void fts_fine_event_end(uint8_t end
     }
 }
 
-// After the tick boundary, interrupts disabled: the next DDA event, 1 ms later when idle.
+// After the tick boundary, interrupts disabled: the next DDA event, a tick later when idle.
 static inline __attribute__((always_inline)) void fts_fine_event_next(uint8_t idle)
 {
-    const uint16_t next = fts_fine_slot + (idle ? 2000 : FTS_FINE_SLOT);
+    const uint16_t next = fts_fine_slot + (idle ? FTS_TICK_COUNTS : FTS_FINE_SLOT);
     fts_fine_slot = next;
     OCR1C = next;
     if ((int16_t)(next - TCNT1) < 3) OCR1C = TCNT1 + 3;

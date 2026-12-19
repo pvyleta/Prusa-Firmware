@@ -45,7 +45,7 @@ typedef struct { __uint24 t, dt; uint8_t n, dir; } fts_evax_t; // 8 bytes, see t
 #define EV_ASM_HC "0"
 #endif
 #define EV_Q 4                      // ticks queued per axis (power of 2)
-#define EV_AHEAD 2000               // a tick is planned this long (timer counts) before it starts
+#define EV_AHEAD FTS_TICK_COUNTS    // a tick is planned this long (timer counts) before it starts
 #define EV_KICK 4                   // a compare this many counts ahead of the timer still matches
 #define EV_EZ_EARLY 200             // Z and E steps up to this much early go out together (100 us)
 #define EV_LATE 1000                // a tick boundary this late (0.5 ms) shifts the time line
@@ -86,21 +86,21 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // to go at that read the match is still ahead for certain (a write also blocks a match in the
 // following timer clock), anything closer is waited for here.
 // Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
-// response (5.5 us; 3 of them count steps made over 20 us late), plus 8 where compare A is shared with the stock interrupt;
-// 4 more for the stall latch (EV_STALL_LATCH); with FTS_HARMONICS 4 more per step, and about 53
-// more (3.3 us) for a step the M594 table shifts.
+// response (5.5 us; 3 of them count steps made over 20 us late), 8 more where compare A is
+// shared with the stock interrupt, 4 more for the stall latch (EV_STALL_LATCH), 4 more with
+// FTS_HARMONICS, and about 53 more (3.3 us) for a step the M594 table shifts.
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else
 #define EV_ASM_SHARED "0"
 #endif
+#define EV_STR_(x) #x
+#define EV_STR(x) EV_STR_(x)
 #ifdef EV_STALL_LATCH
-#define EV_ASM_STR_(x) #x
-#define EV_ASM_STR(x) EV_ASM_STR_(x)
 #define EV_ASM_STALL "1"
-#define EV_ASM_STALL_LATCH EV_ASM_STR(EV_STALL_LATCH)
-#define EV_ASM_STALL_X EV_ASM_STR(EV_STALL_X)
-#define EV_ASM_STALL_Y EV_ASM_STR(EV_STALL_Y)
+#define EV_ASM_STALL_LATCH EV_STR(EV_STALL_LATCH)
+#define EV_ASM_STALL_X EV_STR(EV_STALL_X)
+#define EV_ASM_STALL_Y EV_STR(EV_STALL_Y)
 #else
 #define EV_ASM_STALL "0"
 #define EV_ASM_STALL_LATCH "0"
@@ -113,8 +113,8 @@ __asm__(R"(
 .equ EV_STALL, )" EV_ASM_STALL R"(
 .equ EV_SZ, )" EV_ASM_SZ R"(
 .equ EV_HC, )" EV_ASM_HC R"(
-.equ EV_QN, 4
-.equ EV_KICKN, 4
+.equ EV_QN, )" EV_STR(EV_Q) R"(
+.equ EV_KICKN, )" EV_STR(EV_KICK) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
 .macro EVAXIS k, vect, ocrl, ocrh, shared, stall
     .section .text.\vect, "ax", @progbits
@@ -564,7 +564,7 @@ __attribute__((used)) void ev_compb(void)
             if ((uint16_t)late > fts_ev_late_max[0]) fts_ev_late_max[0] = (uint16_t)late;
             if (late > EV_LATE) { cli(); ev_shift((uint16_t)late); sei(); }
             ev_plan_tick();
-            ev_tick += 2000;
+            ev_tick += FTS_TICK_COUNTS;
             ticked = 1;
         }
         const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), ev_slow_axis(2, (uint8_t)(1 << EV_STEP_Z), ev_tick));
