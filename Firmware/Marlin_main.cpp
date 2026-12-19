@@ -1932,37 +1932,12 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
 // M955 [S<samples>]: checks the ADXL345 on P3 (wiring test) and prints S samples (1 to 50,
 // default 10) at 100 Hz in mg, then their mean. Gravity shows as about 1000 mg on the vertical axis.
 static void gcode_M955() {
-    int16_t s = code_seen('S') ? code_value_short() : 10;
-    const uint8_t n = s < 1 ? 1 : s > 50 ? 50 : (uint8_t)s;
-    uint8_t id;
-    const uint8_t res = adxl345_init(0x0A, &id); // 100 Hz
-    if (res != ADXL345_OK) {
-        static const char msg[] PROGMEM = "MMU UART on, pins busy (MMU off + reboot)\0no answer at 0x53\0wrong device ID";
-        const char *m = msg;
-        for (uint8_t i = 1; i < res; ++i) m += strlen_P(m) + 1;
-        SERIAL_ERROR_START;
-        printf_P(PSTR("ADXL345: %S (ID %02X)\n"), m, id);
-        adxl345_stop();
-        return;
-    }
-    int32_t sum[3] = {0, 0, 0};
-    uint8_t got = 0;
-    uint16_t errors = 0;
-    for (uint16_t wait = 0; got < n && wait < 1000; ) {
-        const uint8_t k = adxl345_available();
-        if (k == ADXL345_BUS_ERROR) { ++errors; ++wait; continue; }
-        if (!k) { manage_heater(); _delay_ms(1); ++wait; continue; }
-        int16_t a[3];
-        if (adxl345_read_xyz(a)) { ++errors; ++wait; continue; }
-        ++got;
-        for (uint8_t i = 0; i < 3; ++i) { sum[i] += a[i]; a[i] = (int16_t)((int32_t)a[i] * 39 / 10); } // 3.9 mg per count
-        printf_P(PSTR("ADXL345 X%d Y%d Z%d mg\n"), a[0], a[1], a[2]);
-    }
+    uint8_t id = 0, e = 0;
+    int16_t a[3] = {0, 0, 0};
+    const uint8_t r = adxl345_init(0x0A, &id); // 100 Hz
+    if (r == ADXL345_OK) { _delay_ms(20); e = adxl345_read_xyz(a); }
     adxl345_stop();
-    int16_t m[3];
-    for (uint8_t i = 0; i < 3; ++i) m[i] = got ? (int16_t)(sum[i] * 39 / 10 / got) : 0;
-    SERIAL_ECHO_START;
-    printf_P(PSTR("ADXL345 %d samples, mean X%d Y%d Z%d mg, %u bus errors\n"), got, m[0], m[1], m[2], errors);
+    printf_P(PSTR("ADXL345 result %u ID %02X: X%d Y%d Z%d (256 = 1 g), bus error %u\n"), r, id, a[0], a[1], a[2], e);
 }
 #endif //ACCEL_ADXL345
 
@@ -1984,8 +1959,8 @@ static uint8_t res_measure(uint8_t axis, uint8_t accel, res_fit_t *fit) {
     if (r != RES_OK) { SERIAL_ERROR_START; printf_P(PSTR("Resonance sweep failed: %d/%d\n"), r, detail); return r; }
     res_fit(res_amp, RES_POINTS, fit);
     for (uint8_t t = 1; t <= FTS_SHAPER_LAST; ++t)
-        printf_P(PSTR("Shaper %c %S: %.1f Hz, vibrations %d %%, smoothing %.3f, score %.5f\n"), 'X' + axis,
-                 res_type_name(t), fit[t - 1].freq10 * 0.1, fit[t - 1].vibr, (double)fit[t - 1].smooth, (double)fit[t - 1].score);
+        printf_P(PSTR("Shaper %c %S: %u.%u Hz, vibrations %u %%, smoothing %u um\n"), 'X' + axis, res_type_name(t),
+                 fit[t - 1].freq10 / 10, fit[t - 1].freq10 % 10, fit[t - 1].vibr, (uint16_t)(fit[t - 1].smooth * 1000));
     return RES_OK;
 }
 
@@ -2004,34 +1979,36 @@ static void gcode_M956() {
 // M957: input shaper calibration (LCD wizard, also from the menu). Homes X and Y, moves to the
 // bed centre, measures X with the sensor on the extruder and Y with it on the bed, picks a
 // shaper with Klipper's method and offers to save it (Settings > Input shaper, EEPROM).
+static void __attribute__((noinline)) res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]);
 static void gcode_M957() {
+    res_fit_t fit[2][FTS_SHAPER_LAST]; // here: the AVR reaches only 63 bytes of a frame directly
+    res_wizard(fit);
+}
+
+static void res_wizard(res_fit_t (*fit)[FTS_SHAPER_LAST]) {
     uint8_t id;
     const uint8_t s = adxl345_init(0x0C, &id);
     adxl345_stop();
-    if (s != ADXL345_OK) { lcd_show_fullscreen_message_and_wait_P(PSTR("No accelerometer found. Check the cable on P3 (MMU row) and that the MMU is off.")); return; }
-    lcd_show_fullscreen_message_and_wait_P(PSTR("Fix the sensor to the extruder. X/Y home, then X shakes for about 1 min."));
-    lcd_display_message_fullscreen_P(PSTR("Homing X/Y"));
+    if (s != ADXL345_OK) { lcd_show_fullscreen_message_and_wait_P(PSTR("No ADXL345 found (M955)")); return; }
+    lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on extruder"));
     gcode_G28(true, true, false);
     current_position[X_AXIS] = (X_MIN_POS + X_MAX_POS) / 2;
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
     st_synchronize();
-    res_fit_t fit[2][FTS_SHAPER_LAST];
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
-        if (axis == Y_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Fix the sensor to the bed. Y shakes for about 1 min."));
-        lcd_display_message_fullscreen_P(axis == X_AXIS ? PSTR("Measuring X") : PSTR("Measuring Y"));
+        if (axis == Y_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
+        lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
         if (res_measure(axis, 75, fit[axis]) != RES_OK) {
-            lcd_show_fullscreen_message_and_wait_P(PSTR("Measurement failed, see the serial log. Nothing changed."));
+            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
             lcd_update_enable(true);
             return;
         }
     }
     const uint8_t t = res_pick(fit[X_AXIS], fit[Y_AXIS]);
     const float fx = fit[X_AXIS][t - 1].freq10 * 0.1f, fy = fit[Y_AXIS][t - 1].freq10 * 0.1f;
-    SERIAL_ECHO_START;
-    printf_P(PSTR("Calibration: %S X %.1f Hz Y %.1f Hz\n"), res_type_name(t), (double)fx, (double)fy);
     lcd_clear();
-    lcd_printf_P(PSTR("%S X%.1f Y%.1f\nSave this shaper?"), res_type_name(t), (double)fx, (double)fy);
+    lcd_printf_P(PSTR("%S X%.1f Y%.1f\nSave?"), res_type_name(t), (double)fx, (double)fy);
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = t;
         fts_shaper_freq[X_AXIS] = fx;
@@ -7951,15 +7928,13 @@ void process_commands()
 #ifdef ACCEL_ADXL345
     /*!
     ### M955 - Check the ADXL345 accelerometer
-    Build option ACCEL_ADXL345. Reads the sensor on the P3 header (MMU row: pin 1 5 V, pin 3 SCL,
-    pin 5 SDA, pin 7 GND) and prints samples in mg. Refused while the MMU UART is on: once the MMU
-    has been started, turning it off needs a reboot to free the pins.
+    Build option ACCEL_ADXL345. Reads one sample from the sensor on the P3 header (MMU row: pin 1
+    5 V, pin 3 SCL, pin 5 SDA, pin 7 GND) and prints it in 1/256 g (Z about 256 lying flat) with
+    the result: 0 OK, 1 the MMU UART is on (once the MMU has been started, turning it off needs a
+    reboot to free the pins), 2 no answer at address 0x53, 3 wrong device ID.
     #### Usage
 
-        M955 [ S ]
-
-    #### Parameters
-    - `S` - Number of samples to print, 1 to 50 (default 10), taken at 100 Hz
+        M955
     */
     case 955:
         gcode_M955();

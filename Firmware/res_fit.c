@@ -23,7 +23,7 @@ static const uint8_t fit_fmin[FTS_SHAPER_LAST] PROGMEM = { 21, 23, 29, 29, 39, 4
 #define FIT_FMAX 150
 
 // remaining vibration amplitude (255 = all) of a shaper made at f0 for a vibration at r * f0
-static void fit_table(uint8_t type, uint8_t v[FIT_Z][FIT_N])
+static void __attribute__((noinline)) fit_table(uint8_t type, uint8_t v[FIT_Z][FIT_N])
 {
     float a[5], t[5];
     const float f0 = 100;
@@ -31,14 +31,18 @@ static void fit_table(uint8_t type, uint8_t v[FIT_Z][FIT_N])
     for (uint8_t z = 0; z < FIT_Z; ++z)
         for (uint8_t k = 0; k < FIT_N; ++k) {
             const float w = 2 * (float)M_PI * f0 * expf((float)((int8_t)(k - FIT_R0)) * (0.69314718f / FIT_OCT)) * 0.001f; // per tick
-            const float zz = fit_zeta(z), d = zz * w, wd = w * sqrtf(1 - zz * zz);
-            float s = 0, c = 0;
-            for (uint8_t i = 0; i < n; ++i) {
-                const float e = a[i] * expf(-d * (t[n - 1] - t[i]));
-                s += e * sinf(wd * t[i]);
-                c += e * cosf(wd * t[i]);
+            // the pulses are evenly spaced (t[i] = i * dt): sum a[i] exp(-d (t[n-1] - t[i])) exp(j wd t[i])
+            // = exp(-d t[n-1]) * sum a[i] g^i with g = exp((d + j wd) dt), by Horner
+            const float zz = fit_zeta(z), dt = t[1], e = expf(zz * w * dt), th = w * sqrtf(1 - zz * zz) * dt;
+            const float gr = e * cosf(th), gi = e * sinf(th);
+            float c = a[n - 1], s = 0, m = 1;
+            for (int8_t i = n - 2; i >= 0; --i) {
+                const float cc = c * gr - s * gi + a[i];
+                s = c * gi + s * gr;
+                c = cc;
+                m *= e;
             }
-            const float r = sqrtf(s * s + c * c) * 255;
+            const float r = sqrtf(s * s + c * c) / m * 255;
             v[z][k] = (uint8_t)(r > 254.5f ? 255 : r + 0.5f);
         }
 }
@@ -84,17 +88,22 @@ static float fit_vibr(const uint16_t *p, uint8_t np, const int16_t *lf, uint16_t
     return all ? (float)m / all : 0;
 }
 
-void res_fit(uint16_t *amp, uint8_t np, res_fit_t fit[FTS_SHAPER_LAST])
+// The big arrays live in the caller's frame: the AVR reaches only 63 bytes of a stack frame
+// directly, so with them here every other local would cost extra instructions.
+typedef struct {
+    int16_t lf[RES_POINTS];   // 12 * 256 * log2(f)
+    uint8_t v[FIT_Z][FIT_N];  // fit_table()
+} fit_buf_t;
+
+static void __attribute__((noinline)) fit_all(uint16_t *p, uint8_t np, res_fit_t *fit, fit_buf_t *buf)
 {
-    uint16_t *p = amp; // in place, keeps the stack small (this takes ~600 B of it)
-    int16_t lf[RES_POINTS];
-    uint8_t v[FIT_Z][FIT_N];
-    if (np > RES_POINTS) np = RES_POINTS;
+    int16_t *lf = buf->lf;
+    uint8_t (*v)[FIT_N] = buf->v;
     // power, normalised to the peak
     uint16_t amax = 1;
-    for (uint8_t i = 0; i < np; ++i) if (amp[i] > amax) amax = amp[i];
+    for (uint8_t i = 0; i < np; ++i) if (p[i] > amax) amax = p[i];
     for (uint8_t i = 0; i < np; ++i) {
-        const float x = (float)amp[i] / amax;
+        const float x = (float)p[i] / amax;
         p[i] = (uint16_t)(x * x * 65535 + 0.5f);
         lf[i] = (int16_t)lroundf((FIT_OCT * 256 / 0.69314718f) * logf((float)(RES_F_MIN + i)));
     }
@@ -118,6 +127,12 @@ void res_fit(uint16_t *amp, uint8_t np, res_fit_t fit[FTS_SHAPER_LAST])
             if (sc < r->score) { r->score = sc; r->smooth = sm; r->freq10 = f2 * 5; r->vibr = (uint8_t)(b * 100 + 0.5f); }
         }
     }
+}
+
+void res_fit(uint16_t *amp, uint8_t np, res_fit_t fit[FTS_SHAPER_LAST])
+{
+    fit_buf_t b; // ~550 B of stack
+    fit_all(amp, np > RES_POINTS ? RES_POINTS : np, fit, &b); // amp in place: the power
 }
 
 uint8_t res_pick(const res_fit_t fx[FTS_SHAPER_LAST], const res_fit_t fy[FTS_SHAPER_LAST])
