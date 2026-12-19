@@ -2037,6 +2037,7 @@ static void fts_hc_resync(uint8_t axis) {
 
 // Sends the table of one axis to the stepper (all zeros when off).
 static void fts_hc_apply_axis(uint8_t axis) {
+    st_synchronize(); // MSCNT of a motor at rest: the index starts there
     const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
     int8_t d[32] = {};
     if (fts_hc_on) {
