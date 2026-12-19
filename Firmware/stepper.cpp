@@ -123,14 +123,18 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 // held up by them. Two other interrupts also run with interrupts on and would then hold up the
 // DDA itself: the temperature manager (Timer5 A, a millisecond or more every 0.27 s) and the
 // soft PWM (Timer2 B). They are masked for that time and come a few microseconds later.
+// Power panic (INT4) is masked too: it never returns, and it must not stop the tick boundary
+// half way through folding the counted steps into the position it saves (nor leave the two
+// interrupts above masked). It comes at most the length of the DDA event or boundary later.
 #if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
 #error "FTS_FINE expects the temperature manager on Timer5 and the soft PWM on Timer2"
 #endif
 #define FTS_FINE_HOLD() \
-  const uint8_t fts_m5 = TIMSK5, fts_m2 = TIMSK2; \
-  TIMSK5 = fts_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = fts_m2 & (uint8_t)~_BV(OCIE2B)
-// with interrupts disabled again
-#define FTS_FINE_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; } while (0)
+  const uint8_t fts_m5 = TIMSK5, fts_m2 = TIMSK2, fts_int4 = EIMSK & _BV(INT4); \
+  TIMSK5 = fts_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = fts_m2 & (uint8_t)~_BV(OCIE2B); \
+  EIMSK &= (uint8_t)~_BV(INT4)
+// with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
+#define FTS_FINE_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
 #define FTS_FINE_IMPLEMENTATION
 #include "fts_fine_avr.h"
 #endif
