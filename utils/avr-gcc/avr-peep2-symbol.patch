@@ -1,0 +1,22 @@
+diff --git a/gcc/config/avr/avr.md b/gcc/config/avr/avr.md
+index f94e98c4b..a5c7bd38e 100644
+--- a/gcc/config/avr/avr.md
++++ b/gcc/config/avr/avr.md
+@@ -6888,6 +6888,8 @@
+    (<CODE> == GE || <CODE> == LT || ! REG_P (operands[1]))
+    // Needs a const or a d-reg.
+    && (REG_P (operands[1]) || d_register_operand (operands[0], <MODE>mode))
++   // The add-and-compare insns only take CONST_INT, not symbols.
++   && (REG_P (operands[1]) || CONST_INT_P (operands[1]))
+    && peep2_regno_dead_p (3, REG_CC)"
+   [(scratch)]
+   {
+@@ -6914,6 +6916,8 @@
+                       (pc)))]
+   "// Multi-byte reg-reg additions only set the N flag.
+    (<CODE> == GE || <CODE> == LT || ! REG_P (operands[1]))
++   // The add-and-compare insns only take CONST_INT, not symbols.
++   && (REG_P (operands[1]) || CONST_INT_P (operands[1]))
+    && peep2_regno_dead_p (3, REG_CC)"
+   [(scratch)]
+   {
