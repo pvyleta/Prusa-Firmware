@@ -59,6 +59,7 @@ See [Input shaping](input-shaping.md), [Pressure advance](pressure-advance.md) a
 7. [Build options and combinations](build-options.md)
 8. [G-code reference](gcode.md) for the commands this fork adds
 9. [How it is tested](testing.md)
+10. [PrusaSlicer profile](prusaslicer.md) for this firmware
 
 ## Credits
 

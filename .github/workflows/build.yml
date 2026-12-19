@@ -80,6 +80,7 @@ jobs:
         files: |
           ${{ github.workspace }}/build/release/*.hex
           ${{ github.workspace }}/build/release/*.zip
+          ${{ github.workspace }}/slicer/*.ini
 
   check-lang:
     runs-on: ubuntu-latest
