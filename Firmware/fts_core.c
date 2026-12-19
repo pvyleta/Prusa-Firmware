@@ -508,6 +508,11 @@ uint8_t fts_tick_boundary(void)
 #endif
 #define pgm_read_word(p) (*(p))
 #endif
+#ifdef __AVR__
+typedef __uint24 ev_u24;            // shifts of a 24 bit value: 3 bytes, not 4
+#else
+typedef uint32_t ev_u24;
+#endif
 // 2^31 / (32768 + 128 i), i = 0..256 (the first one clamped to 65535)
 static const uint16_t ev_rec[257] PROGMEM = {
     65535, 65281, 65028, 64777, 64528, 64281, 64035, 63792, 63550, 63310, 63072, 62836,
@@ -534,18 +539,47 @@ static const uint16_t ev_rec[257] PROGMEM = {
     33026, 32961, 32897, 32832, 32768,
 };
 
-// r and s with 1/m = r * 2^s / 2^31, r 16 bits: table and linear interpolation, relative error
-// about 2e-6. No division.
-static uint16_t ev_recip(uint16_t m, uint8_t *sh)
+// r with 1/m = r * 2^s / 2^31 for m shifted left s places (top bit set), r 16 bits: table and
+// linear interpolation, relative error about 2e-6. No division.
+static inline uint16_t ev_recip_norm(uint16_t m)
 {
-    uint8_t s = 0;
-    while (!(m & 0x8000)) { m <<= 1; ++s; }
-    *sh = s;
     const uint8_t i = (uint8_t)(m >> 7);           // 256..511 -> 0..255 after the top bit
-    const uint8_t f = (uint8_t)(m & 0x7F);
-    const uint16_t a = pgm_read_word(&ev_rec[i & 0xFF]);
-    const uint16_t b = pgm_read_word(&ev_rec[(i & 0xFF) + 1]);
-    return a - (uint16_t)(((uint32_t)(uint16_t)(a - b) * f) >> 7);
+    const uint8_t f = (uint8_t)m & 0x7F;
+    const uint16_t a = pgm_read_word(&ev_rec[i]);
+    const uint16_t b = pgm_read_word(&ev_rec[i + 1]);
+    // neighbours differ by less than 256: one 8 x 8 bit multiplication
+    return a - (uint16_t)((uint16_t)((uint8_t)(a - b) * f) >> 7);
+}
+
+// The steps of one tick of an axis with magnitude m (not 0) and DDA phase c: the time of the
+// first one and their spacing, in 1/256 timer count.
+//   dt = 2^17 * 1000 / m = 1000 r 2^s / 2^14,  t1 = (4096 - c) * 125 * 256 / m
+// Step k is at (4096 k - c) / m DDA periods = (4096 k - c) * 125 * 256 / m.
+// Written for an 8 bit CPU: no shift by a variable count, one 16 x 16 bit multiplication for
+// each of the two and one for their common factor.
+static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+{
+    uint8_t sh = 0;
+    uint16_t k = 125;                              // 125 * 2^s
+    while (!(m & 0x8000)) { m <<= 1; k <<= 1; ++sh; }
+    const uint16_t r = ev_recip_norm(m);
+    const uint32_t y = (uint32_t)(uint16_t)(4096 - c) * r; // 29 bits
+    if (sh > 9) {
+        // slower than 64 / 256 steps per tick (k would not fit): at most one step in a tick,
+        // so no speed is asked of this
+        const uint32_t d1000 = (uint32_t)r * 1000u;
+        const uint32_t x = (y >> 7) * 125u;
+        if (sh >= 14) *dt = d1000 << (sh - 14); else *dt = d1000 >> (14 - sh);
+        *t1 = x >> (16 - sh);
+        return;
+    }
+    // dt = r * 1000 >> (14 - s) = r k >> 11
+    *dt = (ev_u24)(((uint32_t)r * k) >> 8) >> 3;
+    // t1 = ((y >> 7) * 125) >> (16 - s) = (y >> 7) * k >> 16, y >> 7 in two halves
+    const uint32_t y2 = y << 1;
+    const uint16_t zl = (uint16_t)(y2 >> 8);
+    const uint8_t zh = (uint8_t)(y2 >> 24);
+    *t1 = (uint32_t)zh * k + (uint16_t)(((uint32_t)zl * k) >> 16);
 }
 
 uint8_t fts_event_boundary(fts_ev_out_t *o)
@@ -564,19 +598,14 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
             fts_dda.cnt[a] = 4095 - fts_dda.cnt[a]; // exact reversal, as in the DDA
         }
         const uint16_t c = fts_dda.cnt[a];
-        const uint32_t total = (uint32_t)c + ((uint32_t)m << 4);
-        fts_dda.cnt[a] = (uint16_t)total & 4095;
-        const uint8_t n = (uint8_t)(total >> 12);
+        // c + 16 m: the steps (its multiples of 4096) and the new phase. In 16 bits: m is
+        // below 2^15 (FTS_MAX_RATE)
+        const uint16_t tot = m + (c >> 4);
+        fts_dda.cnt[a] = (uint16_t)((tot & 0xFF) << 4) | (c & 15);
+        const uint8_t n = (uint8_t)(tot >> 8);
         if (!n) continue;
         o->n[a] = n;
-        // step k at (4096 k - c) / m DDA periods = (4096 k - c) * 125 * 256 / m in 1/256 count
-        uint8_t sh;
-        const uint16_t r = ev_recip(m, &sh);
-        // dt = 2^17 * 1000 / m = 1000 r 2^s / 2^14,  t1 = (4096 - c) * 125 * 256 / m
-        const uint32_t d1000 = (uint32_t)r * 1000u;
-        const uint32_t x = (((uint32_t)(4096 - c) * r) >> 7) * 125u;
-        if (sh >= 14) o->dt[a] = d1000 << (sh - 14); else o->dt[a] = d1000 >> (14 - sh);
-        if (sh >= 16) o->t1[a] = x << (sh - 16); else o->t1[a] = x >> (16 - sh);
+        ev_times(m, c, &o->t1[a], &o->dt[a]);
         if (fts_dda.dir & bit) fts_position[a] -= n; else fts_position[a] += n;
     }
     o->dir = fts_dda.dir;
