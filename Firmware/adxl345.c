@@ -105,7 +105,7 @@ static uint8_t pins_free(void) {
 #endif
 }
 
-uint8_t adxl345_init(uint8_t rate_code, uint8_t *devid) {
+__attribute__((noinline)) uint8_t adxl345_init(uint8_t rate_code, uint8_t *devid) {
     *devid = 0;
     if (!pins_free()) return ADXL345_BUSY;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { PORTH &= (uint8_t)~(SDA_BIT | SCL_BIT); }
@@ -126,19 +126,19 @@ uint8_t adxl345_init(uint8_t rate_code, uint8_t *devid) {
     return ADXL345_OK;
 }
 
-void adxl345_stop(void) {
+__attribute__((noinline)) void adxl345_stop(void) {
     if (pins_free()) write_reg(R_POWER_CTL, 0x00);
     line_release(SDA_BIT); line_release(SCL_BIT);
 }
 
-uint8_t adxl345_read_xyz(int16_t xyz[3]) {
+__attribute__((noinline)) uint8_t adxl345_read_xyz(int16_t xyz[3]) {
     uint8_t b[6];
     if (read_regs(R_DATAX0, b, 6)) return 1;
     for (uint8_t i = 0; i < 3; ++i) xyz[i] = (int16_t)(b[2 * i] | ((uint16_t)b[2 * i + 1] << 8));
     return 0;
 }
 
-uint8_t adxl345_available(void) {
+__attribute__((noinline)) uint8_t adxl345_available(void) {
     uint8_t s;
     if (read_regs(R_FIFO_STATUS, &s, 1)) return ADXL345_BUS_ERROR;
     return s & 0x3F;

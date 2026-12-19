@@ -1,0 +1,89 @@
+// Host test of the resonance sweep (Firmware/resonance.cpp) with a simulated sensor and stepper:
+// a resonator response G(f) with gravity, noise and a sensor clock 0.8 % slow; the stepper makes
+// a fraction of the commanded sine (whole steps). The sweep must give G(f) * accel within 3 % or one count of the sensor.
+// res_run.sh compiles a copy of resonance.cpp next to the stub headers in stub/.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdarg>
+#include "Marlin.h"
+#include "resonance.h"
+#include "adxl345.h"
+
+ConfigurationStore cs = {{100, 100, 400, 280}};
+static double t_ms;              // simulated time
+static const double ODR = 396.8; // sensor clock 0.8 % slow
+static long taken;               // samples read
+static bool on;
+static double fr, made_ratio = 1, accel_cmd;
+static uint8_t cur_axis;
+static double gain(double f) { const double f0 = 52, z = 0.1, r = f / f0; return 1 / sqrt((1 - r * r) * (1 - r * r) + 4 * z * z * r * r); }
+static double expect(double f) { return gain(f) * accel_cmd * f; }
+
+unsigned long _millis() { t_ms += 0.05; return (unsigned long)t_ms; }
+void manage_heater() { t_ms += 0.2; }
+int printf_P(const char *fmt, ...) { va_list a; va_start(a, fmt); int r = vprintf(fmt, a); va_end(a); return r; }
+void enable_x() {}
+void enable_y() {}
+void st_synchronize() {}
+uint8_t adxl345_init(uint8_t, uint8_t *id) { *id = 0xE5; taken = (long)(t_ms * ODR / 1000); return 0; }
+void adxl345_stop() {}
+uint8_t adxl345_available()
+{
+    const long due = (long)(t_ms * ODR / 1000) - taken;
+    if (due > 32) { taken += due - 32; return 32; } // the FIFO keeps the newest 32
+    return (uint8_t)due;
+}
+uint8_t adxl345_read_xyz(int16_t a[3])
+{
+    const double t = ++taken / ODR;
+    t_ms += 0.6;
+    const double acc = on ? expect(fr) * made_ratio * sin(2 * M_PI * fr * t + 1) / 38.26 : 0; // counts
+    const double share[3] = {0.8, 0.5, 0.33};
+    const double g[3] = {3, -5, 256};
+    for (int j = 0; j < 3; ++j) a[j] = (int16_t)lround(g[j] + acc * share[j] + (rand() % 5 - 2));
+    return 0;
+}
+bool st_fts_excite(uint8_t axis, uint16_t dph, uint16_t amp)
+{
+    cur_axis = axis; fr = dph * 1000.0 / 65536; on = amp != 0;
+    // how much of the sine whole steps make: worse at a few steps of amplitude
+    made_ratio = amp / 256.0 < 3 ? 0.8 : 0.95;
+    return true;
+}
+bool st_fts_exciting() { return on; }
+static double meas_t0, meas_amp;
+void st_fts_excite_measure(bool start, int32_t lock[2], uint16_t *ticks)
+{
+    if (start) { meas_t0 = t_ms; return; }
+    *ticks = (uint16_t)(t_ms - meas_t0);
+    // made = |lock| * 512 * 256 / 32767 / ticks, in 1/256 step
+    const double amp = accel_cmd * cs.axis_steps_per_mm[cur_axis] * 256 / (4 * M_PI * M_PI * (fr));
+    meas_amp = (amp > 32000 ? 32000 : amp) * made_ratio;
+    const double l = meas_amp * *ticks * 32767 / (512.0 * 256);
+    lock[0] = (int32_t)lround(l * 0.6); lock[1] = (int32_t)lround(l * 0.8);
+}
+int16_t fts_sine(uint16_t ph) { return (int16_t)lround(32767 * sin(2 * M_PI * (ph >> 8) / 256)); }
+
+int main()
+{
+    int fail = 0;
+    for (int axis = 0; axis < 2; ++axis) {
+        accel_cmd = axis ? 75 : 50;
+        uint16_t out[RES_POINTS];
+        uint8_t detail;
+        const uint8_t r = res_sweep(axis, (uint8_t)accel_cmd, out, false, &detail);
+        if (r) { printf("FAIL sweep %c returned %d/%d\n", 'X' + axis, r, detail); fail = 1; continue; }
+        double worst = 0; int wf = 0;
+        for (int i = 0; i < RES_POINTS; ++i) {
+            const int f = RES_F_MIN + i;
+            const double e = expect(round(f * 65.536) / 65.536), err = fabs(out[i] / e - 1);
+            if (err > worst) { worst = err; wf = f; }
+            if (err > 0.03 && fabs(out[i] - e) > 40) { /* 3 % or one count (3.9 mg) */ printf("FAIL %c %d Hz: %u vs %.0f mm/s2\n", 'X' + axis, f, out[i], e); fail = 1; }
+        }
+        printf("sweep %c, %d mm/s2 per Hz: %d points within %.1f %% (worst at %d Hz), peak %u mm/s2 at 52 Hz\n",
+               'X' + axis, (int)accel_cmd, RES_POINTS, 100 * worst, wf, out[52 - RES_F_MIN]);
+    }
+    printf("resonance sweep: %s, simulated time %.0f s\n", fail ? "FAILED" : "ok", t_ms / 1000);
+    return fail;
+}

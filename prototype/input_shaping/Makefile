@@ -38,6 +38,12 @@ out/evhc_test: host/evhc_test.c $(FW)/fts_core.c $(FW)/fts_core.h
 	$(CC) $(CFLAGS) -DFTS_EVENT -DFTS_HARMONICS -o $@ host/evhc_test.c -lm
 evhc_test: out/evhc_test
 	./out/evhc_test
+# resonance test excitation (FTS_EXCITE): a sweep comes back exactly, steps follow the sine
+out/exc_test: host/exc_test.c $(FW)/fts_core.c $(FW)/fts_core.h $(FW)/fts_shapers.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DFTS_EXCITE -o $@ host/exc_test.c $(FW)/fts_shapers.c -lm
+exc_test: out/exc_test
+	./out/exc_test
 clean:
 	rm -rf out
 

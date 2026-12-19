@@ -68,6 +68,9 @@
 #endif
 #ifdef ACCEL_ADXL345
 #include "adxl345.h"
+#ifdef FTS_STEPPER
+#include "resonance.h"
+#endif
 #endif
 #include "temperature.h"
 #include "fancheck.h"
@@ -1961,6 +1964,22 @@ static void gcode_M955() {
     printf_P(PSTR("ADXL345 %d samples, mean X%d Y%d Z%d mg, %u bus errors\n"), got, m[0], m[1], m[2], errors);
 }
 #endif //ACCEL_ADXL345
+
+#ifdef FTS_EXCITE
+// M956 X|Y [A<mm/s^2 per Hz>]: resonance sweep of one axis with the ADXL345, prints the
+// response per Hz. The axis must be homed; it moves by up to about 0.4 mm either way.
+static void gcode_M956() {
+    uint8_t axis;
+    if (code_seen('X')) axis = X_AXIS; else if (code_seen('Y')) axis = Y_AXIS; else return;
+    uint8_t a = code_seen('A') ? code_value_uint8() : 75;
+    if (a < 10) a = 10; else if (a > 200) a = 200;
+    if (!axis_known_position[axis]) { SERIAL_ERROR_START; SERIAL_ERRORLNPGM("M956: home the axis first"); return; }
+    uint8_t detail;
+    const uint8_t r = res_sweep(axis, a, NULL, true, &detail);
+    if (r == RES_OK) { SERIAL_ECHO_START; SERIAL_ECHOLNPGM("Resonance sweep done"); }
+    else { SERIAL_ERROR_START; printf_P(PSTR("Resonance sweep failed: %d/%d\n"), r, detail); }
+}
+#endif //FTS_EXCITE
 
 #ifdef FTS_STEPPER
 uint8_t fts_shaper_type = 0;
@@ -7882,6 +7901,24 @@ void process_commands()
     case 955:
         gcode_M955();
     break;
+#ifdef FTS_EXCITE
+    /*!
+    ### M956 - Resonance sweep
+    Build options ACCEL_ADXL345 and FTS_STEPPER. Shakes one axis with a sine, 5 to 135 Hz in 1 Hz steps
+    (about a minute), and prints the ADXL345's response at each frequency in mm/s^2. The axis must be
+    homed and is left where it was.
+    #### Usage
+
+        M956 X|Y [ A ]
+
+    #### Parameters
+    - `X`, `Y` - Axis to test
+    - `A` - Excitation in mm/s^2 per Hz, 10 to 200 (default 75, as Klipper's accel_per_hz)
+    */
+    case 956:
+        gcode_M956();
+    break;
+#endif //FTS_EXCITE
 #endif //ACCEL_ADXL345
 
     /*!

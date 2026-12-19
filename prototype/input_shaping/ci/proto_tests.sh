@@ -272,5 +272,15 @@ ax=$(echo "$ax" | grep -v Loaded)
 echo "== ADXL345 driver"; echo "$ax"
 echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" >> "$sum"
 
+# 13. resonance test (build options ACCEL_ADXL345 + FTS_STEPPER, issue #88): the sine excitation in
+#     the generator ends exactly where it started and the firmware's estimate of the amplitude made
+#     is within 2 % (host/exc_test.c); the sweep (Firmware/resonance.cpp) against a simulated
+#     resonator, sensor clock off by 0.8 %, gravity, noise: every point within 3 % or one sensor
+#     count (prototype/adxl345/host/res_run.sh).
+ex=$(make -s exc_test 2>&1 | tail -1) || fail=1
+rs=$(../adxl345/host/res_run.sh 2>&1 | tail -3) || fail=1
+echo "== resonance test"; echo "$ex"; echo "$rs"
+echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

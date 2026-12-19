@@ -17,6 +17,7 @@ menu stores the same settings.
 | `M900` | `K` | Pressure advance on the new stepper, Linear Advance 1.5 on the stock one |
 | `M594` | `X\|Y`, `A` / `B` 1st harmonic amplitude (1/1000 step) / phase (°), `C` / `D` 2nd harmonic, `R1` angle falls with position, `F` `S` `H` speed band in mm/s | `FTS_HARMONICS` builds, RAM, 8 microsteps only, resend after homing |
 | `M955` | `S` samples to print, 1-50 (default 10) | `ACCEL_ADXL345` builds. Checks the ADXL345 on P3 (MMU row: pin 1 5 V, 3 SCL, 5 SDA, 7 GND) and prints samples at 100 Hz in mg. Refused while the MMU UART is on: after the MMU has been used, turn it off and reboot. |
+| `M956` | `X` or `Y`, `A` excitation in mm/s² per Hz, 10-200 (default 75, as Klipper) | `ACCEL_ADXL345` + `FTS_STEPPER` builds. Resonance sweep of one homed axis, 5-135 Hz in 1 Hz steps (about 1 min): shakes the axis with a sine (up to ~0.4 mm at 5 Hz, back exactly where it started) and prints the sensor's response at each frequency in mm/s². Put the sensor on the part that moves. |
 
 ## Motor drivers
 

@@ -480,17 +480,100 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 #endif
 }
 
+#ifdef FTS_EXCITE
+// ------------------------------------------------------------------------------------------
+// Resonance test excitation, see fts_excite()
+// ------------------------------------------------------------------------------------------
+// sin(i * pi / 128) * 32767, i = 0..64 (a quarter wave)
+static const int16_t exc_sin[65] PROGMEM = {
+    0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039,
+    11793, 12539, 13279, 14010, 14732, 15446, 16151, 16846, 17530, 18204, 18868, 19519, 20159,
+    20787, 21403, 22005, 22594, 23170, 23731, 24279, 24811, 25329, 25832, 26319, 26790, 27245,
+    27683, 28105, 28510, 28898, 29268, 29621, 29956, 30273, 30571, 30852, 31113, 31356, 31580,
+    31785, 31971, 32137, 32285, 32412, 32521, 32609, 32678, 32728, 32757, 32767};
+static volatile uint8_t exc_on;
+static uint8_t  exc_axis;
+static uint16_t exc_phase, exc_dphase;
+static uint16_t exc_amp, exc_target, exc_rate; // 1/256 step; exc_rate: change per tick
+static int32_t  exc_pos;                       // offset handed on so far, 1/256 step
+static uint8_t  exc_meas;
+static int32_t  exc_home;                      // step position where it started
+int32_t  fts_exc_lock[2];
+uint16_t fts_exc_ticks;
+
+int16_t fts_sine(uint16_t ph)
+{
+    uint8_t i = (uint8_t)(ph >> 8);      // 256 per cycle
+    const uint8_t q = i >> 6;
+    i &= 63;
+    if (q & 1) i = 64 - i;
+    const int16_t v = (int16_t)pgm_read_word(&exc_sin[i]);
+    return (q & 2) ? -v : v;
+}
+
+void fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
+{
+    if (amp > 0x7FFF) amp = 0x7FFF;
+    if (!exc_on) {
+        if (!amp) return;
+        exc_axis = axis; exc_phase = 0; exc_amp = 0; exc_pos = 0;
+        exc_home = fts_position[axis];
+    }
+    exc_dphase = dphase;
+    exc_target = amp;
+    const uint16_t d = (exc_amp > amp ? exc_amp - amp : amp - exc_amp) / FTS_EXC_RAMP;
+    exc_rate = d ? d : 1;
+    exc_on = 1;
+}
+
+uint8_t fts_exciting(void) { return exc_on; }
+
+void fts_excite_measure(uint8_t on)
+{
+    if (on) { fts_exc_lock[0] = fts_exc_lock[1] = 0; fts_exc_ticks = 0; }
+    exc_meas = on;
+}
+
+static void exc_tick(void)
+{
+    if (exc_amp < exc_target) { exc_amp = (exc_target - exc_amp > exc_rate) ? exc_amp + exc_rate : exc_target; }
+    else if (exc_amp > exc_target) { exc_amp = (exc_amp - exc_target > exc_rate) ? exc_amp - exc_rate : exc_target; }
+    exc_phase += exc_dphase;
+    const int32_t p = exc_amp ? (int32_t)(((int32_t)exc_amp * fts_sine(exc_phase)) >> 15) : 0;
+    const int16_t v = (int16_t)(p - exc_pos);
+    exc_pos = p;
+    gen_d[exc_axis] += v;
+    if (exc_meas && fts_exc_ticks != 0xFFFF) {
+        // the step position (it trails the sine by the pipeline delay: a phase only)
+        int32_t x;
+        FTS_ATOMIC { x = fts_position[exc_axis]; }
+        const int16_t xs = (int16_t)(x - exc_home);
+        fts_exc_lock[0] += ((int32_t)xs * fts_sine(exc_phase)) >> 8;
+        fts_exc_lock[1] += ((int32_t)xs * fts_sine(exc_phase + 0x4000)) >> 8;
+        ++fts_exc_ticks;
+    }
+    if (!exc_amp && !p) exc_on = 0; // back where it started
+}
+#endif
+
 uint8_t fts_produce(void)
 {
     uint8_t head = seg_head;
     uint8_t next = (head + 1) & (FTS_SEG_Q - 1);
     if (next == seg_tail) return 0;
     // completely idle: nothing in the delay lines and no block waiting -> produce nothing
+#ifdef FTS_EXCITE
+    if (!gen.block && !hist_busy && !exc_on && (gen_frozen || !gen_load_block())) return 0;
+#else
     if (!gen.block && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
+#endif
 
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
     pa_tick = 1;
     if (!gen_frozen) gen_tick();
+#ifdef FTS_EXCITE
+    if (exc_on) exc_tick();
+#endif
 
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
@@ -948,6 +1031,9 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
 // ------------------------------------------------------------------------------------------
 uint8_t fts_busy(void)
 {
+#ifdef FTS_EXCITE
+    if (exc_on) return 1;
+#endif
     return gen_busy || hist_busy;
 }
 
@@ -995,6 +1081,9 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 
 void fts_flush(void)
 {
+#ifdef FTS_EXCITE
+    exc_on = 0;
+#endif
     FTS_ATOMIC {
         seg_tail = seg_head;
         memset(fts_dda.mag, 0, sizeof(fts_dda.mag));

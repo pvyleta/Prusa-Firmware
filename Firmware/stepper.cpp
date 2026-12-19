@@ -1687,6 +1687,37 @@ bool st_fts_set_harmonics(uint8_t axis, const int8_t *d, uint16_t from, uint16_t
 }
 #endif //FTS_HARMONICS
 
+#ifdef FTS_EXCITE
+bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
+{
+  if (!fts_exciting()) {
+    if (!amp) return true;
+    st_synchronize();
+  }
+  bool ok = true;
+  CRITICAL_SECTION_START;
+  if (blocks_queued()) ok = false; // a move came in meanwhile: no test on top of it
+  else {
+    // The motors stand still with an empty planner: Timer1 can go over to the time-sliced
+    // path here as it does in the stock interrupt.
+    if (!fts_mode) st_fts_takeover();
+    fts_excite(axis, dphase, amp);
+  }
+  CRITICAL_SECTION_END;
+  return ok;
+}
+
+void st_fts_excite_measure(bool on, int32_t lock[2], uint16_t *ticks)
+{
+  CRITICAL_SECTION_START;
+  if (!on) { lock[0] = fts_exc_lock[0]; lock[1] = fts_exc_lock[1]; *ticks = fts_exc_ticks; }
+  fts_excite_measure(on);
+  CRITICAL_SECTION_END;
+}
+
+bool st_fts_exciting() { return fts_exciting(); }
+#endif //FTS_EXCITE
+
 void st_fts_set_enabled(bool on) { fts_on = on; }
 bool st_fts_enabled() { return fts_on; }
 

@@ -14,7 +14,7 @@ title: Build options and combinations
 | `FTS_EVENT` | OFF | Every X / Y step at its exact time (needs `FTS_STEPPER`) |
 | `FTS_FINE` | OFF | Older exact timing on top of the grid, below 8 kHz (needs `FTS_STEPPER`; not with `FTS_EVENT`) |
 | `FTS_HARMONICS` | OFF | `M594` tone cancelling (needs `FTS_STEPPER`) |
-| `ACCEL_ADXL345` | OFF | `M955`: ADXL345 accelerometer on the P3 header for resonance measurement (work in progress, issue #88) |
+| `ACCEL_ADXL345` | OFF | `M955`: ADXL345 accelerometer on the P3 header for resonance measurement; with `FTS_STEPPER` also `M956` resonance sweep (work in progress, issue #88) |
 | `FW_SIZE_OPT` | 0 | 1 or 2: extra size optimisation flags |
 | `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES`, `MEATPACK` | ON | OFF compiles the stock feature out to save flash |
 | `SKIP_LIVE_Z_NOTICE` | OFF | No first-layer-calibration notice at start-up (test builds) |
