@@ -324,18 +324,24 @@ void motor_currents_eeprom_load_settings()
 		MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
 		const uint8_t irun = eeprom_read_byte(&stored->irun);
 		const uint8_t ihold = eeprom_read_byte(&stored->ihold);
-		if (irun == 0 || irun > 31 || ihold > 31)
-			continue;
-		currents[axis].setiRun(irun);
-		currents[axis].setiHold(ihold);
+		// Each value on its own: one the menu cannot write keeps the compile-time default.
+		if (irun != 0 && irun <= 31)
+			currents[axis].setiRun(irun);
+		if (ihold <= 31)
+			currents[axis].setiHold(ihold);
 	}
 }
 
 void motor_currents_eeprom_save_settings(uint8_t axis)
 {
 	MotorCurrentsEeprom *const stored = motor_currents_eeprom(axis);
-	eeprom_update_byte_notify(&stored->irun, currents[axis].getOriginaliRun());
-	eeprom_update_byte_notify(&stored->ihold, currents[axis].getOriginaliHold());
+	// A default above 31 (Z, ECool E) is not stored, so editing only the other value keeps it.
+	const uint8_t irun = currents[axis].getOriginaliRun();
+	const uint8_t ihold = currents[axis].getOriginaliHold();
+	if (irun <= 31)
+		eeprom_update_byte_notify(&stored->irun, irun);
+	if (ihold <= 31)
+		eeprom_update_byte_notify(&stored->ihold, ihold);
 }
 
 // Set PWM based on stepper_type

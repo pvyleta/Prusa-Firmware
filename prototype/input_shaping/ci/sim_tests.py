@@ -354,11 +354,11 @@ def main():
               '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
 
     # --- motor currents and chopper config from EEPROM ---
-    # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (iRun above 31 or 0, which the
-    # menu never writes: defaults) and
+    # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (an iRun above 31 or 0, which the
+    # menu never writes, keeps its default; the valid iHold next to it is used) and
     # X chopper toff 3, hstr 5, hend 1, tbl 2, sync 5 (bytes d3 b0); tmc_blank.txt stores none.
     # M913 prints hold and run current per axis (the log shows its tabs as dots); D2 dumps tmc2130_chopper_config (4 x 2 bytes).
-    want = {'tmcee': ({'X': (20, 22), 'Y': (24, 24), 'Z': (34, 34), 'E': (30, 30)}, 'd3 b0'),
+    want = {'tmcee': ({'X': (20, 22), 'Y': (24, 24), 'Z': (20, 34), 'E': (10, 30)}, 'd3 b0'),
             'tmcff': ({'X': (16, 16), 'Y': (20, 20), 'Z': (34, 34), 'E': (30, 30)}, 'd3 10')}
     for n in [n for n in runs if n.split('_')[1] in want]:
         L = log(n)
@@ -366,7 +366,7 @@ def main():
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
         m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
         x = m.group(1) if m else None
-        check('eeprom', '%s: %s' % (n, 'stored values, out-of-range Z and E ignored' if 'tmcee' in n else 'blank: defaults'),
+        check('eeprom', '%s: %s' % (n, 'stored values, out-of-range Z and E iRun ignored' if 'tmcee' in n else 'blank: defaults'),
               got == cur and x == chop, 'M913 H/R %s, X chopper %s (want %s, %s)' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none', x,
               ' '.join('%s%d/%d' % ((a,) + v) for a, v in cur.items()), chop))
 
