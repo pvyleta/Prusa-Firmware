@@ -1,6 +1,6 @@
 // Cycle counts of the producer (fts_produce) with the FTS_EXCITE additions, on the AVR (simavr):
-// the resonance sweep (excitation on, no shaper) and a live Y shaper change (fts_set_taps_live,
-// M74) against the same motion without a change. Results in bench[] (cycles), read by bench_run.
+// the resonance sweep (excitation on, no shaper) and Y moving with a shaper change pending
+// (fts_set_taps_live, M74: it waits for Y to stand still) against the same motion without one. Results in bench[] (cycles), read by bench_run.
 // Build and run: make bench_exc
 #include <avr/io.h>
 #include <avr/sleep.h>
@@ -14,8 +14,8 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negati
 void fts_hook_step(uint8_t axis) { (void)axis; }
 
 // 0: sweep (no shaper, excitation), 1: MZV 50/40 with the excitation as motion, 2: the same
-// during a live change to 35 Hz; max and mean cycles of one fts_produce() that made a tick
-volatile uint16_t bench[9]; // [6]: result of fts_set_taps_live, [7]: ticks of the change, [8]: exc_tick() max
+// with a change to 35 Hz pending; max and mean cycles of one fts_produce() that made a tick
+volatile uint16_t bench[9]; // [6]: fts_set_taps_live, [7]: ticks from the stop to the swap, [8]: exc_tick() max
 
 static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
 {
@@ -27,9 +27,7 @@ static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
         const uint16_t c = TCNT1;
         if (r) { if (c > mx) mx = c; sum += c; ++n; }
         fts_tick_boundary();
-        if (slot == 2 && swap_age[1] == 0xFF && i > swap_at) break; // the change is over
     }
-    if (slot == 2) bench[7] = n;
     bench[slot * 2] = mx; bench[slot * 2 + 1] = n ? (uint16_t)(sum / n) : 0;
 }
 
@@ -53,5 +51,9 @@ int main(void)
     for (uint8_t i = 0; i < 100; ++i) { fts_produce(); fts_tick_boundary(); }
     measure(1, 300, 0xFFFF);
     measure(2, 300, 0);
+    // Y stops: the change is made once Y has stood still for the longer shaper
+    fts_excite(1, 30 * 65.536 + 24, 0);
+    for (uint16_t i = 1; i < 1000 && swap_any; ++i) { fts_produce(); fts_tick_boundary(); bench[7] = i; }
+    if (swap_any || memcmp(&taps[1], &taps35[1], sizeof(taps[1]))) bench[7] = 0;
     cli(); sleep_cpu();
 }

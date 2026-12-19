@@ -56,7 +56,7 @@ out/bench_taps.h: out/dump_taps
 	./out/dump_taps 2 50 2 40 | sed 's/test_taps/taps40/' >> $@
 	./out/dump_taps 2 50 2 35 | sed 's/test_taps/taps35/' >> $@
 out/bench_exc.elf: avr/bench_exc.c out/bench_taps.h $(FW)/fts_core.c $(FW)/fts_core.h
-	avr-gcc -DFTS_STANDALONE -DFTS_EXCITE -DFTS_SWAP_WAIT=5 -I$(FW) -Iout -mmcu=atmega2560 -DF_CPU=16000000UL -Os -std=gnu11 -o $@ avr/bench_exc.c
+	avr-gcc -DFTS_STANDALONE -DFTS_EXCITE -I$(FW) -Iout -mmcu=atmega2560 -DF_CPU=16000000UL -Os -std=gnu11 -o $@ avr/bench_exc.c
 out/bench_run: avr/bench_run.c
 	$(CC) $(CFLAGS) -o $@ avr/bench_run.c -lsimavr -lelf
 bench_exc: out/bench_exc.elf out/bench_run

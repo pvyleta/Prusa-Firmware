@@ -23,20 +23,20 @@ int main(int argc, char **argv)
     }
     if (nm) pclose(nm);
     if (!a) { fprintf(stderr, "no symbol %s\n", argv[2]); return 1; }
-    const char *name[3] = {"sweep (no shaper, excitation)", "MZV, no change", "MZV, live change"};
+    const char *name[3] = {"sweep (no shaper, excitation)", "MZV, no change", "MZV, change pending"};
     unsigned mxs[3];
     for (int k = 0; k < 3; ++k) {
         const unsigned mx = avr->data[a + 4 * k] | avr->data[a + 4 * k + 1] << 8, mean = avr->data[a + 4 * k + 2] | avr->data[a + 4 * k + 3] << 8;
         mxs[k] = mx;
         printf("producer %s: max %.1f us, mean %.1f us\n", name[k], mx / 16.0, mean / 16.0);
     }
-    printf("live change: fts_set_taps_live %u, %u ticks\n", avr->data[a + 12], avr->data[a + 14]);
+    printf("change: fts_set_taps_live %u, made %u ticks after the stop\n", avr->data[a + 12], avr->data[a + 14]);
     const unsigned ex = avr->data[a + 16] | avr->data[a + 17] << 8;
     printf("exc_tick: max %.1f us\n", ex / 16.0);
-    // limits: the change costs at most 50 us more a tick, exc_tick at most 25 us
+    // limits: a pending change costs at most 10 us more a tick, exc_tick at most 25 us
     int fail = 0;
-    if (avr->data[a + 12] != 1 || avr->data[a + 14] < 20) { printf("FAIL live change did not run\n"); fail = 1; }
-    if (mxs[2] > mxs[1] + 50 * 16) { printf("FAIL live change costs more than 50 us a tick\n"); fail = 1; }
+    if (avr->data[a + 12] != 1 || avr->data[a + 14] == 0) { printf("FAIL change not made after the stop\n"); fail = 1; }
+    if (mxs[2] > mxs[1] + 10 * 16) { printf("FAIL pending change costs more than 10 us a tick\n"); fail = 1; }
     if (ex > 25 * 16) { printf("FAIL exc_tick over 25 us\n"); fail = 1; }
     printf("producer cost: %s\n", fail ? "FAILED" : "ok");
     return fail;

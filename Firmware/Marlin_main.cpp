@@ -1955,8 +1955,8 @@ void fts_bed_clear() {
     if (fts_bed_g) { fts_bed_g = 0; fts_shaper_apply(); }
 }
 
-// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (never with a stop, see
-// fts_set_taps_live) once Y moves 0.5 Hz.
+// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes once Y moves 0.5 Hz, never with
+// a stop: it waits for Y to stand still for a shaper length, as at the layer change (fts_set_taps_live).
 static void gcode_M74() {
     const float was = fts_freq_y();
     if (code_seen('M')) {
@@ -1965,7 +1965,7 @@ static void gcode_M74() {
     }
     const uint16_t bed = fts_bed_g;
     if (code_seen('W')) fts_bed_g = constrain(code_value_long(), 0, 20000);
-    // Changed while moving; if the shaper is still busy with the last change, the next M74 does it.
+    // If the last change still waits for Y to stand still, the next M74 does this one.
     // Below ~16 Hz (MZV) the shaper's centre would pass the delay Z and E have, which only a stop
     // could change: the frequency then stays at the lowest one that keeps it (5 kg on the bed).
     float fy = fts_freq_y();
@@ -8119,7 +8119,8 @@ void process_commands()
     ### M74 - Weight on the bed (FTS_EXCITE builds) <a href="https://reprap.org/wiki/G-code#M74:_Set_weight_on_print_bed">M74: Set weight on print bed</a>
     Lowers the Y shaper frequency for the weight printed so far, like Prusa's MK4 firmware. PrusaSlicer
     sends it after each layer change on MK4 profiles: `M74 W[extruded_weight_total]`. Without it the
-    weight is 0; homing (G28) sets it back to 0.
+    weight is 0; homing (G28) sets it back to 0. The new shaper takes over the next time Y stands
+    still for a shaper length (the layer change), so it never changes the motion of a printed line.
     #### Usage
 
         M74 [ W | M ]
