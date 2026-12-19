@@ -66,6 +66,9 @@
 #ifdef FTS_STEPPER
 #include "fts_shapers.h"
 #endif
+#ifdef ACCEL_ADXL345
+#include "adxl345.h"
+#endif
 #include "temperature.h"
 #include "fancheck.h"
 #include "motion_control.h"
@@ -1920,6 +1923,42 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
     feedmultiply = original_feedmultiply;
     previous_millis_cmd.start();
 }
+
+#ifdef ACCEL_ADXL345
+// M955 [S<samples>]: checks the ADXL345 on P3 (wiring test) and prints S samples (1 to 50,
+// default 10) at 100 Hz in mg, then their mean. Gravity shows as about 1000 mg on the vertical axis.
+static void gcode_M955() {
+    uint8_t n = code_seen('S') ? code_value_uint8() : 10;
+    if (n < 1) n = 1;
+    if (n > 50) n = 50;
+    uint8_t id;
+    const uint8_t res = adxl345_init(0x0A, &id); // 100 Hz
+    if (res != ADXL345_OK) {
+        static const char msg[] PROGMEM = "MMU UART on, pins busy\0no answer at 0x53\0wrong device ID";
+        const char *m = msg;
+        for (uint8_t i = 1; i < res; ++i) m += strlen_P(m) + 1;
+        SERIAL_ERROR_START;
+        printf_P(PSTR("ADXL345: %S (ID %02X)\n"), m, id);
+        adxl345_stop();
+        return;
+    }
+    int32_t sum[3] = {0, 0, 0};
+    uint8_t got = 0, errors = 0;
+    for (uint16_t wait = 0; got < n && wait < 1000; ) {
+        if (!adxl345_available()) { manage_heater(); _delay_ms(1); ++wait; continue; }
+        int16_t a[3];
+        if (adxl345_read_xyz(a)) { ++errors; continue; }
+        ++got;
+        for (uint8_t i = 0; i < 3; ++i) { sum[i] += a[i]; a[i] = (int16_t)((int32_t)a[i] * 39 / 10); } // 3.9 mg per count
+        printf_P(PSTR("ADXL345 X%d Y%d Z%d mg\n"), a[0], a[1], a[2]);
+    }
+    adxl345_stop();
+    int16_t m[3];
+    for (uint8_t i = 0; i < 3; ++i) m[i] = got ? (int16_t)(sum[i] * 39 / 10 / got) : 0;
+    SERIAL_ECHO_START;
+    printf_P(PSTR("ADXL345 %d samples, mean X%d Y%d Z%d mg, %d bus errors\n"), got, m[0], m[1], m[2], errors);
+}
+#endif //ACCEL_ADXL345
 
 #ifdef FTS_STEPPER
 uint8_t fts_shaper_type = 0;
@@ -7824,6 +7863,23 @@ void process_commands()
     break;
 #endif //FTS_HARMONICS
 #endif //FTS_STEPPER
+
+#ifdef ACCEL_ADXL345
+    /*!
+    ### M955 - Check the ADXL345 accelerometer
+    Build option ACCEL_ADXL345. Reads the sensor on the P3 header (MMU row: pin 1 5 V, pin 3 SCL,
+    pin 5 SDA, pin 7 GND) and prints samples in mg. Refused while the MMU is enabled.
+    #### Usage
+
+        M955 [ S ]
+
+    #### Parameters
+    - `S` - Number of samples to print, 1 to 50 (default 10), taken at 100 Hz
+    */
+    case 955:
+        gcode_M955();
+    break;
+#endif //ACCEL_ADXL345
 
     /*!
     ### M907 - Set digital trimpot motor current in mA using axis codes <a href="https://reprap.org/wiki/G-code#M907:_Set_digital_trimpot_motor">M907: Set digital trimpot motor</a>

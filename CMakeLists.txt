@@ -59,7 +59,9 @@ option(FTS_STEPPER "Time-sliced stepper with input shaping (experimental)" OFF)
 option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
 option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not rounded to 62.5 us (experimental)" OFF)
 option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT)
+# ADXL345 accelerometer on the P3 header (MMU row), software I2C, M955 (Firmware/adxl345.h, issue #88)
+option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (experimental)" OFF)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT ACCEL_ADXL345)
   if(${opt})
     add_compile_definitions(${opt})
   endif()
@@ -330,6 +332,9 @@ set(FW_SOURCES
     xflash_dump.cpp
     xyzcal.cpp
     )
+if(ACCEL_ADXL345)
+  list(APPEND FW_SOURCES adxl345.c) # only then, so that other builds stay byte-identical
+endif()
 if(NOT MMU_SUPPORT)
   list(FILTER FW_SOURCES EXCLUDE REGEX "^mmu2.*\\.cpp$")
   list(REMOVE_ITEM FW_SOURCES uart2.cpp)

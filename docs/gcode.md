@@ -16,6 +16,7 @@ menu stores the same settings.
 | `M593` | `S0\|1` stock / new stepper for print moves; `T` shaper 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI; `X`, `Y` frequency in Hz, 0 or 5-500 | No parameters: report. `M500` stores, `M501` loads, `M502` resets. |
 | `M900` | `K` | Pressure advance on the new stepper, Linear Advance 1.5 on the stock one |
 | `M594` | `X\|Y`, `A` / `B` 1st harmonic amplitude (1/1000 step) / phase (°), `C` / `D` 2nd harmonic, `R1` angle falls with position, `F` `S` `H` speed band in mm/s | `FTS_HARMONICS` builds, RAM, 8 microsteps only, resend after homing |
+| `M955` | `S` samples to print, 1-50 (default 10) | `ACCEL_ADXL345` builds. Checks the ADXL345 on P3 (MMU row: pin 1 5 V, 3 SCL, 5 SDA, 7 GND) and prints samples at 100 Hz in mg. Refused while the MMU is on. |
 
 ## Motor drivers
 
