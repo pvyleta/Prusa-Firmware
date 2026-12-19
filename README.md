@@ -1,5 +1,7 @@
 # Customized MK3/MK3S(+) v3.14.1: Stepper Motor Upgrades to Eliminate VFA's (Vertical Fine Artifacts)
 
+> **More than 0.9° steppers:** this fork also has input shaping, Klipper-style pressure advance, exact step timing and quieter motors for the MK3S. Feature list, build options and G-code reference: [`docs/`](docs/index.md) (published with GitHub Pages).
+
 In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This project builds on work from [Clixter](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support) and brings it to 3.14.1 FW. 
 
 I removed the support for geared extuders, Bear fram and custom thermistors to keep things reasonably simple. There is no need to recompile and reload the SW everytime you change a stepper - just change appropriate config in LCD menu. Supports only MK3/MK3S(+) as it depends on TMC2130 drivers.

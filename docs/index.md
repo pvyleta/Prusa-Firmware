@@ -1,0 +1,67 @@
+---
+title: Home
+---
+
+# MK3S firmware fork
+
+This is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14 for the Original Prusa
+MK3S / MK3S+ with the Einsy RAMBo board. It started as 0.9° stepper support. By now it also has a new
+stepper with input shaping, Klipper-style pressure advance, exact step timing and several ways to make
+the motors quieter. Everything new is off by default or behind a build option: a default build behaves
+like stock, and the LCD menus look like stock unless a feature adds an entry.
+
+> **Status words used on these pages.** *On the printer*: run on a real MK3S. *Sim only*: built and
+> tested in the simavr / MK404 simulators, never run on a printer. Nothing here is a Prusa release.
+
+## Features
+
+### Motors and drivers (every build)
+
+| Feature | How to use it | Status |
+|---|---|---|
+| 0.9° stepper support per axis (Prusa / Moons / OMC) | Settings > HW Setup > Custom steppers | On the printer |
+| Chopper timing per axis, stored | Custom steppers > X/Y/Z/E chopper | On the printer |
+| Run / hold current per axis and chopper PWM sync, stored | Custom steppers; Tune during a print | On the printer |
+| Linearity correction with stock or constant-torque wave | Settings > Lin. correction | On the printer |
+| Crash detection tuning tools | `TMC_` G-codes | On the printer |
+
+See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning](crash-detection.md).
+
+### The new stepper (build option `FTS_STEPPER`)
+
+| Feature | How to use it | Status |
+|---|---|---|
+| Input shaping: ZV, MZV, ZVD, EI, 2HUMP_EI, 3HUMP_EI | `M593`, Settings > Input shaping | On the printer |
+| Pressure advance, same K as Linear Advance 1.5 | `M900 K`, Tune menu | Sim only |
+| Power panic, pause and crash resume on the new stepper | automatic | Sim only |
+| Exact step timing, no 62.5 µs grid (`FTS_EVENT`) | build option | On the printer |
+| Tone cancelling of the motors' torque ripple (`FTS_HARMONICS`) | `M594` | On the printer (Y axis) |
+
+See [Input shaping](input-shaping.md), [Pressure advance](pressure-advance.md) and
+[Quieter motors](quiet-motors.md).
+
+### Size and housekeeping (every build)
+
+- Faster SD card sorting that needs RAM only while you browse.
+- About 3 KB of flash saved with identical behaviour (shared tables, merged strings), plus
+  optional size flags and switches to compile out farm mode, crash dumps, memory D-codes and MeatPack.
+- Built with a patched avr-gcc 15.3 on Linux and in CI.
+- Every pull request runs the whole firmware in the MK404 simulator; see [How it is tested](testing.md).
+
+## Pages
+
+1. [Getting started](getting-started.md): which build to flash, and going back to stock
+2. [0.9° steppers and driver tuning](steppers.md)
+3. [Input shaping](input-shaping.md)
+4. [Pressure advance on the new stepper](pressure-advance.md)
+5. [Quieter motors](quiet-motors.md)
+6. [Crash detection tuning](crash-detection.md)
+7. [Build options and combinations](build-options.md)
+8. [G-code reference](gcode.md) for the commands this fork adds
+9. [How it is tested](testing.md)
+
+## Credits
+
+0.9° stepper support builds on work by [Clixster](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX)
+and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support). The shapers and the
+pressure advance follow [Klipper](https://www.klipper3d.org/). The firmware is GPL 3, like Prusa-Firmware.

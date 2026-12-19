@@ -1,0 +1,47 @@
+---
+title: Build options and combinations
+---
+
+# Build options and combinations
+
+[Home](index.md)
+
+## CMake options
+
+| Option | Default | What it does |
+|---|---|---|
+| `FTS_STEPPER` | OFF | The new stepper: input shaping, pressure advance |
+| `FTS_EVENT` | OFF | Every X / Y step at its exact time (needs `FTS_STEPPER`) |
+| `FTS_FINE` | OFF | Older exact timing on top of the grid, below 8 kHz (needs `FTS_STEPPER`; not with `FTS_EVENT`) |
+| `FTS_HARMONICS` | OFF | `M594` tone cancelling (needs `FTS_STEPPER`) |
+| `FW_SIZE_OPT` | 0 | 1 or 2: extra size optimisation flags |
+| `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES`, `MEATPACK` | ON | OFF compiles the stock feature out to save flash |
+| `SKIP_LIVE_Z_NOTICE` | OFF | No first-layer-calibration notice at start-up (test builds) |
+
+## Combinations that make sense
+
+Measured with avr-gcc 15.3 in December 2026; the application area is 248 KB.
+
+| Build | Flash free (English MK3S) |
+|---|---|
+| none | about 21 KB |
+| `FTS_STEPPER` | about 9 KB |
+| `FTS_STEPPER` + `FTS_EVENT` | about 5 KB |
+| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `FW_SIZE_OPT=1` | about 7.5 KB |
+
+## Combinations that do not
+
+- `FTS_FINE` with `FTS_EVENT`: the build refuses it. `FTS_EVENT` supersedes `FTS_FINE`.
+- `FTS_HARMONICS` without `FTS_EVENT` or `FTS_FINE`: the 62.5 µs grid mixes with the step shifts and
+  makes new tones at low speed. Only usable inside a speed band (`M594 … F S H`).
+- Any `FTS_` option without `FTS_STEPPER`.
+- Multi-language builds with `FTS_STEPPER`: they do not fit in flash.
+
+## Runtime rules
+
+- `M593 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
+  off, and `M900 K` is stock Linear Advance 1.5.
+- `M594` needs 8 microsteps, so 0.9° X / Y motors.
+- Stealth mode has no crash detection (as in stock).
+- Homing, mesh levelling and calibration always use the stock stepper.
+- `FTS_EVENT`, `FTS_FINE` and `FTS_HARMONICS` replace interrupt code, so they cannot be switched at runtime.
