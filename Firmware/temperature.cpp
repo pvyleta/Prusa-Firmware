@@ -576,8 +576,9 @@ void manage_heater()
 #define PGM_RD_W(x)   (short)pgm_read_word(&x)
 
 // Piecewise linear lookup in a thermistor table of {raw ADC value, temperature} pairs sorted by
-// rising raw value (shared by the hotend, bed and ambient conversions below). Below the first
-// entry it returns 0, above the last entry the last temperature.
+// rising raw value (shared by the hotend, bed and ambient conversions below). Below the second
+// entry it interpolates (or extrapolates) from the first two entries; at or past the last entry it
+// returns the last temperature.
 static float temptable_lookup(const short (*tt)[2], uint8_t len, int raw) {
     float celsius = 0;
     uint8_t i;
