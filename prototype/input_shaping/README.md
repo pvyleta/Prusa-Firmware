@@ -309,7 +309,8 @@ behind the axis is made at once.
   2 / 3 / 5 kHz): event 1.3 / 1.3 / 1.7, FTS_FINE 1.5 / 1.3 / 3.0, 62.5 us grid 19 / 21 / 48. The 2x
   shift comes out at 149.6-149.9 of 150. All 34 checks of `ci/sim_tests.py` pass
   (power panic and pressure advance included).
-- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (458 B left in the English build),
+- Cost against `FTS_EVENT` alone (avr-gcc 15): +4,202 B flash (when added; since #58, #59 and #62 the English
+  build only fits with `FW_SIZE_OPT=1`, 6,140 B free),
   +279 B RAM (12 bytes per queued tick instead of 8, M594 tables); 1,004 B of stack never touched in
   MK404. The other builds are byte-identical. Not tried on the printer.
 
@@ -325,7 +326,7 @@ call scripts in `ci/`, which also run locally:
   `FTS_HARMONICS`, with both, with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
-  --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
+  [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
   - flash size of every build;
   - FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends where
     stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, pressure advance (M900 K);
