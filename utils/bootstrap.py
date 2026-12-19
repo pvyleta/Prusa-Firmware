@@ -8,6 +8,7 @@
 #       them if they are not.
 #
 # pylint: disable=line-too-long
+import hashlib
 import json
 import os
 import platform
@@ -58,6 +59,10 @@ dependencies = {
             'Windows': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-3.7.0.1796-win32.any.x86_64.zip',
             'Darwin': 'https://ww1.microchip.com/downloads/aemDocuments/documents/DEV/ProductDocuments/SoftwareTools/avr8-gnu-toolchain-osx-3.7.0.518-darwin.any.x86_64.tar.gz',
         },
+        # the download must be exactly the build that was tested (a manual run of avr-gcc.yml can replace it)
+        'sha256': {
+            'Linux': '6a661b27815a1899287fafaa720f9f4ad53817502e532e477d4b524cf34f1ebc',
+        },
     },
     'prusa3dboards': {
         'version': '1.0.6',
@@ -93,7 +98,7 @@ def find_single_subdir(path: Path):
         raise RuntimeError
 
 
-def download_and_unzip(url: str, directory: Path):
+def download_and_unzip(url: str, directory: Path, sha256=None):
     """Download a compressed file and extract it at `directory`."""
     extract_dir = directory.with_suffix('.temp')
     shutil.rmtree(directory, ignore_errors=True)
@@ -101,6 +106,11 @@ def download_and_unzip(url: str, directory: Path):
 
     print('Downloading ' + directory.name)
     f, _ = urlretrieve(url, filename=None)
+    if sha256:
+        with open(f, 'rb') as fh:
+            got = hashlib.sha256(fh.read()).hexdigest()
+        if got != sha256:
+            raise RuntimeError('%s: sha256 %s, expected %s' % (url, got, sha256))
     print('Extracting ' + directory.name)
     if '.tar.bz2' in url or '.tar.gz' in url or '.tar.xz' in url:
         obj = tarfile.open(f)
@@ -155,7 +165,8 @@ def install_dependency(dependency):
     url = specs['url']
     if isinstance(url, dict):
         url = url[platform.system()]
-    download_and_unzip(url=url, directory=installation_directory)
+    sha256 = specs.get('sha256', {}).get(platform.system())
+    download_and_unzip(url=url, directory=installation_directory, sha256=sha256)
     fix_executable_permissions(dependency, installation_directory)
 
 

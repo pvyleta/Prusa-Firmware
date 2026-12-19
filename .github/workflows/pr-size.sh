@@ -5,7 +5,7 @@ PR_DIR=$3
 shift 3
 
 # this assumes we're running from the repository root
-AVR_SIZE=$(echo .dependencies/avr-gcc-*/bin/avr-size)
+AVR_SIZE=$(./utils/bootstrap.py --print-dependency-directory avr-gcc)/bin/avr-size
 test -x "$AVR_SIZE" || exit 2
 
 avr_size()
