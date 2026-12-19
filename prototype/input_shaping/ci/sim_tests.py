@@ -28,6 +28,9 @@ and checks what can be checked without a printer:
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
   - tone cancelling (--harm, --fineharm, --eventharm): the M594 table stays in line with the
     motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27);
+  - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
+    Settings > Input shaping > Tone cancel toggle; blank EEPROM: off with the measured defaults,
+    garbage: defaults for the bad values only;
   - event stepping (--event, --eventharm): Y passes with tone cancelling, M593 after each: the 1 ms
     tick is never held up (no time line shift, latest boundary within 100 us; issue 75);
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
@@ -106,6 +109,8 @@ for b in ('event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
 for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
+for b in ('harm', 'eventharm'):
+    RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -398,7 +403,7 @@ def main():
     for b in ('harm', 'fineharm', 'eventharm'):
         n = b + '_hchome'
         if n not in done: continue
-        reps = re.findall(r'Harmonics ([XY]) .*? MSCNT (\d+) I(\d+) E(\d+)', log(n))
+        reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', log(n))
         # reports 1, 2 come from M594 X and M594 Y (the second axis was not set in the first); then
         # after a move, after G28 X Y, after a move, after G28 X and a move
         late = reps[3:]
@@ -406,6 +411,28 @@ def main():
                for k, r in enumerate(late) if r[2] != r[3]]
         check('harm', '%s: M594 table follows the motor over G28' % b, len(reps) == 12 and not bad,
               '; '.join(bad) or '%d reports, index = MSCNT in all' % len(late) if len(reps) == 12 else '%d reports' % len(reps))
+
+    # --- M594 settings: EEPROM (M500 / M501), Settings menu, blank and garbage EEPROM ---
+    for b in ('harm', 'eventharm'):
+        n = b + '_hcset'
+        if n not in done: continue
+        L = log(n)
+        rep = re.findall(r'M594 (E\d [XY] A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
+        dx, dy = 'X A0 B0 C99 D171 R0', 'Y A0 B0 C100 D8 R1'
+        want = [('E0 ' + dx, 'E0 ' + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E1 X A0 B0 C60 D90 R0', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E1 X A0 B0 C400 D-360 R1', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+                ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy), ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy),
+                ('E1 X A0 B0 C99 D90 R0', 'E1 ' + dy)]
+        want = [w for p in want for w in p]
+        rep += [''] * (len(want) - len(rep))
+        for what, i in (('blank EEPROM: off, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
+                        ('C500 D-400 clamped to C400 D-360', [10, 11]), ('stored settings kept over a reset', [12, 13]),
+                        ('Settings menu: Tone cancel off, stored', [14, 15, 16, 17]),
+                        ('garbage EEPROM: defaults for the bad values only', [18, 19])):
+            check('eeprom', '%s: M594 %s' % (b, what), all(rep[k] == want[k] for k in i),
+                  ', '.join(rep[k] or 'missing' for k in i))
+        check('eeprom', '%s: M503 lists M594' % b, 'M594 E1 X A0 B0 C50 D90 R0\n' in L.replace('.\n', '\n'))
 
     # --- M593 settings and their EEPROM bytes ---
     if 'fts_settings' in done:

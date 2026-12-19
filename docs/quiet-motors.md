@@ -33,7 +33,13 @@ cancel the 1st and 2nd harmonic:
 ```
 M594 Y C100 D8 R1           ; 2nd harmonic, amplitude 0.100 step, phase 8°, angle falls with position
 M594 Y C100 D8 R1 F45 S50 H110    ; same, faded in from 45 to 50 mm/s and off from 110 mm/s
+M594 E0                     ; off (E1: on again); setting X or Y turns it on
+M500                        ; store E, A, B, C, D and R (not F, S, H)
 ```
+
+It can also be switched on and off in Settings > Input shaping > Tone cancel, which stores the choice
+right away. On a blank EEPROM it is off, with the values measured on the author's printer as defaults
+(`X C99 D171 R0`, `Y C100 D8 R1`, OMC 0.9° motors).
 
 Results on Y, 2nd harmonic only:
 
@@ -51,6 +57,6 @@ On the plain 62.5 µs grid the shifted steps get rounded and make new tones at l
 which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
 together with `FTS_EVENT`. The two columns were measured on different days with different settings.
 
-Limits: only on axes at 8 microsteps (0.9° motors), RAM only (send it again after homing), and keep H at
+Limits: only on axes at 8 microsteps (0.9° motors), and keep H at
 or below about 150 mm/s with `FTS_EVENT` because of CPU time. Finding the amplitude and phase for your
 printer takes sound measurements.

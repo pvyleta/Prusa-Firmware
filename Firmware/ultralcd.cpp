@@ -4717,6 +4717,10 @@ static void lcd_fts_shaper_type_toggle() {
     fts_shaper_store();
 }
 
+#ifdef FTS_HARMONICS
+static void lcd_fts_hc_toggle() { fts_hc_set_enabled(!fts_hc_enabled()); }
+#endif //FTS_HARMONICS
+
 static void lcd_fts_shaper_menu_save() {
     bool changed = false;
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
@@ -4746,6 +4750,9 @@ static void lcd_fts_shaper_menu() {
     MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
     MENU_ITEM_EDIT_int3_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 200);
     MENU_ITEM_EDIT_int3_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 200);
+#ifdef FTS_HARMONICS
+    MENU_ITEM_TOGGLE_P(PSTR("Tone cancel"), fts_hc_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_hc_toggle);
+#endif //FTS_HARMONICS
     MENU_END();
 }
 #endif //FTS_STEPPER
