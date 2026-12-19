@@ -3145,12 +3145,16 @@ static void gcode_G80()
         const float init_z_bckp = !has_z ? MESH_HOME_Z_SEARCH : z0 + MESH_HOME_Z_SEARCH_FAST;
         if (init_z_bckp > current_position[Z_AXIS]) {
             current_position[Z_AXIS] = init_z_bckp;
-#ifndef FTS_STEPPER
-            plan_buffer_line_curposXYZE(Z_LIFT_FEEDRATE);
-            st_synchronize();
+#ifdef FTS_STEPPER
+            // With Z calibration data the lift is 0.35 mm over the expected bed height: Z rises
+            // during the XY move below, linearly from the height where the PINDA triggered at
+            // the last point. Without it (bed height unknown) Z goes up to 5 mm first, as stock.
+            if (!has_z)
 #endif
-            // FTS build: Z rises during the XY move below, linearly from the height where the
-            // PINDA triggered at the last point (the stock code travels 0.35 mm higher).
+            {
+                plan_buffer_line_curposXYZE(Z_LIFT_FEEDRATE);
+                st_synchronize();
+            }
         }
 
         // Move to XY position of the sensor point.

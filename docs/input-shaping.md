@@ -31,8 +31,9 @@ calibration always use the stock one. The two hand over only when the motors sta
 
 With a shaper on both X and Y (and not in silent mode), `G80` moves between the probe points on the new
 stepper, shaped, at 200 mm/s (capped by `M203`) and 3000 mm/s² (not capped by `M201` X / Y). The shaper
-leaves no ringing for the probe. In the `FTS_STEPPER` build Z also rises to the probe height during that
-move instead of before it. Going down to the bed and the measurement itself are the stock code on the
+is expected to leave the frame still when the probe goes down; the simulator does not model the frame,
+so this is not measured yet. On a Z-calibrated printer the `FTS_STEPPER` build also raises Z to the probe
+height during that move instead of before it. Going down to the bed and the measurement itself are the stock code on the
 stock stepper. In the MK404 simulator a 7x7 `G80` on a calibrated printer takes 37.6 s instead of 44.1 s,
 with the same mesh and the same probe positions as stock.
 
