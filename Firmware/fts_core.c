@@ -289,6 +289,16 @@ static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not hande
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
 static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
+#ifdef FTS_EXCITE
+// A shaper change while moving (fts_set_taps_live). It waits until the axis has been still for the
+// longer shaper (nothing in the part of its delay line either tap set reads, as at a layer change):
+// then the taps are simply swapped, with no effect on the motion. Until then the old taps stay.
+static fts_taps_t taps_new[2];                  // the new taps, until the pause comes
+static uint8_t    swap_any;                     // a change is pending
+static uint8_t    swap_pend[2];                 // the axis waits for its pause
+static uint8_t    swap_end[2];                  // longest delay of both tap sets
+static uint8_t    quiet[2];                     // ticks the axis has had no motion entered, up to 255
+#endif
 
 static fts_seg_t        segq[FTS_SEG_Q];
 static volatile uint8_t seg_head, seg_tail; // head: producer writes, tail: ISR reads
@@ -455,7 +465,13 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 {
     const int16_t d = gen_d[a];
     int16_t m;
-    if (a < 2) { hist_xy[a][h] = d; m = fir_axis(a, h); }
+    if (a < 2) {
+        hist_xy[a][h] = d;
+#ifdef FTS_EXCITE
+        if (d) quiet[a] = 0; else if (quiet[a] != 255) ++quiet[a];
+#endif
+        m = fir_axis(a, h);
+    }
     else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
     else {
         hist_e[h] = d; m = fir_ze(1, h);
@@ -480,17 +496,99 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 #endif
 }
 
+#ifdef FTS_EXCITE
+// ------------------------------------------------------------------------------------------
+// Resonance test excitation, see fts_excite()
+// ------------------------------------------------------------------------------------------
+// sin(i * pi / 128) * 32767, i = 0..64 (a quarter wave)
+static const int16_t exc_sin[65] PROGMEM = {
+    0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039,
+    11793, 12539, 13279, 14010, 14732, 15446, 16151, 16846, 17530, 18204, 18868, 19519, 20159,
+    20787, 21403, 22005, 22594, 23170, 23731, 24279, 24811, 25329, 25832, 26319, 26790, 27245,
+    27683, 28105, 28510, 28898, 29268, 29621, 29956, 30273, 30571, 30852, 31113, 31356, 31580,
+    31785, 31971, 32137, 32285, 32412, 32521, 32609, 32678, 32728, 32757, 32767};
+static volatile uint8_t exc_on;
+static uint8_t  exc_axis;
+static uint16_t exc_phase, exc_dphase;
+static uint16_t exc_amp, exc_target, exc_rate; // 1/256 step; exc_rate: change per tick
+static int32_t  exc_pos;                       // offset handed on so far, 1/256 step
+
+int16_t fts_sine(uint16_t ph)
+{
+    uint8_t i = (uint8_t)(ph >> 8);      // 256 per cycle
+    const uint8_t q = i >> 6;
+    i &= 63;
+    if (q & 1) i = 64 - i;
+    const int16_t v = (int16_t)pgm_read_word(&exc_sin[i]);
+    return (q & 2) ? -v : v;
+}
+
+void fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
+{
+    if (amp > 0x7FFF) amp = 0x7FFF;
+    if (!exc_on) {
+        if (!amp) return;
+        exc_axis = axis; exc_phase = 0; exc_amp = 0; exc_pos = 0;
+    }
+    exc_dphase = dphase;
+    exc_target = amp;
+    const uint16_t d = (exc_amp > amp ? exc_amp - amp : amp - exc_amp) >> 6; // FTS_EXC_RAMP
+    exc_rate = d ? d : 1;
+    exc_on = 1;
+}
+
+uint8_t fts_exciting(void) { return exc_on; }
+
+static void exc_tick(void)
+{
+    if (exc_amp < exc_target) { exc_amp = (exc_target - exc_amp > exc_rate) ? exc_amp + exc_rate : exc_target; }
+    else if (exc_amp > exc_target) { exc_amp = (exc_amp - exc_target > exc_rate) ? exc_amp - exc_rate : exc_target; }
+    exc_phase += exc_dphase;
+    const int32_t p = exc_amp ? (int32_t)(((int32_t)exc_amp * fts_sine(exc_phase)) >> 15) : 0;
+    const int16_t v = (int16_t)(p - exc_pos);
+    exc_pos = p;
+    gen_d[exc_axis] += v;
+    if (!exc_amp && !p) exc_on = 0; // back where it started
+}
+#endif
+
+#ifdef FTS_EXCITE
+// A pending change (fts_set_taps_live), once per tick before the motion is entered
+static __attribute__((noinline)) void swap_poll(void)
+{
+    uint8_t any = 0;
+    for (uint8_t a = 0; a < 2; ++a) {
+        if (!swap_pend[a]) continue;
+        if (quiet[a] >= swap_end[a]) { // nothing either tap set reads: a plain swap
+            taps[a] = taps_new[a];
+            swap_pend[a] = 0;
+        } else any = 1;
+    }
+    swap_any = any;
+}
+#endif
+
 uint8_t fts_produce(void)
 {
     uint8_t head = seg_head;
     uint8_t next = (head + 1) & (FTS_SEG_Q - 1);
     if (next == seg_tail) return 0;
     // completely idle: nothing in the delay lines and no block waiting -> produce nothing
+#ifdef FTS_EXCITE
+    if (!gen.block && !hist_busy && !exc_on && (gen_frozen || !gen_load_block())) return 0;
+#else
     if (!gen.block && !hist_busy && (gen_frozen || !gen_load_block())) return 0;
+#endif
 
+#ifdef FTS_EXCITE
+    if (swap_any) swap_poll();
+#endif
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
     pa_tick = 1;
     if (!gen_frozen) gen_tick();
+#ifdef FTS_EXCITE
+    if (exc_on) exc_tick();
+#endif
 
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
@@ -948,6 +1046,9 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
 // ------------------------------------------------------------------------------------------
 uint8_t fts_busy(void)
 {
+#ifdef FTS_EXCITE
+    if (exc_on) return 1;
+#endif
     return gen_busy || hist_busy;
 }
 
@@ -974,10 +1075,37 @@ uint8_t fts_ticks_stepped(void)
 #endif
 }
 
+#ifdef FTS_EXCITE
+uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS])
+{
+    // Z and E keep their delay: a new one would drop or repeat their samples
+    for (uint8_t i = 0; i < 2; ++i)
+        if (t[FTS_Z + i].ntaps != 2 || memcmp(t[FTS_Z + i].tap, taps_ze[i], sizeof(taps_ze[i]))) return 2;
+    if (swap_any) return 0; // the last change still waits
+    for (uint8_t a = 0; a < 2; ++a) {
+        if (!memcmp(&t[a], &taps[a], sizeof(fts_taps_t))) continue;
+        uint8_t end = 0;
+        for (uint8_t i = 0; i < t[a].ntaps; ++i) if (t[a].tap[i].delay > end) end = t[a].tap[i].delay;
+        for (uint8_t i = 0; i < taps[a].ntaps; ++i) if (taps[a].tap[i].delay > end) end = taps[a].tap[i].delay;
+        FTS_ATOMIC {
+            taps_new[a] = t[a];
+            swap_end[a] = end;
+            swap_pend[a] = 1;
+            swap_any = 1;
+        }
+    }
+    return 1;
+}
+#endif
+
 uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 {
     if (fts_busy()) return 0;
     memcpy(taps, t, sizeof(taps));
+#ifdef FTS_EXCITE
+    swap_pend[0] = swap_pend[1] = 0; // the new taps are in
+    swap_any = 0;
+#endif
     // Z and E: fts_compute_taps() gives them two taps below FTS_HIST_ZE (a pulse split between
     // two ticks, or 2 x 128 at one tick). Anything else is taken as the delay without a shaper.
     for (uint8_t a = 0; a < 2; ++a) {
@@ -995,6 +1123,14 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 
 void fts_flush(void)
 {
+#ifdef FTS_EXCITE
+    exc_on = 0;
+    // a pending change takes effect: with the delay lines cleared a plain swap is exact
+    for (uint8_t a = 0; a < 2; ++a) if (swap_pend[a]) taps[a] = taps_new[a];
+    swap_pend[0] = swap_pend[1] = 0;
+    swap_any = 0;
+    quiet[0] = quiet[1] = 255; // the delay lines are cleared below
+#endif
     FTS_ATOMIC {
         seg_tail = seg_head;
         memset(fts_dda.mag, 0, sizeof(fts_dda.mag));
@@ -1039,6 +1175,11 @@ void fts_init(void)
     pa_win_sum = 0; pa_given = 0; pa_k = 0; pa_live = 0;
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
+#ifdef FTS_EXCITE
+    swap_pend[0] = swap_pend[1] = 0;
+    swap_any = 0;
+    quiet[0] = quiet[1] = 255;
+#endif
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
 #ifdef FTS_HARMONICS
         fts_dda.cnt[a] = a < FTS_HC_AXES ? 2048 + FTS_HC_BIAS : 2048;

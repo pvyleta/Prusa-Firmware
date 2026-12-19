@@ -47,10 +47,19 @@ jobs:
     - name: Tests of the Claude review script
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
 
-  firmware:
-    name: sim-firmware
+  # The MK404 runs take about 30 minutes of CPU: they are split into PARTS parts, each on its own
+  # runner (4 cores), and the sim-firmware job checks what they left. sim_tests.py --shard splits
+  # them by the time each run takes, so the parts end at about the same time.
+  sim-run:
+    name: sim-run (${{ matrix.part }}/4)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        part: [1, 2, 3, 4]   # keep in step with PARTS
+    env:
+      PARTS: 4
     steps:
     - uses: actions/checkout@v4
       with:
@@ -61,7 +70,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y cmake ninja-build binutils-avr python3-pyelftools python3-regex python3-polib \
-          python3-numpy python3-scipy libelf-dev libglew-dev freeglut3-dev libsdl2-dev libpng-dev mtools xvfb
+          python3-numpy libelf-dev libglew-dev freeglut3-dev libsdl2-dev libpng-dev mtools xvfb
 
     # ---- firmware: the toolchain from bootstrap.py (on Linux the patched avr-gcc 15, utils/avr-gcc) ----
     - name: Cache firmware dependencies
@@ -74,27 +83,35 @@ jobs:
     - name: Build stock, FTS_STEPPER and its variants
       # Only MK3 (and MK3_*) may lack the FTS_STEPPER option and then build and test the stock firmware only;
       # anywhere else a missing option fails rather than passing with the FTS checks silently left out.
-      # "lean" (FTS_STEPPER with the optional parts compiled out) is only built and checked for size.
+      # "lean" (FTS_STEPPER with the optional parts compiled out) is only built and checked for size, in part 1.
+      # The builds run side by side (each links alone with LTO); a failed one prints its log.
       env:
         TARGET: ${{ github.base_ref || github.ref_name }}
+        PART: ${{ matrix.part }}
       run: |
         builds=stock:-DFTS_STEPPER=OFF
         if grep -q FTS_STEPPER CMakeLists.txt; then
           builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON"
           builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
-          builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
+          [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
-          echo "No FTS_STEPPER option on $TARGET: FTS builds and their simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$PART" = 1 ] && echo "No FTS_STEPPER option on $TARGET: FTS builds and their simulator checks skipped." | tee -a "$GITHUB_STEP_SUMMARY"
         else
           echo "::error::No FTS_STEPPER option in CMakeLists.txt, but $TARGET must build it."; exit 1
         fi
+        pids=()
         for v in $builds; do
           name=${v%%:*}; flags=${v#*:}
-          cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
-            -DCMAKE_BUILD_TYPE=Release ${flags//,/ }
-          ninja -C build_$name MK3S_ENGLISH
+          ( cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
+              -DCMAKE_BUILD_TYPE=Release ${flags//,/ } && ninja -C build_$name MK3S_ENGLISH ) > build_$name.log 2>&1 &
+          pids+=("$!:$name")
         done
+        fail=0
+        for p in "${pids[@]}"; do
+          if ! wait ${p%%:*}; then echo "::error::build ${p#*:} failed"; cat build_${p#*:}.log; fail=1; fi
+        done
+        [ $fail = 0 ]
         if [ -d build_lean ]; then
           # 256 KB minus the 8 KB bootloader
           size=$(avr-size -A build_lean/build_gen/MK3S/MK3S_ENGLISH | awk '$1 == ".text" || $1 == ".data" { s += $2 } END { print s }')
@@ -103,13 +120,14 @@ jobs:
         fi
 
     # ---- MK404, patched to report the stack low-water mark at exit, to count the TMC2130's
-    #      MSCNT, and its simavr to keep interrupt flags raised while masked (as the chip does) ----
+    #      MSCNT, to start a heater warm (Heater_*::SetTemp), and its simavr to keep interrupt
+    #      flags raised while masked (as the chip does) ----
     - name: Cache MK404
       id: mk404-cache
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch') }}-ubuntu-24.04
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch') }}-ubuntu-24.04
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -119,13 +137,14 @@ jobs:
         git submodule update -q --init --recursive --depth 1
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-mscnt.patch"
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-heater-settemp.patch"
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-masked-irq.patch"
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
           -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"
         ninja -C build MK404
         mkdir -p ~/mk404-bin && cp build/MK404 ~/mk404-bin/
 
-    - name: Simulator tests
+    - name: Simulator runs (part ${{ matrix.part }})
       run: |
         fts=""
         for b in fts fine harm fineharm event eventharm; do
@@ -133,7 +152,57 @@ jobs:
         done
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
-          --mk404 ~/mk404-bin/MK404
+          --mk404 ~/mk404-bin/MK404 --jobs 4 --shard ${{ matrix.part }}/$PARTS --run-only
+        # what the checks read: step trace, log, script (tar keeps the paths)
+        cd prototype/input_shaping/mk404 && mkdir -p out
+        find out -name Prusa_MK3S_VCD.vcd -o -name clean.log -o -name script.txt | \
+          tar -cf "$GITHUB_WORKSPACE/sim-out-${{ matrix.part }}.tar" -T -
+    - name: Pack the builds
+      if: matrix.part == 1
+      run: tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
+    - uses: actions/upload-artifact@v4
+      with:
+        name: sim-out-${{ matrix.part }}
+        retention-days: 3
+        path: |
+          sim-out-${{ matrix.part }}.tar
+          builds.tar
+        if-no-files-found: error
+
+  # The job name is the check name the merge gate requires: rename it only together with the ruleset.
+  # It runs even when a part failed (a skipped required check would count as passed) and then fails.
+  firmware:
+    name: sim-firmware
+    needs: sim-run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y binutils-avr python3-numpy python3-scipy
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: sim-out-*
+        path: parts
+        merge-multiple: true
+    - name: Checks
+      run: |
+        tar -xf parts/builds.tar
+        for t in parts/sim-out-*.tar; do tar -xf "$t" -C prototype/input_shaping/mk404; done
+        fts=""
+        for b in fts fine harm fineharm event eventharm; do
+          [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
+        done
+        python3 prototype/input_shaping/ci/sim_tests.py \
+          --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts --check-only
+    - name: All parts ran
+      if: always()
+      run: |
+        echo "sim-run: ${{ needs.sim-run.result }}"
+        [ "${{ needs.sim-run.result }}" = success ]
 
     - name: Upload firmware and simulator logs
       if: always()

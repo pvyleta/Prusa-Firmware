@@ -446,7 +446,7 @@ call scripts in `ci/`, which also run locally:
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
-- MK404 is pinned to one commit and built with three patches. `ci/mk404-stack.patch` prints the
+- MK404 is pinned to one commit and built with four patches (the fourth, `ci/mk404-heater-settemp.patch`, below). `ci/mk404-stack.patch` prints the
   lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/mk404-mscnt.patch` makes the
   TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip
   does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
@@ -461,8 +461,15 @@ call scripts in `ci/`, which also run locally:
   event and compare A when the step queue empties. Their stale-flag path is covered only by the
   MK404 runs with the patch.
 
-The stock profile runs take about 4 minutes each (most of it heating the bed in simulated time);
-the whole `sim_tests.py` takes about 10 minutes on 4 cores.
+The stock profile prints start warm: `ci/mk404-heater-settemp.patch` adds the script action
+`Heater_B::SetTemp` / `Heater_H::SetTemp`, which sets the bed (62 C) and nozzle (220 C) before
+the firmware boots, so M190 and M109 return at once and the heater model goes on from there. The
+2.5 minutes of simulated heat-up from cold are tested on their own in `mk404/tests/warmup.gcode`
+(stock, `FTS_FINE` + `FTS_HARMONICS`, `FTS_EVENT` + `FTS_HARMONICS`): heats to 215 / 60 C,
+homes, no thermal error. A profile run takes about 2 minutes on 4 busy cores, a warm-up run as
+long; the whole `sim_tests.py` takes about 7 minutes on 4 cores. CI splits the runs into 4 parts on
+separate runners (`--shard K/4 --run-only`, longest runs first, split by the times in `COST`),
+and the `sim-firmware` job runs the checks on what they left (`--check-only`).
 
 The results table lands in the job summary; the hex files and the simulator logs are
 uploaded as the `sim-tests` artifact.

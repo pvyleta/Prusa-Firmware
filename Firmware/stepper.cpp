@@ -1703,6 +1703,29 @@ void st_fts_hc_set_index(uint8_t axis, uint8_t idx)
 }
 #endif //FTS_HARMONICS
 
+#ifdef FTS_EXCITE
+bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
+{
+  if (!fts_exciting()) {
+    if (!amp) return true;
+    st_synchronize();
+  }
+  bool ok = true;
+  CRITICAL_SECTION_START;
+  if (blocks_queued()) ok = false; // a move came in meanwhile: no test on top of it
+  else {
+    // The motors stand still with an empty planner: Timer1 can go over to the time-sliced
+    // path here as it does in the stock interrupt.
+    if (!fts_mode) st_fts_takeover();
+    fts_excite(axis, dphase, amp);
+  }
+  CRITICAL_SECTION_END;
+  return ok;
+}
+
+bool st_fts_exciting() { return fts_exciting(); }
+#endif //FTS_EXCITE
+
 void st_fts_set_enabled(bool on) { fts_on = on; }
 bool st_fts_enabled() { return fts_on; }
 
@@ -1715,6 +1738,15 @@ bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_
   } while (!fts_set_taps(taps));
   return ok;
 }
+
+#ifdef FTS_EXCITE
+uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y)
+{
+  fts_taps_t taps[FTS_NUM_AXIS];
+  if (!fts_compute_taps(type_x, freq_x, type_y, freq_y, 0.1f, taps)) return 2;
+  return fts_set_taps_live(taps);
+}
+#endif
 
 // Called by the stock interrupt when it meets a block for the time-sliced path.
 static void st_fts_takeover()

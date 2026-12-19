@@ -83,6 +83,13 @@ void fts_shaper_apply();
 void fts_shaper_store();
 void fts_shaper_load();
 void fts_shaper_print();
+#ifdef FTS_EXCITE
+// Bed carriage mass for the Y frequency on a loaded bed (M74), grams
+#define FTS_CARRIAGE_G_DEF 1200 // the owner's estimate of the moving bed
+#define FTS_CARRIAGE_G_MIN 300
+#define FTS_CARRIAGE_G_MAX 5000
+void fts_bed_clear(); // bed weight (M74 W) back to 0
+#endif //FTS_EXCITE
 #ifdef FTS_HARMONICS
 // Tone cancelling (M594): on/off as in the Settings menu, applied and stored right away
 bool fts_hc_enabled();

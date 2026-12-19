@@ -76,6 +76,18 @@ void st_fts_hc_set_index(uint8_t axis, uint8_t idx);
 // Set the input shaper (types: see fts_shapers.h, 0 = none). Waits for the motors to stop.
 // Returns false when a shaper does not fit (frequency too low); shaping is then off.
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
+#ifdef FTS_EXCITE
+// The same while printing, without a stop; takes over when the axis stands still (fts_set_taps_live):
+// 1 accepted, 0 the last change still waits, 2 not possible without a stop (st_fts_set_shaper)
+uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
+#endif
+#ifdef FTS_EXCITE
+// Resonance test (fts_excite() in fts_core.h): a sine of amp/256 steps on one axis, f =
+// dphase * 1000 / 65536 Hz. Starts from rest (waits for the planner and the pipeline); false if
+// a move was queued meanwhile. amp 0 ramps down and ends it, back at the start position.
+bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp);
+bool st_fts_exciting();
+#endif
 #else
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  TIMSK1 |= (1<<OCIE1A)
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() TIMSK1 &= ~(1<<OCIE1A)
