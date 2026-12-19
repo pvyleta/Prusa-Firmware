@@ -17,7 +17,7 @@ fork's own printer profile adds what the new features need from the slicer:
   mode keeps the stock 960 mm/s² and 100 mm/s.
 
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
-stay available for it. The profile has `PRINTER_FIRMWARE_PVYLETA_FTS` in its printer notes for print or
+stay available for it. The profile has `PRINTER_FIRMWARE_MK3STEROIDS` in its printer notes for print or
 filament profiles that should only show up with this firmware.
 
 Input shaper, pressure advance and tone cancelling settings are not in the profile: they are stored in the
@@ -25,10 +25,10 @@ printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 
 
 ## Loading it
 
-1. Download `MK3S-FTS_PrusaSlicer.ini` from the release of the firmware you flash, or from
+1. Download `MK3Steroids_PrusaSlicer.ini` from the release of the firmware you flash, or from
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. Select the printer *Original Prusa i3 MK3S & MK3S+ FTS*. If you print through PrusaLink or OctoPrint,
+3. Select the printer *MK3Steroids*. If you print through PrusaLink or OctoPrint,
    add the printer again as a physical printer with this preset.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
