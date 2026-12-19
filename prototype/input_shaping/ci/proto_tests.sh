@@ -257,5 +257,12 @@ tt=$(../temptable/run.sh 2>&1) || fail=1
 echo "== thermistor lookup"; echo "$tt"
 echo "" >> "$sum"; echo "Thermistor lookup: $(echo "$tt" | tail -1)" >> "$sum"
 
+# 11. bed PWM interrupt (Firmware/heatbed_pwm.cpp, not input shaping either): for every duty the heater
+#     pin is high as long as with the interrupt before its jump table was replaced, and it makes no
+#     more sub-8-cycle pulses (prototype/heatbed/run.sh).
+hb=$(../heatbed/run.sh 2>&1) || fail=1
+echo "== bed PWM"; echo "$hb"
+echo "" >> "$sum"; echo "Bed PWM: $(echo "$hb" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

@@ -45,25 +45,23 @@ static inline float __attribute__((noinline)) temptable_lookup(const short (*tt)
 // t_first, of entry 1 t1, and every further entry adds dt. The expression has the same operand
 // types as in temptable_lookup (short + int * float / float), so the result is the same float.
 static inline float __attribute__((noinline)) temptable_lookup_even(const short *rt, uint8_t len, short t_first, short t1, short dt, int raw) {
-    short t_prev = t_first;
-    short t = t1;
-    uint8_t i;
-
-    for (i=1; i<len; i++)
-    {
-      if (PGM_RD_W(rt[i]) > raw)
-      {
-        return t_prev +
-          (raw - PGM_RD_W(rt[i-1])) *
-          (float)(t - t_prev) /
-          (float)(PGM_RD_W(rt[i]) - PGM_RD_W(rt[i-1]));
-      }
-      t_prev = t;
-      t += dt;
+    // The raw column never decreases (checked at compile time in tt_convert), so the first entry
+    // above raw is found by bisection: 6 reads of a 61-entry table instead of up to 61.
+    uint8_t lo = 1, hi = len;
+    while (lo < hi) {
+        uint8_t mid = (uint8_t)(lo + hi) >> 1;
+        if (PGM_RD_W(rt[mid]) > raw) hi = mid;
+        else lo = mid + 1;
     }
-
-    // Overflow: the last value in the table
-    return t_prev;
+    // temperature of entry i: t_first for 0, t1 + (i - 1) * dt from 1 on (same short arithmetic as the old loop)
+    short t_prev = (lo == 1) ? t_first : (short)(t1 + (short)(lo - 2) * dt);
+    if (lo == len)
+        return t_prev; // overflow: the last value in the table
+    short t = (short)(t1 + (short)(lo - 1) * dt);
+    return t_prev +
+      (raw - PGM_RD_W(rt[lo-1])) *
+      (float)(t - t_prev) /
+      (float)(PGM_RD_W(rt[lo]) - PGM_RD_W(rt[lo-1]));
 }
 
 template <size_t N> struct temptable_raw_column { short raw[N]; };
@@ -82,11 +80,21 @@ template <size_t N> constexpr bool temptable_is_even(const short (&tt)[N][2]) {
     return true;
 }
 
+// True if the raw column never decreases (the bisection in temptable_lookup_even needs it).
+template <size_t N> constexpr bool temptable_raw_sorted(const short (&tt)[N][2]) {
+    for (size_t i = 1; i < N; ++i)
+        if (tt[i][0] < tt[i-1][0]) return false;
+    return true;
+}
+
 // Convert a raw reading with the table TT (a table from thermistortables.h).
 template <const auto &TT> static inline __attribute__((always_inline)) float tt_convert(int raw) {
     constexpr uint8_t N = sizeof(TT) / sizeof(TT[0]);
     static_assert(sizeof(TT) / sizeof(TT[0]) < 256, "thermistor table too long");
     if constexpr (temptable_is_even(TT)) {
+        static_assert(temptable_raw_sorted(TT), "thermistor table: raw column must not decrease");
+        // the bisection adds lo + hi in 8 bits: lo + hi <= 2 * N - 1 must fit
+        static_assert(N <= 128, "thermistor table too long for temptable_lookup_even");
         static constexpr temptable_raw_column<N> PROGMEM rt = temptable_raw_of(TT);
         return temptable_lookup_even(rt.raw, N, TT[0][1], TT[1][1], TT[2][1] - TT[1][1], raw);
     } else {

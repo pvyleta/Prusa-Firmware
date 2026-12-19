@@ -125,6 +125,12 @@ class MarlinSerial //: public Stream
 		}
 	}
 
+    // true when a character waits in the selected port (checkRx() would take it)
+    static FORCE_INLINE bool rxPending(void)
+    {
+        return (selectedSerialPort == 0) ? (M_UCSRxA & (1<<M_RXCx)) : (UCSR1A & (1<<RXC1));
+    }
+
     static void checkRx(void)
     {
         if (selectedSerialPort == 0) {
