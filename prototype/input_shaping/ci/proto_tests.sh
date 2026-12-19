@@ -215,5 +215,12 @@ sys.exit(0 if ok else 1)" || { echo "FAIL stall latch $p $opt"; fail=1; }
   echo "$row" >> "$sum"
 done
 
+# 10. thermistor lookup (Firmware/temptable.h, not input shaping, but the same simavr setup): the
+#     tables with only their raw column give the old pair lookup's float, bit for bit, for every
+#     16-bit raw value (prototype/temptable/run.sh).
+tt=$(../temptable/run.sh 2>&1) || fail=1
+echo "== thermistor lookup"; echo "$tt"
+echo "" >> "$sum"; echo "Thermistor lookup: $(echo "$tt" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
