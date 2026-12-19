@@ -41,7 +41,7 @@ Measured with avr-gcc 15.3 in December 2026; the application area is 248 KB.
 
 - `M593 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
   off, and `M900 K` is stock Linear Advance 1.5.
-- `M594` needs 8 microsteps, so 0.9° X / Y motors.
+- `M594` needs 8 or 16 microsteps on X / Y; at 16 (stock 1.8° motors) only the 2nd harmonic (`C`, `D`).
 - Stealth mode has no crash detection (as in stock).
 - Homing, mesh levelling and calibration always use the stock stepper.
 - `FTS_EVENT`, `FTS_FINE` and `FTS_HARMONICS` replace interrupt code, so they cannot be switched at runtime.

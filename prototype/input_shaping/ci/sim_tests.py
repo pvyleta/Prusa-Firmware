@@ -27,7 +27,10 @@ and checks what can be checked without a printer:
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
   - tone cancelling (--harm, --fineharm, --eventharm): the M594 table stays in line with the
-    motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27);
+    motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27); at 16 microsteps
+    (stock 1.8 degree motors) too, where M594 A is refused and C gives the same shift in electrical
+    angle as at 8 microsteps; a stepper type changed in Settings > HW Setup > Custom steppers
+    builds the table again for the new microsteps;
   - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
     Settings > Input shaping > Tone cancel toggle; blank EEPROM: off with the measured defaults,
     garbage: defaults for the bad values only;
@@ -111,6 +114,8 @@ for b in ('fine', 'fineharm', 'event', 'eventharm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
 for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
+    RUNS[b + '_hc16'] = (b, 'hc_16.gcode', [])
+    RUNS[b + '_hcmenu'] = (b, 'hc_menu16.txt', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
@@ -432,6 +437,56 @@ def main():
                for k, r in enumerate(late) if r[2] != r[3]]
         check('harm', '%s: M594 table follows the motor over G28' % b, len(reps) == 12 and not bad,
               '; '.join(bad) or '%d reports, index = MSCNT in all' % len(late) if len(reps) == 12 else '%d reports' % len(reps))
+
+    # --- M594 on stock 1.8 degree motors (16 microsteps) ---
+    def hc_shift(t, m0, res):
+        # 2nd harmonic of the step times of a constant speed pass, against the motor's electrical
+        # angle: step k crosses MSCNT m0 + (k - 1/2) * 256 / res; amplitude in 1/1000 of 1/32
+        # electrical period (M594's unit for C), phase in degrees
+        n = len(t); k = np.arange(1, n + 1, dtype=float)
+        t, k = t[int(n * .15):int(n * .85)], k[int(n * .15):int(n * .85)]
+        phi = 4 * np.pi * (m0 + (k - 0.5) * (256 // res)) / 1024
+        M = np.array([t, np.ones_like(t), np.sin(phi), np.cos(phi)]).T
+        c, *_ = np.linalg.lstsq(M, k, rcond=None)
+        return np.hypot(c[2], c[3]) * 1000 * 8 / res, np.degrees(np.arctan2(c[3], c[2]))
+    for b in ('harm', 'fineharm', 'eventharm'):
+        n = b + '_hc16'
+        if n not in done: continue
+        L = log(n)
+        reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', L)
+        bad = ['%s report %d: index %s, MSCNT gives %s' % (r[0], k // 2 + 1, r[2], r[3]) for k, r in enumerate(reps) if r[2] != r[3]]
+        check('harm', '%s: 16 microsteps: table follows the motor, A refused' % b,
+              len(reps) == 18 and not bad and L.count('M594 A needs 8 microsteps on Y') == 2,
+              '; '.join(bad) or '%d reports, index = MSCNT in all, %d A errors' % (len(reps), L.count('M594 A needs 8 microsteps on Y')))
+        # the three Y passes at 50 mm/s: 16 microsteps on, 16 off, 8 on (18000, 18000, 9000 steps)
+        ts, sg = vcd(n)['Y']
+        cut = np.where((np.diff(ts) > 0.15) | (np.diff(sg) != 0))[0]
+        segs = [(x, y) for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))
+                if sg[x] > 0 and y - x in (18000, 9000)]
+        m0 = [int(r[1]) for r in reps if r[0] == 'Y']
+        if len(segs) != 3 or len(m0) != 9:
+            check('harm', '%s: 16 microsteps: shift as at 8' % b, False, '%d passes, %d Y reports' % (len(segs), len(m0)))
+            continue
+        on16, off16, on8 = [hc_shift(ts[x:y], m, r) for (x, y), m, r in zip(segs, (m0[1], m0[2], m0[7]), (16, 16, 8))]
+        dph = (on16[1] - on8[1] + 180) % 360 - 180
+        check('harm', '%s: 16 microsteps: shift as at 8' % b,
+              abs(on16[0] - 100) < 15 and abs(on8[0] - 100) < 15 and abs(dph) < 10 and off16[0] < 10,
+              'C100 asked: 16 microsteps %.1f at %.1f deg, 8 microsteps %.1f at %.1f deg, off %.1f'
+              % (on16[0], on16[1], on8[0], on8[1], off16[0]))
+
+    for b in ('harm', 'fineharm', 'eventharm'):
+        # Settings > HW Setup > Custom steppers: Y from Prusa (16 microsteps) to Moons (8); the
+        # table must be built again for 8 microsteps (before, the 16 microstep one stayed).
+        # M594 Y C100 D8 R0 gives a shift of 100 at 8 - 180 degrees (as in the hc16 passes).
+        n = b + '_hcmenu'
+        if n in done:
+            m0 = [int(x) for x in re.findall(r'M594 E\d Y .*? MSCNT (\d+) I', log(n))]
+            ts = vcd(n)['Y'][0]
+            ok = len(m0) == 3 and len(ts) == 18000
+            sh = hc_shift(ts, m0[1], 8) if ok else (0, 0)
+            dph = (sh[1] + 172 + 180) % 360 - 180
+            check('harm', '%s: stepper type changed in the menu: table follows' % b, ok and abs(sh[0] - 100) < 15 and abs(dph) < 10,
+                  'C100 asked: %.1f at %.1f deg after Prusa -> Moons' % sh if ok else '%d reports, %d Y steps' % (len(m0), len(ts)))
 
     # --- M594 settings: EEPROM (M500 / M501), Settings menu, blank and garbage EEPROM ---
     for b in ('harm', 'eventharm'):

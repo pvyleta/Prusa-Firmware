@@ -57,6 +57,35 @@ On the plain 62.5 µs grid the shifted steps get rounded and make new tones at l
 which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
 together with `FTS_EVENT`. The two columns were measured on different days with different settings.
 
-Limits: only on axes at 8 microsteps (0.9° motors), and keep H at
-or below about 150 mm/s with `FTS_EVENT` because of CPU time. Finding the amplitude and phase for your
-printer takes sound measurements.
+Limits: keep H at or below about 150 mm/s with `FTS_EVENT` because of CPU time. Finding the amplitude
+and phase for your printer takes sound measurements.
+
+### Stock 1.8° motors (16 microsteps)
+
+`M594` also works on axes at 16 microsteps, which is how the stock motors run (Settings > HW Setup >
+Custom steppers > *Prusa*). There one electrical period is 64 steps (0.64 mm) instead of 32 (0.32 mm),
+so for the same speed every tone sits at half the frequency: the 2nd harmonic of a stock motor is at
+the frequency of a 0.9° motor's 1st, 3.125 Hz per mm/s (312 Hz at 100 mm/s).
+
+- Only the 2nd harmonic (`C`, `D`): the table covers 32 steps, which at 16 microsteps is half an
+  electrical period. `A` other than 0 is left out, with an error message. On the author's printer
+  the 1st harmonic could not be cancelled anyway.
+- `A` and `C` are in 1/1000 of 1/32 electrical period, which is one step at 8 microsteps and two at 16,
+  so the same values ask for the same correction of the motor's electrical angle at either
+  resolution. `C100` at 16 microsteps shifts the steps by 0.2 step.
+- The step rate is the same as on 0.9° motors at 8 microsteps (100 steps/mm), so the CPU cost is too.
+- Changing the motor type in Custom steppers builds the table again for the new microsteps.
+
+**Not measured on a stock motor.** The defaults are the values measured on the author's 0.9° motors.
+They are a starting point, not a result: both of the author's motors (X and Y) wanted almost the same
+correction as a function of the driver's electrical angle (100 at 171° and 188°), which fits a cause
+in the driver or in that motor model, but two motors of one type cannot tell which. If the cause is
+the driver, a stock motor wants about the same values; if it is the motor, the amplitude and the phase
+can be anything, and a wrong phase makes the tone louder (on the author's X, Y's setting made the 2nd
+harmonic 6 dB louder). So try it at the loudest speed, and keep it only if it is quieter there and
+nothing else got louder. To tune: find the loudest Y (or X) speed, then step `D` in 30° steps at
+`C100`, take the quietest, then try `C` 50 to 200.
+
+In MK404 (whose motors are 1.8° at 16 microsteps) `ci/sim_tests.py` checks that at 16 microsteps the
+step times carry the shift `M594` asks for and that it is the same shift in electrical angle as at
+8 microsteps (`C100`: 100.3 at -172.1° vs 99.8 at -171.8°).
