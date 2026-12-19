@@ -3,8 +3,15 @@
 
 #include "Marlin.h"
 
-extern const uint16_t speed_lookuptable_fast[256][2] PROGMEM;
-extern const uint16_t speed_lookuptable_slow[256][2] PROGMEM;
+// calc_timer() divides rates above 10 kHz by 2 or 4, so the rate it looks up is at most 10000 (with
+// MAX_STEP_FREQUENCY <= 40000), and it uses the fast table from rate 8*256 on. The fast table holds
+// the interval starts 8 to 38 plus the end of interval 38 (32 entries) instead of all 257.
+#define SPEED_LOOKUPTABLE_FAST_FIRST 8
+#define SPEED_LOOKUPTABLE_FAST_LEN 32
+static_assert(MAX_STEP_FREQUENCY <= 40000, "speed_lookuptable_fast only covers rates up to 10000 after calc_timer()'s division");
+static_assert(((10000 - (F_CPU/500000)) >> 8) + 1 < SPEED_LOOKUPTABLE_FAST_FIRST + SPEED_LOOKUPTABLE_FAST_LEN, "speed_lookuptable_fast too short");
+extern const uint16_t speed_lookuptable_fast[SPEED_LOOKUPTABLE_FAST_LEN] PROGMEM;
+extern const uint16_t speed_lookuptable_slow[257] PROGMEM;
 
 #ifndef _NO_ASM
 
@@ -127,16 +134,17 @@ FORCE_INLINE unsigned short calc_timer(uint16_t step_rate, uint8_t& step_loops) 
   if(step_rate < (F_CPU/500000)) step_rate = (F_CPU/500000);
   step_rate -= (F_CPU/500000); // Correct for minimal speed
   if(step_rate >= (8*256)){ // higher step rate
-    unsigned short table_address = (unsigned short)&speed_lookuptable_fast[(unsigned char)(step_rate>>8)][0];
+    unsigned short table_address = (unsigned short)&speed_lookuptable_fast[(unsigned char)(step_rate>>8) - SPEED_LOOKUPTABLE_FAST_FIRST];
     unsigned char tmp_step_rate = (step_rate & 0x00ff);
-    uint16_t gain = (uint16_t)pgm_read_word_near(table_address+2);
-    timer = (unsigned short)pgm_read_word_near(table_address) - MUL8x16R8(tmp_step_rate, gain);
+    uint16_t t0 = (uint16_t)pgm_read_word_near(table_address);
+    uint16_t gain = t0 - (uint16_t)pgm_read_word_near(table_address+2);
+    timer = t0 - MUL8x16R8(tmp_step_rate, gain);
   }
   else { // lower step rates
-    unsigned short table_address = (unsigned short)&speed_lookuptable_slow[0][0];
-    table_address += ((step_rate)>>1) & 0xfffc;
+    unsigned short table_address = (unsigned short)&speed_lookuptable_slow[0];
+    table_address += ((step_rate)>>2) & 0xfffe;
     timer = (unsigned short)pgm_read_word_near(table_address);
-    timer -= (((unsigned short)pgm_read_word_near(table_address+2) * (unsigned char)(step_rate & 0x0007))>>3);
+    timer -= (((unsigned short)(timer - pgm_read_word_near(table_address+2)) * (unsigned char)(step_rate & 0x0007))>>3);
   }
   if(timer < 100) { timer = 100; }//(20kHz this should never happen)////MSG_STEPPER_TOO_HIGH c=0 r=0
   return timer;
