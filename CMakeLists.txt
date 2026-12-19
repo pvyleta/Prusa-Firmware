@@ -8,6 +8,12 @@ resolve_version_variables()
 OPTION(ENFORCE_VERSION_MATCH "Enforce checking that configuration.h matches any parsed git tags" OFF)
 OPTION(NO_TAG_IS_FATAL "If tag parsing fails, issue a fatal error" OFF)
 OPTION(MMU_SUPPORT "Include support for the MMU (turn off to save flash and RAM on printers without an MMU)" ON)
+# Features that can be compiled out to save flash; all on by default, as in stock. Sizes saved on
+# MK3S_ENGLISH with avr-gcc 7.3 in the comments.
+OPTION(FARM_MODE "Include Prusa farm mode (English Einsy builds only; off saves ~2.2 KB)" ON)
+OPTION(CRASH_DUMP "Include crash dumps to the external flash, D20-D22 and the dump menu (off saves ~1 KB; after a crash the boot screen then shows the crash reason and waits for a click)" ON)
+OPTION(MEMORY_DCODES "Include the D2/D3/D6 memory debug G-codes (off saves ~0.9 KB)" ON)
+OPTION(MEATPACK "Include MeatPack G-code compression on the serial line (off saves ~0.7 KB flash, 24 B RAM)" ON)
 
 set(PROJECT_VERSION_HASH
     "<auto>"
@@ -197,6 +203,18 @@ set(CMAKE_CXX_STANDARD 17)
 # build without MMU support
 if(NOT MMU_SUPPORT)
   add_compile_definitions(MMU_SUPPORT_DISABLED)
+endif()
+if(NOT FARM_MODE)
+  add_compile_definitions(PRUSA_FARM_DISABLED)
+endif()
+if(NOT CRASH_DUMP)
+  add_compile_definitions(CRASH_DUMP_DISABLED)
+endif()
+if(NOT MEMORY_DCODES)
+  add_compile_definitions(MEMORY_DCODES_DISABLED)
+endif()
+if(NOT MEATPACK)
+  add_compile_definitions(MEATPACK_DISABLED)
 endif()
 
 # support _DEBUG macro (some code uses to recognize debug builds)

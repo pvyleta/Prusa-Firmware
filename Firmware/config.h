@@ -113,15 +113,19 @@
 #endif
 
 // Reduce internal duplication
-#if defined(EMERGENCY_DUMP) || defined(EMERGENCY_SERIAL_DUMP)
+// CRASH_DUMP=OFF keeps the handlers: the watchdog and bad-interrupt ISRs still record the
+// crash reason and reset the board through crash_and_burn() -> softReset(), as in stock.
+#if defined(EMERGENCY_DUMP) || defined(EMERGENCY_SERIAL_DUMP) || defined(CRASH_DUMP_DISABLED)
 #define EMERGENCY_HANDLERS
 #endif
 
-//FARM_MODE
+//FARM_MODE (CMake option FARM_MODE=OFF compiles it out)
+#ifndef PRUSA_FARM_DISABLED
 #if ( LANG_MODE == 0 ) && defined(XFLASH) //Save resources on EINSY and disable FARM_MODE on multi-language version
 #define PRUSA_FARM
 #endif //PRUSA_FARM only in english on EINSYs
 #ifndef XFLASH //enable FARM_MODE on miniRAMBo boards
 #define PRUSA_FARM
 #endif
+#endif //PRUSA_FARM_DISABLED
 #endif //_CONFIG_H
