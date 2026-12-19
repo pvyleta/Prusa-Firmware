@@ -61,6 +61,24 @@ int main(int argc, char **argv)
     // tick the next slice is loaded, and an idle tick waits a whole millisecond.
     while (idle < 200) {
         while (fts_produce()) {}
+#ifdef FTS_EVENT
+        {
+            // event-driven: the steps of a whole tick at their exact times (in DDA periods)
+            fts_ev_out_t o;
+            if (fts_event_boundary(&o)) { now += FTS_SUB; idle = (fts_busy() || blk_idx < TEST_NBLOCKS) ? 0 : idle + 1; continue; }
+            idle = 0;
+            for (uint8_t a = 0; a < 4; ++a) {
+                const int d = (o.dir >> a) & 1 ? -1 : 1;
+                uint32_t t = o.t1[a];
+                for (uint8_t k = 0; k < o.n[a]; ++k, t += o.dt[a]) {
+                    steps_out[a] += d;
+                    fprintf(out, "%.5f,%u,%d,0\n", now + t / 32000.0, a, d);
+                }
+            }
+            now += FTS_SUB;
+            continue;
+        }
+#endif
 #ifdef FTS_FINE
         // exact step times: the DDA event works one slot ahead (see fts_core.h)
         fts_fine_out_t fo; fo.mask = fo.dmask = 0;

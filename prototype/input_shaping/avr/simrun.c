@@ -71,9 +71,20 @@ static void trace(void)
 static int prof_vec = -1;
 static unsigned long long prof[0x20000];
 static avr_cycle_count_t prof_last; static uint32_t prof_pc;
+// interrupts-off stretches inside COMPB (after its first sei): longest, and where they start
+static avr_cycle_count_t cli_start; static uint32_t cli_pc; static int cli_on;
+static avr_cycle_count_t cli_max; static uint32_t cli_max_pc; static unsigned long cli_over8;
 static void track(void)
 {
     uint32_t pc = avr->pc;
+    {
+        int inb = depth && fr[depth - 1].vec == VEC_COMPB && fr[depth - 1].open;
+        if (!cli_on && inb && !avr->sreg[S_I]) { cli_on = 1; cli_start = avr->cycle; cli_pc = pc; }
+        else if (cli_on && (avr->sreg[S_I] || !inb)) {
+            avr_cycle_count_t d = avr->cycle - cli_start; cli_on = 0;
+            if (t_first_step) { if (d > cli_max) { cli_max = d; cli_max_pc = cli_pc; } if (d > 128) ++cli_over8; }
+        }
+    }
     if (trace_on) trace();
     if (prof_vec >= 0) {
         if (depth && fr[depth - 1].vec == prof_vec * 4 && prof_pc < 0x40000) prof[prof_pc / 2] += avr->cycle - prof_last;
@@ -158,6 +169,7 @@ int main(int argc, char **argv)
         printf("TIMER1_COMPB: %lu calls, mean %.1f us, max %.1f us (own time, preemption removed)\n", st_b.calls, st_b.total / 16.0 / st_b.calls, st_b.max / 16.0);
     if (st_b_off.calls)
         printf("TIMER1_COMPB with interrupts off (tick boundary): mean %.1f us, max %.1f us\n", st_b_off.total / 16.0 / st_b_off.calls, st_b_off.max / 16.0);
+    if (cli_max) printf("COMPB interrupts-off stretches after its start: max %.1f us (from pc %05x), %lu over 8 us\n", cli_max / 16.0, cli_max_pc, cli_over8);
     // FTS_DUMP=addr,len: print RAM bytes at the end (addresses from avr-nm, minus 0x800000)
     if (getenv("FTS_DUMP")) {
         unsigned ad = 0, ln = 0;
