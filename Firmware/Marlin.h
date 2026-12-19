@@ -88,6 +88,7 @@ void fts_shaper_print();
 #define FTS_CARRIAGE_G_DEF 1000
 #define FTS_CARRIAGE_G_MIN 300
 #define FTS_CARRIAGE_G_MAX 5000
+void fts_bed_clear(); // bed weight (M74 W) back to 0
 #endif //FTS_EXCITE
 #ifdef FTS_HARMONICS
 // Tone cancelling (M594): on/off as in the Settings menu, applied and stored right away

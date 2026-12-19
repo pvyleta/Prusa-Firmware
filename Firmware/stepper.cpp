@@ -1734,6 +1734,15 @@ bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_
   return ok;
 }
 
+#ifdef FTS_EXCITE
+uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y)
+{
+  fts_taps_t taps[FTS_NUM_AXIS];
+  if (!fts_compute_taps(type_x, freq_x, type_y, freq_y, 0.1f, taps)) return 2;
+  return fts_set_taps_live(taps);
+}
+#endif
+
 // Called by the stock interrupt when it meets a block for the time-sliced path.
 static void st_fts_takeover()
 {

@@ -107,6 +107,13 @@ void fts_hook_step(uint8_t axis);
 void    fts_init(void);
 // Install new FIR taps. Only takes effect while the pipeline is empty; returns 0 if busy.
 uint8_t fts_set_taps(const fts_taps_t taps[FTS_NUM_AXIS]);
+#ifdef FTS_EXCITE
+// Changes the X and Y shapers while moving, without waiting: what entered a delay line before
+// keeps the old taps, so no step is lost or doubled (one shaper length, about 20 ticks, of extra
+// work). Returns 1 done, 0 the last change still runs (try later), 2 Z or E would need a new
+// delay (only fts_set_taps() at a standstill can do that).
+uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS]);
+#endif
 // Producer: computes one tick and queues it. Returns 0 if the queue is full or there is
 // nothing to do. Runs with interrupts enabled, below the step ISR.
 uint8_t fts_produce(void);

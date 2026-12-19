@@ -44,6 +44,12 @@ out/exc_test: host/exc_test.c $(FW)/fts_core.c $(FW)/fts_core.h $(FW)/fts_shaper
 	$(CC) $(CFLAGS) -DFTS_EXCITE -o $@ host/exc_test.c $(FW)/fts_shapers.c -lm
 exc_test: out/exc_test
 	./out/exc_test
+# shaper change while moving (FTS_EXCITE, M74): no step lost or doubled
+out/swap_test: host/swap_test.c $(FW)/fts_core.c $(FW)/fts_core.h $(FW)/fts_shapers.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DFTS_EXCITE -o $@ host/swap_test.c $(FW)/fts_shapers.c -lm
+swap_test: out/swap_test
+	./out/swap_test
 clean:
 	rm -rf out
 
@@ -69,4 +75,4 @@ out/stock_%.elf: out/blocks_%.h avr/stock_ref/main.cpp avr/stock_ref/Marlin.h av
 
 report: out/sim_ring
 	python3 host/report.py
-.PHONY: all clean report hc_test evhc_test
+.PHONY: all clean report hc_test evhc_test exc_test swap_test

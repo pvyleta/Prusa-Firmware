@@ -74,6 +74,11 @@ void st_fts_hc_set_index(uint8_t axis, uint8_t idx);
 // Returns false when a shaper does not fit (frequency too low); shaping is then off.
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
 #ifdef FTS_EXCITE
+// The same while moving, without a stop (fts_set_taps_live): 1 done, 0 busy with the last
+// change, 2 not possible without a stop (st_fts_set_shaper)
+uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y);
+#endif
+#ifdef FTS_EXCITE
 // Resonance test (fts_excite() in fts_core.h): a sine of amp/256 steps on one axis, f =
 // dphase * 1000 / 65536 Hz. Starts from rest (waits for the planner and the pipeline); false if
 // a move was queued meanwhile. amp 0 ramps down and ends it, back at the start position.

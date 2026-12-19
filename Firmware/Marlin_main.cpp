@@ -1950,8 +1950,12 @@ static float fts_freq_y() {
     return fts_shaper_freq[Y_AXIS] * sqrtf((float)fts_carriage_g / (fts_carriage_g + fts_bed_g));
 }
 
-// M74 [W<g on the bed>] [M<g bed carriage>]: the shaper changes only once Y moves 0.5 Hz, since a
-// change waits for the moves to finish.
+void fts_bed_clear() {
+    if (fts_bed_g) { fts_bed_g = 0; fts_shaper_apply(); }
+}
+
+// M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes (while moving, without a stop)
+// once Y moves 0.5 Hz.
 static void gcode_M74() {
     if (code_seen('M')) {
         const uint16_t m = code_value_long();
@@ -1960,8 +1964,13 @@ static void gcode_M74() {
     const float was = fts_freq_y();
     const uint16_t bed = fts_bed_g;
     if (code_seen('W')) fts_bed_g = constrain(code_value_long(), 0, 20000);
-    if (fabsf(fts_freq_y() - was) >= 0.5f) fts_shaper_apply();
-    else fts_bed_g = bed;
+    // changed while moving; if the shaper is still busy with the last change, the next M74 does it
+    const float fy = fts_freq_y();
+    uint8_t r = 0;
+    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f)
+        r = st_fts_set_shaper_live(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS], fts_shaper_type, fy);
+    if (r == 2) fts_shaper_apply(); // only with a stop (Y below ~17 Hz moves the common delay)
+    else if (!r) fts_bed_g = bed;
     if (!code_seen('W')) printf_P(PSTR("M74 W%u M%u: Y %.1f Hz\n"), fts_bed_g, fts_carriage_g, (double)fts_freq_y());
 }
 
@@ -2770,6 +2779,9 @@ static void gcode_G28(bool home_x_axis, long home_x_value, bool home_y_axis, lon
 	// Flag for the display update routine and to disable the print cancelation during homing.
 	st_synchronize();
 	homing_flag = true;
+#ifdef FTS_EXCITE
+	fts_bed_clear(); // a print starts with homing: the last one's weight (M74) is gone
+#endif
 
 #if 0
 	SERIAL_ECHOPGM("G28, initial ");  print_world_coordinates();
@@ -8097,7 +8109,8 @@ void process_commands()
     /*!
     ### M74 - Weight on the bed (FTS_EXCITE builds) <a href="https://reprap.org/wiki/G-code#M74:_Set_weight_on_print_bed">M74: Set weight on print bed</a>
     Lowers the Y shaper frequency for the weight printed so far, like Prusa's MK4 firmware. PrusaSlicer
-    sends it after each layer change on MK4 profiles: `M74 W[extruded_weight_total]`.
+    sends it after each layer change on MK4 profiles: `M74 W[extruded_weight_total]`. Without it the
+    weight is 0; homing (G28) sets it back to 0.
     #### Usage
 
         M74 [ W | M ]

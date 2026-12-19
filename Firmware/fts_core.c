@@ -289,6 +289,13 @@ static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not hande
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
 static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
+#ifdef FTS_EXCITE
+// A shaper change while moving (fts_set_taps_live): the samples entered before it keep the old
+// taps, those entered after it get the new ones, so every step comes out exactly once.
+static fts_taps_t taps_old[2];
+static uint8_t    swap_age[2] = { 0xFF, 0xFF }; // ticks since the change, 0xFF = none going on
+static uint8_t    swap_end[2];                  // longest delay of both tap sets
+#endif
 
 static fts_seg_t        segq[FTS_SEG_Q];
 static volatile uint8_t seg_head, seg_tail; // head: producer writes, tail: ISR reads
@@ -305,10 +312,39 @@ static inline __attribute__((always_inline)) int16_t fts_mulsu(int8_t x, uint8_t
 #endif
 }
 
+#ifdef FTS_EXCITE
+// fir_axis() during a change: sample h - d was entered after the change if d <= age
+static __attribute__((noinline)) int16_t fir_swap(uint8_t a, uint8_t h)
+{
+    const uint8_t age = swap_age[a];
+    const int16_t *hb = hist_xy[a];
+    // as in fir_axis(), but the taps counted in one tick can weigh up to 512 together (new ones
+    // near the front, old ones further back), so the low part needs 32 bit
+    uint32_t lo = fir_rem[a];
+    int16_t  hi = 0;
+    for (uint8_t k = 0; k < 2; ++k) {
+        const fts_taps_t *t = k ? &taps_old[a] : &taps[a];
+        const fts_tap_t *tp = t->tap;
+        for (uint8_t n = t->ntaps; n; --n, ++tp) {
+            if ((tp->delay <= age) != !k) continue;
+            const int16_t v = hb[(uint8_t)(h - tp->delay) & (FTS_HIST - 1)];
+            lo += (uint16_t)(uint8_t)v * (uint16_t)tp->weight;
+            hi += fts_mulsu((int8_t)(v >> 8), tp->weight);
+        }
+    }
+    swap_age[a] = age >= swap_end[a] ? 0xFF : age + 1;
+    fir_rem[a] = (uint8_t)lo;
+    return hi + (int16_t)(lo >> 8);
+}
+#endif
+
 // The shaper of X or Y: the weighted sum of its delay line, in 1/256 step per tick.
 // A function of its own, so that the compiler keeps the loop in registers.
 static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
 {
+#ifdef FTS_EXCITE
+    if (swap_age[a] != 0xFF) return fir_swap(a, h);
+#endif
     const fts_tap_t *tp = taps[a].tap;
     const int16_t *hb = hist_xy[a];
     uint8_t nt = taps[a].ntaps;
@@ -1040,10 +1076,36 @@ uint8_t fts_ticks_stepped(void)
 #endif
 }
 
+#ifdef FTS_EXCITE
+uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS])
+{
+    // Z and E keep their delay: a new one would drop or repeat their samples
+    for (uint8_t i = 0; i < 2; ++i)
+        if (t[FTS_Z + i].ntaps != 2 || memcmp(t[FTS_Z + i].tap, taps_ze[i], sizeof(taps_ze[i]))) return 2;
+    if (swap_age[0] != 0xFF || swap_age[1] != 0xFF) return 0; // the last change is still going on
+    for (uint8_t a = 0; a < 2; ++a) {
+        if (!memcmp(&t[a], &taps[a], sizeof(fts_taps_t))) continue;
+        uint8_t end = 0;
+        for (uint8_t i = 0; i < t[a].ntaps; ++i) if (t[a].tap[i].delay > end) end = t[a].tap[i].delay;
+        for (uint8_t i = 0; i < taps[a].ntaps; ++i) if (taps[a].tap[i].delay > end) end = taps[a].tap[i].delay;
+        FTS_ATOMIC {
+            taps_old[a] = taps[a];
+            taps[a] = t[a];
+            swap_end[a] = end;
+            swap_age[a] = 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
 {
     if (fts_busy()) return 0;
     memcpy(taps, t, sizeof(taps));
+#ifdef FTS_EXCITE
+    swap_age[0] = swap_age[1] = 0xFF; // nothing in the delay lines: no samples to hand over
+#endif
     // Z and E: fts_compute_taps() gives them two taps below FTS_HIST_ZE (a pulse split between
     // two ticks, or 2 x 128 at one tick). Anything else is taken as the delay without a shaper.
     for (uint8_t a = 0; a < 2; ++a) {
@@ -1063,6 +1125,7 @@ void fts_flush(void)
 {
 #ifdef FTS_EXCITE
     exc_on = 0;
+    swap_age[0] = swap_age[1] = 0xFF;
 #endif
     FTS_ATOMIC {
         seg_tail = seg_head;
