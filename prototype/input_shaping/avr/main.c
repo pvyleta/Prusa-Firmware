@@ -7,6 +7,7 @@
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
 #include <string.h>
+#include <util/delay_basic.h>
 // toggle = one step with double edge stepping
 #define FTS_STEP(axis) (PINC = (uint8_t)(1 << (axis)))
 #include "fts_core.h"
@@ -301,6 +302,20 @@ int main(void)
     sei();
     for (;;) {
         spin++;
+#ifdef EV_STRESS
+        // Test: what a firmware's other interrupts-off code does to the stepper. About every
+        // 32nd pass blocks all interrupts for a pseudo-random time below EV_STRESS us.
+        {
+            static uint16_t lfsr = 0xACE1;
+            lfsr = (uint16_t)(lfsr >> 1) ^ (uint16_t)(-(lfsr & 1) & 0xB400);
+            if (!(lfsr & 0x1F)) {
+                const uint16_t n = (uint16_t)(((uint32_t)(lfsr >> 5) * (uint16_t)(EV_STRESS * 4)) >> 11);
+                cli();
+                if (n) _delay_loop_2(n); // 4 cycles each
+                sei();
+            }
+        }
+#endif
         if (blk_idx >= TEST_NBLOCKS && !fts_busy()) PORTB |= 2; // all done
     }
 }
