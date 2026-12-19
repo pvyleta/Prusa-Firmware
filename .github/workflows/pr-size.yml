@@ -30,7 +30,7 @@ jobs:
       id: cache-pkgs
       with:
           path: ".dependencies"
-          key: "build-deps-1_0_0-linux"
+          key: "build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux"
 
     - name: Setup build dependencies
       run: |
@@ -61,6 +61,7 @@ jobs:
 
     - name: Build PR
       run: |
+          ./utils/bootstrap.py
           rm -rf build-pr
           mkdir build-pr
           cd build-pr

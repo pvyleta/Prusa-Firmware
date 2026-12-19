@@ -63,12 +63,12 @@ jobs:
         sudo apt-get install -y cmake ninja-build binutils-avr python3-pyelftools python3-regex python3-polib \
           python3-numpy python3-scipy libelf-dev libglew-dev freeglut3-dev libsdl2-dev libpng-dev mtools xvfb
 
-    # ---- firmware: the same toolchain as the official build (bootstrap.py, avr-gcc 7.3) ----
+    # ---- firmware: the toolchain from bootstrap.py (on Linux the patched avr-gcc 15, utils/avr-gcc) ----
     - name: Cache firmware dependencies
       uses: actions/cache@v4
       with:
         path: .dependencies
-        key: build-deps-1_0_0-linux
+        key: build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux
     - name: Bootstrap
       run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
     - name: Build stock and FTS_STEPPER
