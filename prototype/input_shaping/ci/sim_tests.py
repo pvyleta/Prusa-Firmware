@@ -126,6 +126,7 @@ RUNS = {
     'fts_pa':      ('fts', 'print.gcode', ['M572 S%g' % PA_K, 'M486 S0', MZV]),
     # M572 W (Buddy's smooth time): a 10 ms triangle instead of 40 ms
     'fts_paw':     ('fts', 'print.gcode', ['M572 S%g W0.01' % PA_K, 'M572', MZV]),
+    'fts_pawiden': ('fts', 'pa_widen.gcode', [MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
     'stock_pp':    ('stock', 'power_panic.txt', []),
@@ -585,6 +586,11 @@ def main():
         check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
               % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
+    if 'fts_pawiden' in done:
+        want_e = gcode_e_steps(os.path.join(MK, 'tests', 'pa_widen.gcode'))
+        e = abs(int(vcd('fts_pawiden')['E'][1].sum()))   # the E motor turns the other way in the trace
+        check('pressure', 'M572 W made wider between moves: net E steps = G-code', abs(e - want_e) <= 1,
+              'E net %d, G-code %.1f' % (e, want_e))
     if 'fts_print' in minsp and 'fts_paw' in minsp:
         L = log('fts_paw')
         got, want, far = e_lead('fts_print', 'fts_paw', 0.005)

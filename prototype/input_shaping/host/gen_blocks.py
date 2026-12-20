@@ -161,6 +161,14 @@ def paths(name):
     if name == 'ztravel':    # a travel at 200 mm/s per axis together with a Z lift at 12 mm/s
         m += [(150, 150, 1.5, 0, 283), (0, 0, 3, 0, 283), (150, 150, 1.5, 0, 283), (0, 0, 0, 0, 283)]
         return m, 4000
+    if name == 'pawiden':    # extruded lines with short stops between (M572 W made wider, see proto_tests.sh)
+        e = 0; x = 0
+        for gap in (0.3, 0.5, 0.7, 0.9, 1.2):
+            x += 8; e += 0.4; m.append((x, 0, 0, e, 60))
+            m.append((x, gap, 0, e, 60))   # a short travel at right angles: E stands for ~20-50 ms
+            x += 8; e += 0.4; m.append((x, gap, 0, e, 60))
+            m.append((x, 0, 0, e, 60))
+        return m, 2500
     if name == 'mix':
         out = []
         for nme in ('ringxy', 'square', 'circle'):

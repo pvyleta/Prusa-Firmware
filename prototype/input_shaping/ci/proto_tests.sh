@@ -92,6 +92,17 @@ for p in ring ringxy square circle fast; do
     done
   done
 done
+# M572 W made wider (5 -> 20 ticks) while flags of advanced E older than the narrow window are still
+# in the delay line: the new window must not count them (net E exact, advance back to 0; before the
+# fix the advance never returned to 0 and the run did not end)
+make -s out/sim_pawiden >/dev/null
+for at in 1 30; do
+  FTS_PA_K=500 FTS_PA_HALF_AT=5,$at,20 timeout 30 ./out/sim_pawiden 2 57 2 40.4 out/pawiden_$at.csv 2> out/pawiden_$at.err
+  grep -q "step counts exact" out/pawiden_$at.err || { echo "FAIL pressure advance, M572 W wider (from tick $at)"; fail=1; }
+done
+./out/sim_pawiden 2 57 2 40.4 out/pawiden_k0.csv 2>/dev/null
+w=$(python3 host/pa_check.py out/pawiden_k0.csv out/pawiden_30.csv 500 20) || { echo "FAIL pressure advance net E, M572 W wider"; fail=1; }
+echo "== pawiden, M572 W 0.01 -> 0.04 mid-path: $w"
 for p in ringxy square circle; do
   host=ok
   ./out/sim_$p 2 57 2 40.4 out/${p}_host_2.csv 2>/dev/null

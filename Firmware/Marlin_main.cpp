@@ -8438,7 +8438,7 @@ void process_commands()
         if (code_seen('S')) set_advance_K(code_value());
         else if (!code_seen('W')) {
             SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHO(extruder_advance_K);
-            SERIAL_ECHOPGM(" W="); SERIAL_ECHOLN(pa_smooth_half * 0.002f);
+            SERIAL_ECHOPGM(" W="); MYSERIAL.println(pa_smooth_half * 0.002f, 3);
         }
     break;
 #endif //FTS_STEPPER
