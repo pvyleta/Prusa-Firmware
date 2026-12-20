@@ -529,7 +529,7 @@ def main():
     # --- M486 object cancel: object 1 cancelled, objects 0 and 2 print (cancel_object.gcode) ---
     if 'fts_cancel' in done:
         r = vcd('fts_cancel'); L = log('fts_cancel')
-        e = int(r['E'][1].sum()); want = int(round(3.6 * V.SPM['E']))
+        e = abs(int(r['E'][1].sum())); want = int(round(3.6 * V.SPM['E']))  # the E motor turns the other way
         px = np.cumsum(r['X'][1]); xmax = (px.max() - px.min()) / V.SPM['X'] if len(px) else 0.0
         check('gcode', 'M486: cancelled object skipped, the others print',
               abs(e - want) <= 2 and xmax < 65 and 'Unknown command' not in L,
