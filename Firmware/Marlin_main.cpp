@@ -2225,11 +2225,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
     const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
     int8_t d[32] = {};
 #ifdef FTS_Z_EXACT
-    if (fts_hc_on && axis == X_AXIS && (fts_hc_par[X_AXIS][0] || fts_hc_par[X_AXIS][2])) {
-        SERIAL_ERROR_START;
-        SERIAL_ERRORLNPGM("M594 X is off in this build (Z test)");
-    }
-    if (fts_hc_on && axis != X_AXIS) {
+    if (fts_hc_on && axis != X_AXIS) { // X: no table in this build, whatever M594 X says
 #else
     if (fts_hc_on) {
 #endif
