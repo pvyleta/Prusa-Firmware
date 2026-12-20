@@ -791,77 +791,69 @@ FORCE_INLINE void stepper_check_endstops()
 
 FORCE_INLINE void stepper_tick_lowres()
 {
-  // The block, the counters and the step counts stay in registers for the whole loop (gcc reloads
-  // globals after every step pin write otherwise); count_position and step_events_completed are
-  // written once after it. Nothing reads them in between: this interrupt does not re-enable
-  // interrupts, and the crash detection in isr() runs after this.
-  block_t *const blk = current_block;
-  const uint16_t sec = blk->step_event_count.lo;
-  int16_t cx = counter[X_AXIS].lo, cy = counter[Y_AXIS].lo, cz = counter[Z_AXIS].lo, ce = counter[E_AXIS].lo;
-  uint16_t done = step_events_completed.lo;
-  uint8_t nx = 0, ny = 0, nz = 0, ne = 0;
-  for (uint8_t i = step_loops; i; --i) { // Take multiple steps per interrupt (For high speed moves)
+  // Issue 129: keep this loop on the globals. Holding the block, the counters and per-axis step counts in
+  // locals made the interrupt save all 32 registers (26 now), 40 cycles more on every call; it gained only
+  // on step_loops > 1. ci/sim_tests.py checks the register saves.
+  for (uint8_t i=0; i < step_loops; ++ i) { // Take multiple steps per interrupt (For high speed moves)
     if (MSerial.rxPending()) MSerial.checkRx(); // Check for serial chars.
-    cx += blk->steps[X_AXIS].lo;
-    if (cx > 0) {
+    // Step in X axis
+    counter[X_AXIS].lo += current_block->steps[X_AXIS].lo;
+    if (counter[X_AXIS].lo > 0) {
       STEP_NC_HI(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_HI(X_DUP_AXIS);
 #endif //DEBUG_XSTEP_DUP_PIN
-      cx -= sec; ++nx;
+      counter[X_AXIS].lo -= current_block->step_event_count.lo;
+      count_position[X_AXIS]+=count_direction[X_AXIS];
       FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
 #endif //DEBUG_XSTEP_DUP_PIN
     }
-    cy += blk->steps[Y_AXIS].lo;
-    if (cy > 0) {
+    // Step in Y axis
+    counter[Y_AXIS].lo += current_block->steps[Y_AXIS].lo;
+    if (counter[Y_AXIS].lo > 0) {
       STEP_NC_HI(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_HI(Y_DUP_AXIS);
 #endif //DEBUG_YSTEP_DUP_PIN
-      cy -= sec; ++ny;
+      counter[Y_AXIS].lo -= current_block->step_event_count.lo;
+      count_position[Y_AXIS]+=count_direction[Y_AXIS];
       FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
 #endif //DEBUG_YSTEP_DUP_PIN
     }
-    cz += blk->steps[Z_AXIS].lo;
-    if (cz > 0) {
+    // Step in Z axis
+    counter[Z_AXIS].lo += current_block->steps[Z_AXIS].lo;
+    if (counter[Z_AXIS].lo > 0) {
       STEP_NC_HI(Z_AXIS);
-      cz -= sec; ++nz;
+      counter[Z_AXIS].lo -= current_block->step_event_count.lo;
+      count_position[Z_AXIS]+=count_direction[Z_AXIS];
       FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
-    ce += blk->steps[E_AXIS].lo;
-    if (ce > 0) {
+    // Step in E axis
+    counter[E_AXIS].lo += current_block->steps[E_AXIS].lo;
+    if (counter[E_AXIS].lo > 0) {
 #ifndef LIN_ADVANCE
       STEP_NC_HI(E_AXIS);
-#endif
-      ce -= sec; ++ne;
-#ifndef LIN_ADVANCE
+#endif /* LIN_ADVANCE */
+      counter[E_AXIS].lo -= current_block->step_event_count.lo;
+      count_position[E_AXIS] += count_direction[E_AXIS];
+#ifdef LIN_ADVANCE
+      e_steps += count_direction[E_AXIS];
+#else
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
       fsensor.stStep(count_direction[E_AXIS] < 0);
-#endif
+#endif //defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
       STEP_NC_LO(E_AXIS);
 #endif
     }
-    if (++done >= sec)
+    if(++ step_events_completed.lo >= current_block->step_event_count.lo)
       break;
-  }
-  counter[X_AXIS].lo = cx; counter[Y_AXIS].lo = cy; counter[Z_AXIS].lo = cz; counter[E_AXIS].lo = ce;
-  step_events_completed.lo = done;
-  if (nx) count_position[X_AXIS] += count_direction[X_AXIS] < 0 ? -(int8_t)nx : (int8_t)nx;
-  if (ny) count_position[Y_AXIS] += count_direction[Y_AXIS] < 0 ? -(int8_t)ny : (int8_t)ny;
-  if (nz) count_position[Z_AXIS] += count_direction[Z_AXIS] < 0 ? -(int8_t)nz : (int8_t)nz;
-  if (ne) {
-    const int8_t de = count_direction[E_AXIS] < 0 ? -(int8_t)ne : (int8_t)ne;
-    count_position[E_AXIS] += de;
-#ifdef LIN_ADVANCE
-    e_steps += de;
-#endif
   }
 }
 
