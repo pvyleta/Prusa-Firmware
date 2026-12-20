@@ -2293,7 +2293,11 @@ void fts_hc_set_enabled(bool on) {
 
 static void fts_hc_store() {
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_ENABLE, fts_hc_on);
-    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev & 3); // X, Y
+#ifdef FTS_Z_EXACT
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev & 3); // X, Y only
+#else
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev);
+#endif
     for (uint8_t k = 0; k < 8; ++k)
         eeprom_update_word_notify((uint16_t*)EEPROM_FTS_HC_PAR + k, (uint16_t)fts_hc_par[k >> 2][k & 3] ^ 0x8000);
 }
