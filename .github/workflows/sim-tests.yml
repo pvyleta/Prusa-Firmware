@@ -95,10 +95,10 @@ jobs:
         if grep -q FTS_STEPPER CMakeLists.txt; then
           builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
-          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
+          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
             # the owner's daily build
-            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1"
+            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
