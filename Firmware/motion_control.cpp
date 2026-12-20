@@ -23,6 +23,34 @@
 #include "Marlin.h"
 #include "stepper.h"
 #include "planner.h"
+#include "motion_control.h"
+
+#ifdef ARC_CHORD_ERROR
+float arc_chord_error = ARC_CHORD_ERROR_MM;
+
+// Piece length for an arc of this radius at this feed rate (mm/s) (M214 E > 0). The G-code feed rate, without the M220
+// factor: that can change while an arc is queued, and power panic must cut a resumed arc into the same pieces.
+static inline float arc_segment_length(float radius, float feed_rate)
+{
+    // A chord c of a circle of radius r is at most e = c^2 / (8 r) from it in the middle.
+    float c2 = 8.f * arc_chord_error * radius;
+    // The planner moves along the arc at most at the feed rate and at the centripetal limit sqrt(a r) (junction
+    // deviation), a at most the print acceleration (M204 P; M201 can make it lower, then the pieces come out a little
+    // longer than needed). Where that would make more than ARC_SEGMENTS_PER_SEC_MAX pieces per second,
+    // longer pieces, so that the main loop keeps up, but not further from the arc than ARC_CHORD_ERROR_CPU_MM: on
+    // longer pieces the junction deviation would slow down at the joints more than the main loop does. Depends
+    // only on the G-code and on M204, which power panic restores, so that a resumed arc is cut the same way
+    // (start_segment_idx). Above M220 S100 the pieces per second go up by the same factor. Squared: one sqrt.
+    float v2 = cs.acceleration * radius;
+    if (feed_rate * feed_rate < v2) v2 = feed_rate * feed_rate;
+    v2 *= 1.f / (ARC_SEGMENTS_PER_SEC_MAX * ARC_SEGMENTS_PER_SEC_MAX);
+    const float cpu2 = 8.f * ARC_CHORD_ERROR_CPU_MM * radius;
+    if (v2 > cpu2) v2 = cpu2;
+    if (c2 < v2) c2 = v2;
+    if (c2 < ARC_SEGMENT_MIN_MM * ARC_SEGMENT_MIN_MM) c2 = ARC_SEGMENT_MIN_MM * ARC_SEGMENT_MIN_MM;
+    return sqrt(c2);
+}
+#endif
 
 // The arc is approximated by generating a huge number of tiny, linear segments. The length of each
 // segment is configured in settings.mm_per_arc_segment.
@@ -47,6 +75,14 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
     float angular_travel_total = atan2(r_axis_x * rt_y - r_axis_y * rt_x, r_axis_x * rt_x + r_axis_y * rt_y);
     if (angular_travel_total < 0) { angular_travel_total += 2 * M_PI; }
 
+#ifdef ARC_CHORD_ERROR
+    if (arc_chord_error > 0.f)
+    {
+        mm_per_arc_segment = arc_segment_length(radius, feedrate * (1.f / 60.f)); // without M220, see there
+    }
+    else
+    {
+#endif
     if (cs.min_arc_segments > 0)
     {
         // 20200417 - FormerLurker - Implement MIN_ARC_SEGMENTS if it is defined - from Marlin 2.0 implementation
@@ -73,6 +109,9 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
         // 20200417 - FormerLurker - Implement MIN_MM_PER_ARC_SEGMENT if it is defined
         mm_per_arc_segment = cs.mm_per_arc_segment;
     }
+#ifdef ARC_CHORD_ERROR
+    }
+#endif
 
     // Adjust the angular travel if the direction is clockwise
     if (isclockwise) { angular_travel_total -= 2 * M_PI; }

@@ -33,6 +33,7 @@ See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning]
 | Feature | How to use it | Status |
 |---|---|---|
 | Junction deviation instead of X/Y jerk at joints: slicer curves keep their speed, sharp corners slow down | on by default, `M205 J` (`J0` = stock jerk) | Sim only |
+| G2/G3 arcs cut into pieces at most 0.01 mm from the arc (finer than PrusaSlicer's 0.0125 mm resolution): longer pieces on large arcs, so the printer keeps up at speed, shorter ones on small arcs | on by default, `M214 E` (`E0` = stock M214 rules: 1 mm pieces, shorter on small arcs) | Sim only |
 
 ### The new stepper (build option `FTS_STEPPER`)
 

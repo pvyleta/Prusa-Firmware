@@ -28,4 +28,8 @@
 // for vector transformation direction.
 void mc_arc(const float *position, float *target, const float *offset, float feed_rate, float radius, bool isclockwise, uint16_t start_segment_idx);
 
+#ifdef ARC_CHORD_ERROR
+extern float arc_chord_error; // mm, 0 = stock M214 piece length rules (M214 E)
+#endif
+
 #endif

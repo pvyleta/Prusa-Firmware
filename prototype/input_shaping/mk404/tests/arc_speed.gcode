@@ -1,4 +1,4 @@
-; Issue 131: arcs of short moves at speed. G2 splits a circle into 1 mm moves; at 150 mm/s that is
+; Issue 131: arcs of short moves at speed. G2 splits a circle into 1 mm moves (stock rules: M214 E0 in the run setup); at 150 mm/s that is
 ; 150 new moves a second, and when the main loop cannot plan them that fast the queue runs low and
 ; the planner stretches the moves (SLOWDOWN), so the circle takes longer than commanded. Five r = 30
 ; circles at F9000 with E (cold extrusion allowed): ci/sim_tests.py times them in the step trace
