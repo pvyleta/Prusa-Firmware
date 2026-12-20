@@ -4700,7 +4700,7 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
 
 #ifdef FTS_STEPPER
 // Input shaper settings: changes are applied and stored right away.
-static int16_t fts_menu_hz[2]; // whole Hz while the menu is open
+static int16_t fts_menu_hz[2]; // 0.1 Hz while the menu is open
 static int16_t fts_menu_hz0[2]; // what they were before any edit here
 static void lcd_fts_shaper_menu();
 
@@ -4708,7 +4708,7 @@ static void lcd_fts_shaper_menu();
 // frequencies, also after an abandoned edit or an M593 in between.
 static void lcd_fts_shaper_load() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
-        fts_menu_hz[axis] = fts_menu_hz0[axis] = (int16_t)lroundf(fts_shaper_freq[axis]);
+        fts_menu_hz[axis] = fts_menu_hz0[axis] = (int16_t)lroundf(fts_shaper_freq[axis] * 10);
 }
 
 static void lcd_fts_shaper_on_toggle() {
@@ -4730,10 +4730,10 @@ static void lcd_fts_shaper_menu_save() {
     bool changed = false;
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         // only an axis edited here: the calibration (M957) or M593 may have set a new frequency
-        // while the menu was open, and a frequency with decimals is kept unless edited here
+        // while the menu was open
         if (fts_menu_hz[axis] != fts_menu_hz0[axis]) {
-            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < FTS_SHAPER_FREQ_MIN) fts_menu_hz[axis] = FTS_SHAPER_FREQ_MIN;
-            fts_shaper_freq[axis] = fts_menu_hz[axis];
+            if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < FTS_SHAPER_FREQ_MIN * 10) fts_menu_hz[axis] = FTS_SHAPER_FREQ_MIN * 10;
+            fts_shaper_freq[axis] = fts_menu_hz[axis] * 0.1f;
             changed = true;
         }
     }
@@ -4750,7 +4750,7 @@ static void lcd_fts_shaper_menu() {
     // show what the calibration (M957) or M593 set while the menu is open: it wins over an edit
     // made here before it
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
-        const int16_t hz = (int16_t)lroundf(fts_shaper_freq[axis]);
+        const int16_t hz = (int16_t)lroundf(fts_shaper_freq[axis] * 10);
         if (fts_menu_hz[axis] == fts_menu_hz0[axis] || hz != fts_menu_hz0[axis])
             fts_menu_hz[axis] = fts_menu_hz0[axis] = hz;
     }
@@ -4761,8 +4761,8 @@ static void lcd_fts_shaper_menu() {
     MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
     MENU_ITEM_TOGGLE_P(PSTR("Shaper"), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
     MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
-    MENU_ITEM_EDIT_int3_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 200);
-    MENU_ITEM_EDIT_int3_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 200);
+    MENU_ITEM_EDIT_tenths_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 2000);
+    MENU_ITEM_EDIT_tenths_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 2000);
 #ifdef FTS_HARMONICS
     MENU_ITEM_TOGGLE_P(PSTR("Tone cancel"), fts_hc_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_hc_toggle);
 #endif //FTS_HARMONICS

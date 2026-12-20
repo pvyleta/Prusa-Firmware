@@ -108,6 +108,7 @@ RUNS = {
     'fts_settings': ('fts', 'm593_settings.txt', []),
     'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
     'fts_menuedit': ('fts', 'm593_menu_edit.txt', []),
+    'fts_menudec': ('fts', 'm593_menu_dec.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
@@ -153,7 +154,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'calib': 25}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -629,7 +630,7 @@ def main():
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_settings'))
         want = ['S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4', 'S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4',
                 'S1 T2 X57.0 Y40.4', 'S1 T2 X57.0 Y40.4', 'S0 T2 X57.0 Y40.4', 'S0 T2 X57.0 Y40.4',
-                'S1 T2 X57.0 Y40.4', 'S1 T3 X60.0 Y40.4', 'S1 T3 X60.0 Y40.4']
+                'S1 T2 X57.0 Y40.4', 'S1 T3 X57.3 Y40.4', 'S1 T3 X57.3 Y40.4']
         rep += [''] * (len(want) - len(rep))
         for what, i in (('blank EEPROM: S1, no shaper', [0]), ('M500, change, M501 restores', [1, 2, 3]),
                         ('T7, X4.9, Y500.1, X-1, Y1000 refused', [4, 5]), ('stored S0 kept over a reset', [6, 7]),
@@ -644,7 +645,13 @@ def main():
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
         check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
-    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 43: the M593 sent after
+    # m593_menu_dec.txt: X49.4 Y47.3 stored, the menu shows 49.4, one knob step makes X 49.5,
+    # stored (Y untouched keeps 47.3), also after a reset
+    if 'fts_menudec' in done:
+        rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menudec'))
+        check('eeprom', 'Input shaping menu shows and edits 0.1 Hz',
+              rep[-2:] == ['S1 T2 X49.5 Y47.3'] * 2, ', '.join(rep) or 'no report')
+    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 40.3: the M593 sent after
     # the edit wins (the menu shows it and stores nothing over it)
     if 'fts_menuedit' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuedit'))
