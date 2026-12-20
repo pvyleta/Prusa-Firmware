@@ -1,0 +1,76 @@
+name: sonar
+
+# SonarQube Cloud analysis of the production firmware (scope in sonar-project.properties).
+# Pull requests get a PR analysis: SonarQube reports only the issues in the code the PR changes.
+# Pushes to MK3 analyse the main branch; its "new code" is set in the SonarQube project settings.
+# Authentication is secretless (GitHub OIDC): the SonarQube organization must have
+# "Enable secretless analysis for GitHub Actions" on, and the project automatic analysis off.
+
+on:
+  push:
+    branches: [ MK3 ]
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+
+concurrency:
+  group: sonar-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # GitHub OIDC token for sonarqube-auth-action
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+        submodules: true
+        fetch-depth: 0   # blame for "new code"
+
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build python3-pyelftools python3-regex python3-polib
+
+    - name: Cache firmware dependencies
+      uses: actions/cache@v4
+      with:
+        path: .dependencies
+        key: build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux
+    - name: Bootstrap
+      run: ./utils/bootstrap.py && sudo chmod -R 744 .dependencies
+
+    # The daily build: the analyser reads the real compiler flags and defines from the compilation database,
+    # so FTS code behind #ifdef is analysed as the printer runs it. Only the MK3S entries are kept.
+    - name: Build (daily configuration) and compilation database
+      run: |
+        cmake -S . -B build_sonar -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
+          -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1
+        ninja -C build_sonar MK3S_ENGLISH
+        python3 - <<'PY'
+        import json
+        db = json.load(open('build_sonar/compile_commands.json'))
+        # the MK3S target's objects are under build_gen/MK3S/ (relative or absolute, "output" or only "command")
+        def where(e):
+            return ' '.join([e.get('directory', '') + '/', e.get('output', ''), e.get('command', ' '.join(e.get('arguments', [])))])
+        mk3s = [e for e in db if 'build_gen/MK3S/' in where(e)]
+        assert mk3s, f'no MK3S entries in the compilation database; first entry: {db[0] if db else None}'
+        json.dump(mk3s, open('build_sonar/compile_commands.mk3s.json', 'w'), indent=1)
+        print(f'{len(mk3s)} of {len(db)} compile commands kept (MK3S)')
+        PY
+
+    - name: Cache SonarQube analysis
+      uses: actions/cache@v4
+      with:
+        path: ~/.sonar/cache
+        key: sonar-${{ runner.os }}-${{ github.run_id }}
+        restore-keys: sonar-${{ runner.os }}-
+
+    - name: SonarQube authentication (secretless)
+      uses: SonarSource/sonarqube-auth-action@v1.2.0
+
+    - name: SonarQube scan
+      uses: SonarSource/sonarqube-scan-action@v9
