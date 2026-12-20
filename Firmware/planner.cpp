@@ -1348,8 +1348,9 @@ Having the real displacement of the head, we can calculate the total movement le
         if (e_D_ratio > 3.0)
             block->use_advance_lead = false;
 #ifdef FTS_STEPPER
-        // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance spreads the
-        // advance over 40 ms (FTS_PA_HALF), so E never sees the jump stock LA makes (Klipper has no such cap).
+        // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance smooths the
+        // E speed over M572 W (40 ms by default), so E does not see the jump stock LA makes; as Klipper and
+        // Buddy, which have no such cap.
         else if (e_D_ratio > 0 && !st_fts_block_allowed()) {
 #else
         else if (e_D_ratio > 0) {

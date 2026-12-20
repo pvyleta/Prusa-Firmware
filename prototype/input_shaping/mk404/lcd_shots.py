@@ -5,7 +5,7 @@ usage: HEX=fw.hex MK404=path/to/MK404 lcd_shots.py outdir step...
 steps: p press the knob, cw[N] / ccw[N] turn it, s:name save the LCD as outdir/name.png, w<ms> wait,
        g:<G-code> send G-code and wait for ok, t:<text> wait for text on the LCD, x:<line> raw MK404 script line
 env:   SD an SD card image to use (default: a blank 128 MB one), PRE script lines before boot, separated by ;
-Example, the Input shaping menu: lcd_shots.py out "g:M593 T2 X52.4 Y41.8" p cw4 p cw8 p s:input-shaping-1
+Example, the Input shaping menu: lcd_shots.py out "g:M960 T2 X52.4 Y41.8" p cw4 p cw8 p s:input-shaping-1
 Needs xvfb-run, and mtools only for your own SD images."""
 import sys, os, subprocess, shutil
 from PIL import Image

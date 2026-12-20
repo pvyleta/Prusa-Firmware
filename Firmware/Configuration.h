@@ -46,7 +46,12 @@ extern const char _sPrinterMmuName[] PROGMEM;
 #endif
 
 // G-code language level
+#ifdef FTS_STEPPER
+// level 2 (Prusa's stock MK3.5 profile, M862.5 P2): M572, M486, M555, G29 P1/A are understood
+#define GCODE_LEVEL 2
+#else
 #define GCODE_LEVEL 1
+#endif
 
 #ifndef SOURCE_DATE_EPOCH
 #define SOURCE_DATE_EPOCH __DATE__

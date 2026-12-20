@@ -18,7 +18,7 @@ title: Build options and combinations
 | `FW_SIZE_OPT` | 0 | 1 or 2: extra size optimisation flags |
 | `FTS_EV_INLINE` | OFF | With `FTS_EVENT`: the step time maths inline in the E and tone cancelling paths, about 90 cycles less per call and about 1.2 KB flash (issue #131). Fits with `MMU_SUPPORT=OFF` (the daily build) |
 | `JUNCTION_DEVIATION` (`Firmware/Configuration_adv.h`) | on | Junction deviation at joints instead of X/Y jerk, `M205 J` (issue #141), about 1.2 KB flash and 12 B RAM |
-| `ARC_CHORD_ERROR` (`Firmware/Configuration_adv.h`) | on | G2/G3 pieces from a chord error limit (0.01 mm, at most ~140 pieces a second), `M214 E` (issue #152), about 0.4 KB flash and 4 B RAM |
+| `ARC_CHORD_ERROR` (`Firmware/Configuration_adv.h`) | on | G2/G3 pieces from a chord error limit (0.005 mm, longer up to 0.013 mm above ~140 pieces a second), `M214 E` (issue #152), about 0.4 KB flash and 4 B RAM |
 | `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES`, `MEATPACK` | ON | OFF compiles the stock feature out to save flash |
 | `SKIP_LIVE_Z_NOTICE` | OFF | No first-layer-calibration notice at start-up (test builds) |
 
@@ -47,7 +47,7 @@ build) and the planner speed-ups of #131 (fast square root, about 0.7 KB in ever
 
 ## Runtime rules
 
-- `M593 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
+- `M960 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
   off, and `M900 K` is stock Linear Advance 1.5.
 - `M594` needs 8 or 16 microsteps on X / Y; at 16 (stock 1.8° motors) only the 2nd harmonic (`C`, `D`).
 - Stealth mode has no crash detection (as in stock).

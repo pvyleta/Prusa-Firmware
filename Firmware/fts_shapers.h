@@ -17,7 +17,7 @@ enum {
     FTS_SHAPER_LAST = FTS_SHAPER_3HUMP_EI,
 };
 
-// Shaper frequencies that M593, the menu and the EEPROM accept, in Hz (0 = no shaper).
+// Shaper frequencies that M960, the menu and the EEPROM accept, in Hz (0 = no shaper).
 #define FTS_SHAPER_FREQ_MIN 5
 #define FTS_SHAPER_FREQ_MAX 500
 

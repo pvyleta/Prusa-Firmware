@@ -1,6 +1,6 @@
 ; Pressure advance and acceleration: stock linear advance caps a move's acceleration at max E jerk / (K * e/D)
-; (here 4.5 / (0.05 * 0.5) = 180 mm/s^2); the shaped stepper spreads the advance over 40 ms and keeps the
-; full acceleration. ci/sim_tests.py reads the step trace, split by the G4 pauses into two groups (K0 and
+; (here 4.5 / (0.05 * 0.5) = 180 mm/s^2); the shaped stepper smooths the advance (M572 W, 40 ms) and keeps
+; the full acceleration. ci/sim_tests.py reads the step trace, split by the G4 pauses into two groups (K0 and
 ; K0.05, the same two 100 mm moves with e/D 0.5) and compares their times.
 M83
 M302 S0

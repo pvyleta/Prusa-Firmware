@@ -93,9 +93,10 @@ jobs:
       run: |
         builds=stock:-DFTS_STEPPER=OFF
         if grep -q FTS_STEPPER CMakeLists.txt; then
-          builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
+          # harm and eventharm: farm mode off (-2.2 KB), these two variants with the MMU code were full (PR 166)
+          builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON,-DFARM_MODE=OFF"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
-          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2"
+          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2,-DFARM_MODE=OFF"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
             # the owner's daily build
             builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON"

@@ -2137,14 +2137,14 @@ void fts_shaper_load() {
 }
 
 void fts_shaper_print() {
-    printf_P(PSTR("%SInput shaping:\n%S  M593 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+    printf_P(PSTR("%SInput shaping:\n%S  M960 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
              fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_HARMONICS
     fts_hc_print();
 #endif //FTS_HARMONICS
 }
 
-static inline void gcode_M593() {
+static inline void gcode_M960() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
     // Values that could not be stored are refused
@@ -2401,7 +2401,15 @@ static void co_update() {
     co_skip = co_current >= 0 && co_cancelled_get(co_current);
 }
 
+// MK3.5 G-code state, see gcode_M555() below
+static int16_t mk35_print[4]; // M555 print area: x0, y0, x1, y1 in mm
+static int16_t mk35_mbl[4];   // union of the G29 P1 areas
+static uint8_t mk35_state;
+enum { MK35_PRINT = 1, MK35_MBL = 2, MK35_WHOLE_BED = 4, MK35_G28 = 8 };
+
+// a new print (or its end): also forgets the MK3.5 print area
 void co_reset() {
+    mk35_state = 0;
     co_count = 0;
     co_current = -1;
     co_cancelled = 0;
@@ -2471,6 +2479,59 @@ static void gcode_M486() {
     if (code_seen('U')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, false); }
     co_update();
 }
+
+// G-code from Prusa's stock MK3.5 printer profile (Buddy firmware): M555 sets the print area,
+// G29 P1 asks for mesh bed leveling over the print area (and more areas with X Y W H),
+// G29 P3.x interpolates and G29 A activates. Here G29 A runs G80 over the union of the areas,
+// and a plain G28 after M555 does not level the whole bed first (G29 follows).
+static bool mk35_area(int16_t a[4]) {
+    int16_t v[4];
+    for (uint8_t k = 0; k < 4; ++k) {
+        if (!code_seen("XYWH"[k])) return false;
+        v[k] = code_value_short(); // whole mm: the 1 mm margin below covers the fraction
+    }
+    a[0] = v[0] - 1;
+    a[1] = v[1] - 1;
+    a[2] = v[0] + v[2] + 1;
+    a[3] = v[1] + v[3] + 1;
+    return true;
+}
+
+static void gcode_M555() {
+    if (mk35_area(mk35_print)) mk35_state |= MK35_PRINT | MK35_G28;
+}
+
+static void mk35_mbl_add(const int16_t a[4]) {
+    if (!(mk35_state & MK35_MBL)) {
+        memcpy(mk35_mbl, a, sizeof(mk35_mbl));
+        mk35_state |= MK35_MBL;
+    } else {
+        for (uint8_t k = 0; k < 2; ++k) {
+            if (a[k] < mk35_mbl[k]) mk35_mbl[k] = a[k];
+            if (a[k + 2] > mk35_mbl[k + 2]) mk35_mbl[k + 2] = a[k + 2];
+        }
+    }
+}
+
+static void gcode_G29() {
+    if (code_seen('A')) {
+        char cmd[32];
+        if ((mk35_state & (MK35_MBL | MK35_WHOLE_BED)) == MK35_MBL)
+            sprintf_P(cmd, PSTR("G80 X%d Y%d W%d H%d"), mk35_mbl[0], mk35_mbl[1],
+                      mk35_mbl[2] - mk35_mbl[0], mk35_mbl[3] - mk35_mbl[1]);
+        else
+            strcpy_P(cmd, PSTR("G80"));
+        mk35_state = 0; // done: a later plain G28 levels the whole bed again
+        enquecommand_front(cmd);
+        return;
+    }
+    // P1: probe an area; P3.x (interpolate, extrapolate): G80 does it
+    if (!code_seen('P') || code_value_uint8() != 1) return;
+    int16_t a[4];
+    if (mk35_area(a)) mk35_mbl_add(a);
+    else if (mk35_state & MK35_PRINT) mk35_mbl_add(mk35_print);
+    else mk35_state |= MK35_WHOLE_BED | MK35_MBL;
+}
 #endif //FTS_STEPPER
 
 #ifdef LIN_ADVANCE
@@ -2479,6 +2540,9 @@ static void gcode_M486() {
     *
     *  K<factor>                  Set advance K factor
     */
+#ifdef FTS_STEPPER
+static uint8_t pa_smooth_half = 20; // M572 W / 2 in ticks (FTS_PA_HALF, 0.04 s); RAM only
+#endif
 static void set_advance_K(float newK) {
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)
@@ -4961,10 +5025,34 @@ void process_commands()
       gcode_G28(home_x, home_x_value, home_y, home_y_value, home_z, home_z_value, without_mbl);
 #endif //TMC2130
       if ((home_x || home_y || without_mbl || home_z) == false) {
+#ifdef FTS_STEPPER
+          // MK3.5 G-code: G29 levels the print area next. Once only, and only in a print: a host
+          // print's end or cancel leaves no trace here, and a later plain G28 (first layer
+          // calibration) must level again.
+          const bool skip = (mk35_state & MK35_G28) && printJobOngoing();
+          mk35_state &= ~MK35_G28;
+          if (!skip)
+#endif
           gcode_G80();
       }
       break;
     }
+
+#ifdef FTS_STEPPER
+    /*!
+    ### G29 - Mesh bed leveling, MK3.5 style
+    Build option FTS_STEPPER. For G-code sliced with Prusa's stock MK3.5 printer profile.
+    `G29 P1` collects an area to level: the `M555` print area, or the area given by `X Y W H`
+    (several `G29 P1` add up). `G29 A` runs `G80` over all of it (the whole bed without an area).
+    `G29 P3.x` (interpolation) is accepted and does nothing: `G80` does it.
+    #### Usage
+
+        G29 [ P1 [ X | Y | W | H | C ] | P3.x | A ]
+    */
+    case 29:
+      gcode_G29();
+      break;
+#endif //FTS_STEPPER
 
 #ifdef MESH_BED_LEVELING
 
@@ -6393,9 +6481,12 @@ void process_commands()
     case 18: //compatibility
     case 84: // M84
 #ifdef FTS_STEPPER
-        // Motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
-        // default) send it, also when the host cancels without telling the printer. Never sent mid-print.
-        co_reset();
+        // All motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
+        // default) send it, also when the host cancels without telling the printer. Not while paused
+        // (Disable steppers in the menu), and M84 S (idle timeout) or one axis off is no print end.
+        if (!code_seen('S') && !code_seen('X') && !code_seen('Y') && !code_seen('Z') && !code_seen('E')
+            && !printingIsPaused() && !saved_printing)
+            co_reset();
 #endif
       if(code_seen('S')){
         stepper_inactive_time = code_value() * 1000;
@@ -7118,7 +7209,7 @@ void process_commands()
             and maximum segment length.  Set to 0 to disable.
     - `F` - An int representing the number of segments per second, unless this results in segment lengths
             greater than or less than the minimum and maximum segment length.  Set to 0 to disable.
-    - `E` - (ARC_CHORD_ERROR builds) The largest distance in mm between a piece and the arc (default 0.01, RAM only).
+    - `E` - (ARC_CHORD_ERROR builds) The largest distance in mm between a piece and the arc (default 0.005, RAM only).
             The piece length then follows from it and the radius, P, S, R and F do not apply. Set to 0 for the rules above.
     */
     case 214:
@@ -8331,11 +8422,24 @@ void process_commands()
         M572 S
 
     #### Parameters
-    - `S` - Pressure advance in seconds (0 turns it off). Without S, prints the current value.
+    - `S` - Pressure advance in seconds (0 turns it off).
+    - `W` - Smooth time in seconds: the full width of the triangle (Bartlett window) the E speed is
+      averaged with, as in Buddy. 0 to 0.04 (default 0.04; more is taken as 0.04, the delay line's
+      limit). RAM only.
+    Without S or W, prints the current values.
     */
     case 572:
+        if (code_seen('W')) {
+            const float w = code_value();
+            const uint8_t h = w <= 0 ? 0 : w >= 0.04f ? 20 : (uint8_t)(w * 500.f + 0.5f);
+            pa_smooth_half = h;
+            st_fts_set_pa_smooth(h);
+        }
         if (code_seen('S')) set_advance_K(code_value());
-        else { SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHOLN(extruder_advance_K); }
+        else if (!code_seen('W')) {
+            SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHO(extruder_advance_K);
+            SERIAL_ECHOPGM(" W="); MYSERIAL.println(pa_smooth_half * 0.002f, 3);
+        }
     break;
 #endif //FTS_STEPPER
 #endif //LIN_ADVANCE
@@ -8360,15 +8464,34 @@ void process_commands()
     case 486:
         gcode_M486();
     break;
+
+    /*!
+    ### M555 - Print area
+    Build option FTS_STEPPER. Sent by Prusa's stock MK3.5 printer profile: the area `G29 P1` levels.
+    After it, the next plain `G28` homes without leveling the whole bed (`G29` follows). Forgotten
+    after `G29 A` and at the start and end of a print.
+    #### Usage
+
+        M555 X Y W H
+
+    #### Parameters
+    - `X`, `Y` - front left corner, mm
+    - `W`, `H` - width and depth, mm
+    */
+    case 555:
+        gcode_M555();
+    break;
 #endif //FTS_STEPPER
 
 #ifdef FTS_STEPPER
     /*!
-    ### M593 - Input shaping (time-sliced stepper)
+    ### M960 - Input shaping (time-sliced stepper)
     Without parameters prints the current settings. M500 stores them, M501 loads them, M502 resets them (S1, no shaper).
     #### Usage
 
-        M593 [ S | T | X | Y ]
+        M960 [ S | T | X | Y ]
+
+    Was M593 up to and including 3.15.0 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
 
     #### Parameters
     - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
@@ -8376,8 +8499,16 @@ void process_commands()
     - `X` - Resonance frequency of the X axis in Hz: 0 (no shaper) or 5 to 500
     - `Y` - Resonance frequency of the Y axis in Hz: 0 (no shaper) or 5 to 500
     */
+    case 960:
+        gcode_M960();
+    break;
+
+    /*!
+    ### M593 - Input shaper, Marlin 2 / Buddy syntax (ignored)
+    Build option FTS_STEPPER. Sliced G-code sends it (the stock MK3.5 end G-code: `M593 X T2 F0`);
+    the shaper here is set with M960 or the menu only, so it is accepted and does nothing.
+    */
     case 593:
-        gcode_M593();
     break;
 #ifdef FTS_HARMONICS
     case 594:
@@ -8408,7 +8539,7 @@ void process_commands()
     wizard: homes (Z too if not homed yet), lifts the nozzle to 50 mm, moves to the bed centre,
     measures X (sensor on the extruder) and Y (sensor on the bed; it may be unplugged and plugged
     in again in between), picks the MZV frequency per axis with Klipper's method, flags results
-    outside 35-70 Hz, shows them and saves them if confirmed (as M593 T2 + M500 would).
+    outside 35-70 Hz, shows them and saves them if confirmed (as M960 T2 + M500 would).
     #### Usage
 
         M957 [ X | Y | W ]

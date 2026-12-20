@@ -171,6 +171,12 @@ inline int8_t is_provided_version_newer(const char *version_string)
     uint16_t ver_gcode[4];
     if (! parse_version(version_string, ver_gcode))
         return -1;
+#ifdef FTS_STEPPER
+    // G-code for Prusa's 32-bit printers (stock MK3.5 profile: M115 U6.x / U8.x) asks for Buddy
+    // firmware, a different line: no upgrade for this printer.
+    if (ver_gcode[0] >= 4)
+        return 0;
+#endif
     for (uint8_t i = 0; i < 4; ++ i)
     {
         uint16_t v = (uint16_t)pgm_read_word(&FW_VERSION_NR[i]);
@@ -433,6 +439,18 @@ void printer_smodel_check(const char *pStrPos, const char *actualPrinterSModel) 
         if(compareLength == smodel.GetLength()) {
             if (strncmp_P(smodel.GetUnquotedString(), actualPrinterSModel, compareLength) == 0) return;
         }
+#if defined(FTS_STEPPER) && (PRINTER_TYPE == PRINTER_MK3 || PRINTER_TYPE == PRINTER_MK3S)
+        // A shared printer gets G-code sliced for the MK3, MK3S and MK3.5: same frame, bed, motors
+        // and hotend, and the MK3.5 profile's G-code is understood (M572, M486, M555, G29).
+        // Not with the MMU on: those files name an MMU model.
+        if (actualPrinterSModel == _sPrinterName) {
+            static const char compatible[] PROGMEM = "MK3\0MK3S\0MK3.5\0";
+            for (const char *m = compatible; pgm_read_byte(m); m += strlen_P(m) + 1) {
+                const uint8_t n = strlen_P(m);
+                if (n == smodel.GetLength() && strncmp_P(smodel.GetUnquotedString(), m, n) == 0) return;
+            }
+        }
+#endif
     }
 
     render_M862_warnings(
