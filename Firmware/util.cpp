@@ -336,7 +336,8 @@ void fw_version_check(const char *pVersion) {
 
     uint16_t aVersion[4];
     uint8_t nCompareValueResult;
-    parse_version(pVersion, aVersion);
+    if (!parse_version(pVersion, aVersion))
+        return; // malformed version string: nothing to compare
     nCompareValueResult = mCompareValue(aVersion[0], eeprom_read_word((uint16_t *)EEPROM_FIRMWARE_VERSION_MAJOR)) << 6;
     nCompareValueResult += mCompareValue(aVersion[1], eeprom_read_word((uint16_t *)EEPROM_FIRMWARE_VERSION_MINOR)) << 4;
     nCompareValueResult += mCompareValue(aVersion[2], eeprom_read_word((uint16_t *)EEPROM_FIRMWARE_VERSION_REVISION)) << 2;

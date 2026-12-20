@@ -1257,6 +1257,7 @@ void tmc2130_set_wave(uint8_t axis, uint8_t amp, uint8_t fac1000)
 		else if (dA == d1) b = 1; //delta == delta1 => bit=1
 		else
 		{
+			if (s >= 3) break; // no 4th segment: w[s+1] and x[s] would be out of range
 			if (dA < d0) // delta < delta0 => switch wbit down
 			{
 				//printf("dn\n");

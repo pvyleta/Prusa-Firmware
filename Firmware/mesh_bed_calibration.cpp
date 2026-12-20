@@ -2187,7 +2187,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
     float *vec_x = pts + 2 * 4;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(mbl.z_values));
+    memset(mbl.z_values, 0, sizeof(mbl.z_values)); // all of it, the scratch view included
 	uint8_t iteration = 0;
 	BedSkewOffsetDetectionResultType result;
 
@@ -2503,7 +2503,7 @@ BedSkewOffsetDetectionResultType improve_bed_offset_and_skew(int8_t method, int8
     float *vec_x = pts + 2 * 9;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(mbl.z_values));
+    memset(mbl.z_values, 0, sizeof(mbl.z_values)); // all of it, the scratch view included
 	#ifdef SUPPORT_VERBOSITY
 	if (verbosity_level >= 10) SERIAL_ECHOLNPGM("Improving bed offset and skew");
 	#endif // SUPPORT_VERBOSITY
@@ -2966,7 +2966,7 @@ bool scan_bed_induction_points(int8_t verbosity_level)
     float *vec_x = pts + 2 * 9;
     float *vec_y = vec_x + 2;
     float *cntr  = vec_y + 2;
-    memset(pts, 0, sizeof(mbl.z_values));
+    memset(mbl.z_values, 0, sizeof(mbl.z_values)); // all of it, the scratch view included
 
     // Cache the current correction matrix.
     world2machine_initialize();

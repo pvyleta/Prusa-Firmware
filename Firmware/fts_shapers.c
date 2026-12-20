@@ -88,6 +88,7 @@ static uint8_t quantise(const pulses_t *p, float shift, uint8_t lim, fts_taps_t 
             w[j] += add;
         }
     }
+    if (!m) return 0; // no pulses: nothing to round (make_pulses always gives one)
     // largest-remainder rounding to a total of 256
     int16_t total = 0;
     for (uint8_t j = 0; j < m; ++j) { q[j] = (uint16_t)(w[j] * 256.f); total += q[j]; }

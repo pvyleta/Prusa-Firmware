@@ -145,7 +145,9 @@ void dcode_core(daddr_t addr_start, const daddr_t addr_end, const dcode_mem_t ty
     if (code_seen('X'))
     {
         uint8_t data[16];
-        count = parse_hex(strchr_pointer + 1, data, 16);
+        const int parsed = parse_hex(strchr_pointer + 1, data, 16);
+        // A bad hex digit gives -(bytes parsed): write nothing rather than a count of ~65535
+        count = parsed > 0 ? parsed : 0;
         write_mem(addr_start, count, data, type);
 #if DADDR_SIZE > 16
         DBG(_N("%lu bytes written to %S at address 0x%04lx\n"), count, type_desc, addr_start);
