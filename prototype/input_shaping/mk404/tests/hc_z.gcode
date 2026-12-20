@@ -10,10 +10,12 @@
 ; The Z limit stays at 12 mm/s here as when the checks were set (MK3S default 16 since #69 follow-up):
 ; with Z at 16 the combined X/Y/Z move gives 6-7 us rms instead of 3.7 (limit 4).
 M203 Z12
+; Tone cancelling off before the combined X/Y/Z move, as when the checks were set (on by default
+; since PR 156; with X/Y on it gives about 6.5 us rms)
+M594 E0
 G28 W
 G1 X100 Y100 Z20 F6000
 M400
-M594 E0
 G1 Z60 F720
 G4 P300
 G1 Z20 F720

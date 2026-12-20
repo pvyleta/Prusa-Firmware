@@ -38,7 +38,7 @@ M500                        ; store E, A, B, C, D and R (not F, S, H)
 ```
 
 It can also be switched on and off in Settings > Input shaping > Tone cancel, which stores the choice
-right away. On a blank EEPROM it is off, with the values measured on the author's printer as defaults
+right away. On a blank EEPROM (and after `M502`) it is on in `FTS_EVENT` builds (off without), with the values measured on the author's printer as defaults
 (`X C99 D171 R0`, `Y C100 D8 R1`, OMC 0.9° motors).
 
 Results on Y, 2nd harmonic only:
@@ -57,7 +57,8 @@ On the plain 62.5 µs grid the shifted steps get rounded and make new tones at l
 which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
 together with `FTS_EVENT`. The two columns were measured on different days with different settings.
 
-Limits: keep H at or below about 150 mm/s with `FTS_EVENT` because of CPU time. Finding the amplitude
+Limits: the defaults have no speed band (on at every speed); the CPU numbers in the prototype README
+(`diagmax`, up to 71 % stepper CPU) are with it on at every speed, and a band (H) only saves CPU. Finding the amplitude
 and phase for your printer takes sound measurements.
 
 ### Stock 1.8° motors (16 microsteps)
