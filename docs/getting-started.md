@@ -19,9 +19,9 @@ All of these are English-only: the builds with the new stepper do not fit with t
 Details and what does not combine: [Build options and combinations](build-options.md).
 
 The printer calls itself "Prusa i3 MK3.5ish" (status screen, `M115` `MACHINE_TYPE`). It still starts with
-"Prusa i3 MK3", which custom G-code or host scripts may match. A blank EEPROM and one from earlier builds of
-this fork ("Prusa i3 MK3S 0.9" or "Prusa i3 MK3S PRO") get the new name at the next start. A printer coming from stock
-firmware keeps its stored "Prusa i3 MK3S" in `M115`, and a name you set yourself is kept. With the release build
+"Prusa i3 MK3", which custom G-code or host scripts may match. A blank EEPROM, stock firmware's "Prusa i3 MK3S"
+and the names of earlier builds of this fork ("Prusa i3 MK3S 0.9", "Prusa i3 MK3S PRO") get the new name at the
+next start; a name you set yourself is kept. With the release build
 (`FTS_STEPPER`), use PrusaSlicer's Original Prusa MK3.5 printer profile with binary G-code turned off; the stock
 MK3S profiles work too. Builds without `FTS_STEPPER` don't understand the MK3.5 G-code: use the MK3S profile there.
 
@@ -54,6 +54,3 @@ Where each of these settings is on the LCD, with screenshots: [Menus and setting
 Before flashing stock, set all four axes to *Prusa* in Custom steppers. That clears the custom chopper
 settings from the EEPROM. Selecting *Prusa* is what clears them, so if you changed the chopper of an axis
 that is already *Prusa*, click through the other types back to *Prusa*.
-
-If your printer ever ran firmware newer than 3.14.1, reset the EEPROM before using this fork: newer
-firmware may have left values at addresses this fork uses.

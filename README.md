@@ -37,7 +37,6 @@ Notes:
   - `TMC_SET_WALG 0|1|254`: wave algorithm stock / constant torque / back to the stored one
   - `TMC_SET_SGT_[X|Y|Z] n`: stallGuard threshold; `TMC_SG_START_[X|Y|Z|E]` ... `TMC_SG_STOP` prints stallGuard readings
 - Switching back to stock FW: Before you reflash, just set all 4 steppers to 'Prusa'. This erases all custom config in EEPROM and you can safely load stock FW. Note: clearing happens when Prusa stepper is selected, so in case you have custom chopper config on Prusa stepper, you need to click through the other steppers to ensure errasure.
-- If at some point you had FW newer than 3.14.1, you need to erase the eeprom, as there may be some leftover settings left at the addresses used by the newer FW
 
 ## Which Branch to use?
 - MK3 is MK3.5ish: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
