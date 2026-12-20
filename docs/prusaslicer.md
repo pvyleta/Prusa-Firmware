@@ -15,8 +15,8 @@ MK3S running this firmware's input shaper better than the MK3 ones.
   where the MK3 profile prints at 215 °C). The MK3 profiles no longer show for this printer. The start
   G-code still checks for an MK3S (`M862.3 P "MK3S"`), which is what the firmware reports.
 - **Start and end G-code** are this fork's MK3S ones (`G80` mesh levelling, intro line, extruder current
-  by print profile), not the MK3.5's, which use 32-bit commands (`M555`, `G29 P`, `M862.5`, `M862.6`,
-  `M593 X T2 F0`). The output stays plain text G-code (no binary G-code) with PNG thumbnails.
+  by print profile), not the MK3.5's. The output stays plain text G-code (no binary G-code) with PNG
+  thumbnails.
 - **Machine limits as on the MK3.5:** 4,000 mm/s² for X, Y, extruding and travel moves, 300 mm/s for X
   and Y, 2,500 mm/s² for E. Like the MK3.5 profile, every layer change lowers X and Y from 4,000 to
   2,500 mm/s² as the print gets heavier (`M201`, by printed weight up to 1.4 kg). The firmware accepts
@@ -62,7 +62,20 @@ MK3S running this firmware's input shaper better than the MK3 ones.
 
 The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or filament profiles that
 should only show up with this firmware. Input shaper and tone cancelling settings are not in the profile:
-they are stored in the printer (`M593`, `M594` and `M500`).
+they are stored in the printer (`M960`, `M594` and `M500`).
+
+## Without the bundle: Prusa's stock MK3 or MK3.5 printer
+
+`FTS_STEPPER` builds also print G-code sliced for Prusa's own *Original Prusa MK3S* or *Original Prusa
+MK3.5* printer, for example from someone who brings an SD card to a shared printer. The MK3.5 start
+G-code's checks pass (`M862.3 P "MK3.5"`, `M862.5 P2`, `M115 U8...` asks for no upgrade), `M555` and
+`G29` level the print area with `G80`, and its end G-code's `M593 X T2 F0` leaves the stored shaper alone.
+What you lose against the bundle: the MK3.5 start G-code skips the fork's intro line and the extruder
+current per print profile.
+
+The one setting to change: PrusaSlicer slices for the MK3.5 as **binary G-code** (`.bgcode`) by default,
+and this firmware can't read it (it does not even list the file). Untick *Printer Settings > General >
+Supports binary G-code* before exporting.
 
 ## Loading it
 

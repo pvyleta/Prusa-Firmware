@@ -47,7 +47,7 @@ build) and the planner speed-ups of #131 (fast square root, about 0.7 KB in ever
 
 ## Runtime rules
 
-- `M593 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
+- `M960 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
   off, and `M900 K` is stock Linear Advance 1.5.
 - `M594` needs 8 or 16 microsteps on X / Y; at 16 (stock 1.8° motors) only the 2nd harmonic (`C`, `D`).
 - Stealth mode has no crash detection (as in stock).

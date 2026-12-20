@@ -76,7 +76,7 @@ extern const char errormagic[] PROGMEM;
 extern const char echomagic[] PROGMEM;
 
 #ifdef FTS_STEPPER
-// Input shaper (M593): state, apply to the stepper, EEPROM (M500/M501, Settings menu)
+// Input shaper (M960): state, apply to the stepper, EEPROM (M500/M501, Settings menu)
 extern uint8_t fts_shaper_type;
 extern float fts_shaper_freq[2];
 void fts_shaper_apply();
