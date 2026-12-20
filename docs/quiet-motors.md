@@ -102,10 +102,23 @@ the 1 ms tick went out together with it, up to 190 µs early). Measured on the a
 | `C100` at `D` 0 / 90 / 180 / 270 | -54.8 / -58.7 / -64.8 / -58.0 dB |
 | `D180`: `C50` / `C100` / `C200` | -61.7 / -65.9 / -69.1 dB |
 
-These are the Z defaults: `C200 D180 R0`. At 6.7 mm/s the loud tone is the 4th harmonic (167 Hz),
+`M594 Z` is off by default (`C0 D180 R0`; `M594 Z C200` turns on the values above), since Z runs at 16 mm/s now (below). At 6.7 mm/s the loud tone is the 4th harmonic (167 Hz),
 which `M594` does not have. Homing still runs on the stock stepper, without `M594` (issue 134).
 Cost: about 1.1 KB of flash and 98 B of RAM; a Z move alone takes about 11 points more stepper CPU
 (simavr: 28.5 to 39.6 %), a travel with a Z lift about 4.5.
+
+Z faster instead (Z 20 to 120 mm and back, cold motors, empty bed, `M594` off / on):
+
+| Z speed | 12 mm/s | 16 | 20 | 24 | 28 |
+|---|---|---|---|---|---|
+| `M594` off | -58.0 | -72.0 | -72.2 | -70.4 | -69.6 dB |
+| `M594` on | -68.6 | -72.4 | -72.7 | -70.8 | -69.4 dB |
+
+No lost steps (PINDA trigger height unchanged) and no clicking up to 28 mm/s. At 16 mm/s `M594` makes no difference on the recording and sounded worse by ear (odd vibrations), so Z runs without it. So the MK3S default Z
+limit (`M203`) is 16 mm/s, and Z homing makes its long move down at 16 mm/s (`Z_HOMING_FAST_FEEDRATE`).
+The slow second touch that sets Z zero (6.7 mm/s), probing and Calibrate Z's push against the top
+(12 mm/s, `Z_CALIBRATE_FEEDRATE`) keep their speeds. A printer with settings stored in EEPROM keeps its
+old limit until `M203 Z16` and `M500` (or a factory reset of the settings).
 
 In MK404 (whose motors are 1.8° at 16 microsteps) `ci/sim_tests.py` checks that at 16 microsteps the
 step times carry the shift `M594` asks for and that it is the same shift in electrical angle as at
