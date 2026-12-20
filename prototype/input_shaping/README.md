@@ -259,7 +259,7 @@ with an `FTS_FINE` build (with and without `FTS_HARMONICS`). Not tried on the pr
 No fixed-rate DDA at all ("interrupt to interrupt"): once per 1 ms tick, compare B turns the next
 segment into n steps per axis, the first at t1 after the tick start, then every dt (1/256 timer
 count, a reciprocal table, no division), and queues them 1 ms ahead. X steps from compare A, Y from
-compare C, each a hand-written interrupt with one step per entry (5.5 us); Z and E from compare B,
+compare C, each a hand-written interrupt with one step per entry (5.1 us); Z and E from compare B,
 a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
 (`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; with `FTS_HARMONICS` it shifts every step (M594), see below.
 
@@ -447,7 +447,8 @@ call scripts in `ci/`, which also run locally:
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
 - MK404 is pinned to one commit and built with four patches (the fourth, `ci/mk404-heater-settemp.patch`, below). `ci/mk404-stack.patch` prints the
-  lowest stack pointer seen (`STACK_MIN_SP`) when it exits. `ci/mk404-mscnt.patch` makes the
+  lowest stack pointer seen (`STACK_MIN_SP`) when it exits, leaving out the one or two instructions
+  between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
   TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip
   does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
   needs `R0` on Y where the printer needs `R1`. `ci/simavr-masked-irq.patch` (applied

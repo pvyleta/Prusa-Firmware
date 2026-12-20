@@ -268,6 +268,7 @@ set(FW_SOURCES
     Dcodes.cpp
     eeprom.cpp
     fancheck.cpp
+    fast_sqrt.c
     Filament_sensor.cpp
     first_lay_cal.cpp
     fts_core.c

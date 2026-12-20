@@ -90,10 +90,13 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 // The compare register is written first and the timer read after: with more than EV_SPIN counts
 // to go at that read the match is still ahead for certain (a write also blocks a match in the
 // following timer clock), anything closer is waited for here.
-// Registers: r22-r25 and SREG, Z in the refill. One step per entry: 88 cycles with the interrupt
-// response (5.5 us; 3 of them count steps made over 20 us late), 8 more where compare A is
+// Registers: r24 and SREG on the stack, r22, r23, r25 in GPIOR0-2 (I/O 0x1E, 0x2A, 0x2B: unused
+// elsewhere in the firmware; X, Y and the compare B fast path never nest, as all run with interrupts
+// off), Z in the refill. One step per entry: 82 cycles with the interrupt
+// response (5.1 us; 3 of them count steps made over 20 us late), 8 more where compare A is
 // shared with the stock interrupt, 4 more for the stall latch (EV_STALL_LATCH), 4 more with
-// FTS_HARMONICS, and about 53 more (3.3 us) for a step the M594 table shifts.
+// FTS_HARMONICS, and about 37 more (2.3 us) for a step the M594 table shifts (12 more again
+// below 7.8 kHz, where q needs 16 bits).
 #ifdef FTS_EVENT_SHARED_COMPA
 #define EV_ASM_SHARED "1"
 #else
@@ -147,9 +150,9 @@ __asm__(R"(
     jmp   __vector_fts_stock
 .Lown\k:
 .endif
-    push  r25
-    push  r22
-    push  r23
+    out   0x1e, r25                 ; GPIOR0-2 as save slots (1 cycle, push 2), see EV_GPIOR
+    out   0x2a, r22
+    out   0x2b, r23
     lds   r24, ev_act + EV_SZ * \k + 6
     tst   r24
     breq  .Lidle\k                  ; idle: a tick may have been queued since
@@ -171,10 +174,6 @@ __asm__(R"(
     ori   r24, 1 << \k
     sts   )" EV_ASM_STALL_LATCH R"(, r24
     rjmp  .Lstalled\k
-.endif
-.if EV_HC
-.Lhct\k:
-    rjmp  .Lhcgo\k
 .endif
 .Learly\k:
     adiw  r24, EV_SPIN
@@ -201,7 +200,7 @@ __asm__(R"(
 .if EV_HC
     lds   r24, ev_act + EV_SZ * \k + 11
     tst   r24
-    brne  .Lhct\k                   ; the steps of this tick are not evenly spaced
+    brne  .Lhcgo\k                  ; the steps of this tick are not evenly spaced
 .endif
     lds   r24, ev_act + EV_SZ * \k + 0  ; t += dt
     lds   r25, ev_act + EV_SZ * \k + 3
@@ -221,9 +220,9 @@ __asm__(R"(
     adiw  r24, EV_SPIN
     brpl  .Lnear\k
 .Lexit\k:
-    pop   r23
-    pop   r22
-    pop   r25
+    in    r23, 0x2b
+    in    r22, 0x2a
+    in    r25, 0x1e
     pop   r24
     out   0x3f, r24
     pop   r24
@@ -232,12 +231,70 @@ __asm__(R"(
     sbiw  r24, EV_SPIN
     brpl  .Lstep\k                  ; due already
     rjmp  .Lspin\k
+.if EV_HC
+    ; Harmonic compensation: the next step comes dt - dd[j] q after this one (fts_ev_out_t), as
+    ; dt + 32 q - (dd[j] + 32) q: the multiplication is unsigned, dd + 32 is 1..63. r24 = jinc:
+    ; +1 or -1 (mod 32) in bits 0-4, bit 6 set when q > 255 (ev_queue). q < 256 (every step rate
+    ; above 7.8 kHz, as q = g dt / 4096 with g <= 16) takes one 8 x 8 bit multiplication, P below
+    ; 2^14 in r1:r0; else P (17 bits) in r25:r1:r0. fts_hc_dd is 32-byte aligned (fts_core.c):
+    ; the address of row k, entry j is an ori, and no row crosses a 256-byte page.
+.Lhcgo\k:
+    push  r0
+    push  r1
+    push  r30
+    push  r31
+    bst   r24, 6                    ; q > 255
+    lds   r30, ev_act + EV_SZ * \k + 10   ; j, and the next one
+    add   r24, r30
+    andi  r24, 31
+    sts   ev_act + EV_SZ * \k + 10, r24
+    ori   r30, lo8(fts_hc_dd + 32 * \k)
+    ldi   r31, hi8(fts_hc_dd + 32 * \k)
+    ld    r31, Z
+    subi  r31, -32                  ; dd + 32
+    lds   r24, ev_act + EV_SZ * \k + 8    ; q
+    brts  .Lhcw\k
+    mul   r31, r24
+    lds   r24, ev_act + EV_SZ * \k + 0    ; t -= P
+    sub   r24, r0
+    sbc   r22, r1
+    sbci  r23, 0
+.Lhcdt\k:
+    lds   r25, ev_act + EV_SZ * \k + 3    ; t += dt (which holds dt + 32 q)
+    add   r24, r25
+    sts   ev_act + EV_SZ * \k + 0, r24
+    lds   r24, ev_act + EV_SZ * \k + 4
+    adc   r22, r24
+    lds   r24, ev_act + EV_SZ * \k + 5
+    adc   r23, r24
+    pop   r31
+    pop   r30
+    pop   r1
+    pop   r0
+    rjmp  .Lset\k
+.Lhcw\k:
+    lds   r25, ev_act + EV_SZ * \k + 9
+    mul   r31, r25
+    mov   r30, r0
+    mov   r25, r1
+    mul   r31, r24
+    add   r1, r30
+    clr   r30                       ; (leaves the carry)
+    adc   r25, r30
+    lds   r24, ev_act + EV_SZ * \k + 0    ; t -= P
+    sub   r24, r0
+    sbc   r22, r1
+    sbc   r23, r25
+    rjmp  .Lhcdt\k
+.endif
     ; the next tick from the queue, if there is one
 .Lnext\k:
     lds   r24, ev_qt + \k
     lds   r25, ev_qh + \k
     cp    r24, r25
-    breq  .Lexit\k                  ; none: wait for the tick boundary
+    brne  2f
+    rjmp  .Lexit\k                  ; none: wait for the tick boundary (out of branch reach)
+2:
     push  r30
     push  r31
     mov   r30, r24
@@ -299,50 +356,6 @@ __asm__(R"(
     sts   fts_ev_late_steps + 1, r25
     sts   fts_ev_late_steps, r24
 1:  rjmp  .Lstep\k
-.if EV_HC
-    ; Harmonic compensation: the next step comes dt - dd[j] q after this one (fts_ev_out_t), as
-    ; dt + 32 q - (dd[j] + 32) q: the multiplication is unsigned, dd + 32 is 1..63. The product
-    ; P (17 bits) in r25:r1:r0. 41 cycles more than an evenly spaced step (2.6 us).
-.Lhcgo\k:
-    push  r0
-    push  r1
-    push  r30
-    push  r31
-    lds   r30, ev_act + EV_SZ * \k + 10   ; j, and the next one
-    add   r24, r30
-    andi  r24, 31
-    sts   ev_act + EV_SZ * \k + 10, r24
-    clr   r31
-    subi  r30, lo8(-(fts_hc_dd + 32 * \k))
-    sbci  r31, hi8(-(fts_hc_dd + 32 * \k))
-    ld    r31, Z
-    subi  r31, -32                  ; dd + 32
-    lds   r24, ev_act + EV_SZ * \k + 8    ; q
-    lds   r25, ev_act + EV_SZ * \k + 9
-    mul   r31, r25
-    mov   r30, r0
-    mov   r25, r1
-    mul   r31, r24
-    add   r1, r30
-    clr   r30                       ; (leaves the carry)
-    adc   r25, r30
-    lds   r24, ev_act + EV_SZ * \k + 0    ; t -= P
-    sub   r24, r0
-    sbc   r22, r1
-    sbc   r23, r25
-    lds   r25, ev_act + EV_SZ * \k + 3    ; t += dt (which holds dt + 32 q)
-    add   r24, r25
-    sts   ev_act + EV_SZ * \k + 0, r24
-    lds   r24, ev_act + EV_SZ * \k + 4
-    adc   r22, r24
-    lds   r24, ev_act + EV_SZ * \k + 5
-    adc   r23, r24
-    pop   r31
-    pop   r30
-    pop   r1
-    pop   r0
-    rjmp  .Lset\k
-.endif
 .endm
 
 EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
@@ -363,9 +376,9 @@ EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
     .section .text.__vector_18, "ax", @progbits
 .if EV_EFAST
 .Lbfull:                            ; (before the entry: in reach of the branches)
-    pop   r23
-    pop   r22
-    pop   r25
+    in    r23, 0x2b
+    in    r22, 0x2a
+    in    r25, 0x1e
     rjmp  .Lbslow
 .endif
     .global __vector_18
@@ -381,9 +394,9 @@ __vector_18:
     ; tick boundary, Z, and E steps closer together than EV_EZ_EARLY (a fast E move, batched).
     ; After any full entry an idle axis (n = 0) has nothing queued (ev_slow_axis takes a queued
     ; tick at once, after ev_plan_tick), and only a full entry queues: so Z with n = 0 is idle.
-    push  r25
-    push  r22
-    push  r23
+    out   0x1e, r25                 ; GPIOR0-2 as in the X / Y interrupts (interrupts stay off)
+    out   0x2a, r22
+    out   0x2b, r23
     in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare B outranks C only by
     andi  r24, 0x0a                 ; vector order): the full path, which lets it in after about
     brne  .Lbfull                   ; 2 us, rather than 7 us here
@@ -445,9 +458,9 @@ __vector_18:
 .Lbeset:                            ; both are far enough ahead (EV_BMARGIN, EV_EZ_EARLY)
     sts   0x8b, r25
     sts   0x8a, r24
-    pop   r23
-    pop   r22
-    pop   r25
+    in    r23, 0x2b
+    in    r22, 0x2a
+    in    r25, 0x1e
     pop   r24
     out   0x3f, r24
     pop   r24
@@ -580,7 +593,9 @@ EV_INLINE uint16_t ev_slow_axis(uint8_t a, uint8_t stepbit, uint16_t t_max)
         if (!e->n) {
             const uint8_t qt = ev_qt[a];
             if (qt == ev_qh[a]) return t_max;
-            *e = ev_q[a][qt];
+            // the fields E uses, one by one (a struct copy is a loop of 12 bytes, twice as long)
+            const fts_evax_t *q = &ev_q[a][qt];
+            e->t = q->t; e->dt = q->dt; e->n = q->n; e->dir = q->dir;
             ev_qt[a] = (qt + 1) & (EV_Q - 1);
             cli();                  // the step interrupts write this port too
             PORTL = (PORTL & (uint8_t)~bit) | (e->dir & bit); // its first step is still ahead
@@ -645,7 +660,8 @@ EV_INLINE uint8_t ev_queue(uint8_t a, const fts_ev_out_t *o, uint16_t t0)
     e->t = ((__uint24)t0 << 8) + (__uint24)o->t1[a];
     e->dt = (__uint24)o->dt[a]; e->n = o->n[a];
 #ifdef FTS_HARMONICS
-    if (a < FTS_HC_AXES && o->q[a]) { e->q = o->q[a]; e->j = o->j[a]; e->jinc = (o->dir & (1 << a)) ? 0xff : 1; }
+    // jinc: the step of j (mod 32), bit 6 set where q needs 16 bits (the X / Y interrupts)
+    if (a < FTS_HC_AXES && o->q[a]) { e->q = o->q[a]; e->j = o->j[a]; e->jinc = (uint8_t)(((o->dir & (1 << a)) ? 31 : 1) | (o->q[a] > 255 ? 0x40 : 0)); }
     else e->jinc = 0;
 #endif
     const uint8_t bit = ev_dirbit(a);
@@ -746,7 +762,9 @@ __attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
             ev_tick += FTS_TICK_COUNTS;
             ticked = 1;
         }
-        const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), ev_z_axis(tb, EV_Z_LEAD));
+        // (Z idle, its usual state: no call)
+        const uint16_t tz = (ev_act[2].n || ev_qt[2] != ev_qh[2]) ? ev_z_axis(tb, EV_Z_LEAD) : tb;
+        const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), tz);
         cli();
         OCR1B = nx;
         // Before power panic is let in again: a stop from it (it never returns here) must be able

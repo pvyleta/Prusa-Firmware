@@ -2,13 +2,17 @@ diff --git a/parts/Board.cpp b/parts/Board.cpp
 index 157a0b4..5fb8965 100644
 --- a/parts/Board.cpp
 +++ b/parts/Board.cpp
-@@ -546,7 +546,12 @@ namespace Boards {
+@@ -546,7 +546,16 @@ namespace Boards {
  				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
  			}
  			state = avr_run(m_pAVR);
 +			{ // stack low-water mark (CI): SPL/SPH live at data 0x5D/0x5E
 +				uint16_t sp = m_pAVR->data[0x5D] | (m_pAVR->data[0x5E] << 8);
-+				if (sp > 0x200 && sp < m_uiMinSP) m_uiMinSP = sp;
++				// not between the two halves of an SP write (gcc: out SPH, [out SREG,] out SPL), where SP
++				// is up to 256 B off for one or two instructions with interrupts off
++				const uint32_t pc = m_pAVR->pc;
++				auto outSPH = [&](uint32_t a) { return ((m_pAVR->flash[a] | (m_pAVR->flash[a + 1] << 8)) & 0xFE0F) == 0xBE0E; };
++				if (sp > 0x200 && sp < m_uiMinSP && !(pc >= 2 && outSPH(pc - 2)) && !(pc >= 4 && outSPH(pc - 4))) m_uiMinSP = sp;
 +			}
  		}
 +		std::cout << "STACK_MIN_SP 0x" << std::hex << m_uiMinSP << std::dec << '\n';

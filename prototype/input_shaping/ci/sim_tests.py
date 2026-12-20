@@ -48,7 +48,8 @@ and checks what can be checked without a printer:
     event builds hold the 1 ms tick (no time line shift);
   - curves as short G1 moves (issue 131), as a slicer writes them with arc fitting off, printed from the
     SD card with MZV, tone cancelling and PA: r30 in 1.73 mm moves, r10 in 1 mm and r3 in 0.3 mm moves keep
-    the speed the CPU and the jerk limit allow (at least 145, 105 and 42 mm/s) and end where they should;
+    the speed the CPU and the joint limit (junction deviation) allow (at least 145, 100 and 42 mm/s) and end
+    where they should;
   - unusual motion (issue 131): sharp corners, reversals, tiny and zero-length moves, circles of
     r 2 to 50, an arc into a stop, a spiral of 0.2 mm moves, S-curves, slow then fast, retracts: FTS
     with no shaper follows the stock XY path within one step, the daily build with MZV, tone cancelling
@@ -1042,7 +1043,7 @@ def main():
                 if b1 - b0 > 0.5 and abs(sx - 2 * rad) < 1.0 and abs(sy - 2 * rad) < 1.0: best = (b0, b1)
             if best is None:
                 bad.append('r%d: set not found' % rad); continue
-            ts = np.linspace(best[0] + 0.3 * (best[1] - best[0]), best[1] - 0.3 * (best[1] - best[0]), 400)
+            ts = np.linspace(best[0] + 0.2 * (best[1] - best[0]), best[1] - 0.2 * (best[1] - best[0]), 1000)
             x = V.position(r, 'X', ts) / V.SPM['X']; y = V.position(r, 'Y', ts) / V.SPM['Y']
             v = np.hypot(np.diff(x), np.diff(y)).sum() / (ts[-1] - ts[0])
             got.append('r%d %.0f/%d' % (rad, v, cmd))

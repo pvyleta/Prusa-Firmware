@@ -294,5 +294,13 @@ rs=$(echo "$rs" | grep -E '^(sweep|sensor stops|resonance sweep|shaper choice|FA
 echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"; echo "$bx"
 echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Producer with FTS_EXCITE: $(echo "$bx" | tr '\n' ' ')" >> "$sum"
 
+# 14. planner square root (Firmware/fast_sqrt.c): host model = correctly rounded sqrtf() for every
+#    mantissa and exponent parity; the AVR code in simavr = avr-libc's sqrt(), bit for bit.
+fs=$(make -s fast_sqrt_test 2>&1) || fail=1
+fs=$(echo "$fs" | grep -v Loaded)
+echo "== planner square root"; echo "$fs"
+echo "$fs" | grep -q "^P$" || { echo "FAIL fast_sqrt"; fail=1; }
+echo "" >> "$sum"; echo "Planner square root: $(echo "$fs" | grep -v '^P$' | tr '\n' ' ')" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
