@@ -46,6 +46,9 @@ and checks what can be checked without a printer:
     passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on fineharm and
     daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
     event builds hold the 1 ms tick (no time line shift);
+  - curves as short G1 moves (issue 131), as a slicer writes them with arc fitting off, printed from the
+    SD card with MZV, tone cancelling and PA: r30 in 1.73 mm moves, r10 in 1 mm and r3 in 0.3 mm moves keep
+    the speed the CPU and the jerk limit allow (at least 145, 105 and 42 mm/s) and end where they should;
   - unusual motion (issue 131): sharp corners, reversals, tiny and zero-length moves, circles of
     r 2 to 50, an arc into a stop, a spiral of 0.2 mm moves, S-curves, slow then fast, retracts: FTS
     with no shaper follows the stock XY path within one step, the daily build with MZV, tone cancelling
@@ -162,6 +165,8 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
 # that mask the temperature interrupts the most).
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)']
+# curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
+RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
 for b in ('stock',) + VARIANTS:
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
 for b in ('stock', 'fineharm', 'eventharm'):
@@ -182,7 +187,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1008,6 +1013,35 @@ def main():
         bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
         check('arc', '%s: r30 circles at 150 mm/s with E and M594%s' % (n, ' and LA' if n.endswith('la') else ''), not bad,
               '; '.join(bad) or '%.3f s per circle (1.26 as commanded), ends at X95 Y105' % per)
+
+    # --- curves as short G1 moves from the SD card (issue 131): speed in the middle of each set of circles ---
+    # (r, commanded mm/s, at least mm/s): r30 in 1.73 mm moves is not limited by the CPU, r10 in 1 mm moves
+    # by the planner's jerk limit (~110), r3 in 0.3 mm moves (200 a second) by the CPU. Before issue 131:
+    # 150 / 89 / 39 mm/s.
+    if 'daily_tiny' in done:
+        r = vcd('daily_tiny'); L = log('daily_tiny')
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        g = np.where(np.diff(t) > 0.1)[0]
+        blocks = [(t[a], t[b]) for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))]
+        got, bad = [], []
+        for rad, cmd, need in ((30, 150, 145), (10, 150, 105), (3, 60, 42)):
+            best = None
+            for b0, b1 in blocks:
+                # a set of circles: X and Y both span the diameter
+                ts = np.linspace(b0, b1, 400)
+                sx = np.ptp(V.position(r, 'X', ts)) / V.SPM['X']; sy = np.ptp(V.position(r, 'Y', ts)) / V.SPM['Y']
+                if b1 - b0 > 0.5 and abs(sx - 2 * rad) < 1.0 and abs(sy - 2 * rad) < 1.0: best = (b0, b1)
+            if best is None:
+                bad.append('r%d: set not found' % rad); continue
+            ts = np.linspace(best[0] + 0.3 * (best[1] - best[0]), best[1] - 0.3 * (best[1] - best[0]), 400)
+            x = V.position(r, 'X', ts) / V.SPM['X']; y = V.position(r, 'Y', ts) / V.SPM['Y']
+            v = np.hypot(np.diff(x), np.diff(y)).sum() / (ts[-1] - ts[0])
+            got.append('r%d %.0f/%d' % (rad, v, cmd))
+            if v < need: bad.append('r%d at %.1f mm/s (want >= %d)' % (rad, v, need))
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        if end != [('20.00', '20.00')]: bad.append('ends at %s (want X20 Y20)' % end)
+        check('arc', 'daily_tiny: curves in short G1 moves from SD, speed', not bad,
+              '; '.join(bad) or 'mm/s reached / commanded: ' + ', '.join(got))
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)
