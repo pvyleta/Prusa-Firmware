@@ -302,5 +302,13 @@ echo "== planner square root"; echo "$fs"
 echo "$fs" | grep -q "^P$" || { echo "FAIL fast_sqrt"; fail=1; }
 echo "" >> "$sum"; echo "Planner square root: $(echo "$fs" | grep -v '^P$' | tr '\n' ' ')" >> "$sum"
 
+# 15. bed calibration fit (Firmware/mesh_bed_calibration.cpp, XYZ calibration): the fit, made
+#     smaller, gives the result, skew matrix, offset and stored skew of the fit before, bit for bit,
+#     for 24 simulated measurements of the MK3S calibration points (prototype/bedfit/run.sh, ~30 s).
+bf=$(../bedfit/run.sh 2>&1) || fail=1
+bf=$(echo "$bf" | grep -v Loaded)
+echo "== bed calibration fit"; echo "$bf"
+echo "" >> "$sum"; echo "Bed calibration fit: $(echo "$bf" | grep '^bed fit:' | head -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
