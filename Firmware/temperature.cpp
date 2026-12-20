@@ -243,6 +243,8 @@ static void temp_runaway_check(uint8_t _heater_id, float _target_temperature, fl
 static void temp_runaway_stop(bool isPreheat, bool isBed);
 #endif
 
+static void cooldown(float temp);
+
 // WARNING: the following function has been marked noinline to avoid a GCC 4.9.2 LTO
 //          codegen bug causing a stack overwrite issue in process_commands()
 void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycles)
@@ -283,6 +285,35 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
         }
 
   SERIAL_ECHOLNPGM("PID Autotune start");
+
+#ifdef PID_AUTOTUNE_COOLDOWN
+  if (extruder >= 0) {
+    // The rise check below needs the heater to move the temperature by 5 C in the first 20 s. From a
+    // hot start the heater stays off and the check trips: cool down first, like the thermal model
+    // calibration does. The check itself is unchanged.
+    int16_t cool_limit = (int16_t)temp - PID_AUTOTUNE_COOLDOWN;
+    if (cool_limit < 50) cool_limit = 50;
+    if (current_temperature[extruder] >= cool_limit) {
+      target_temperature[extruder] = 0;
+      soft_pwm[extruder] = 0; // pid_tuning_finished is false: the PID no longer drives the heater
+      SERIAL_ECHOLNPGM("PID Autotune: cooling down");
+      lcd_setstatuspgm(_T(MSG_COOLDOWN));
+      cooldown(cool_limit);
+      if (get_temp_error()) {
+        pid_tuning_finished = true;
+        pid_cycle = 0;
+        return;
+      }
+      lcd_setstatuspgm(_T(MSG_PID_RUNNING));
+      // start the timers (and the rise check's first sample) now, not before the cool-down
+      temp_millis = t1 = t2 = _millis();
+#if (defined(EXTRUDER_0_AUTO_FAN_PIN) && EXTRUDER_0_AUTO_FAN_PIN > -1)
+      extruder_autofan_last_check = temp_millis;
+#endif
+      input = current_temperature[extruder];
+    }
+  }
+#endif
 
   if (extruder<0)
   {
@@ -538,6 +569,47 @@ bool get_temp_error()
 }
 
 void handle_temp_error();
+
+// Hotend cool-down, shared by PID autotune (from a hot start) and the thermal model calibration.
+
+// set current fan speed for both front/backend
+static __attribute__((noinline)) void set_fan_speed(uint8_t fan_speed)
+{
+    // reset the fan measuring state due to missing hysteresis handling on the checking side
+    resetFanCheck();
+
+    fanSpeed = fan_speed;
+#ifdef FAN_SOFT_PWM
+    fanSpeedSoftPwm = fan_speed;
+#endif
+}
+
+static void waiting_handler()
+{
+    manage_heater();
+    host_keepalive();
+    host_autoreport();
+    checkFans();
+    lcd_update(0);
+}
+
+static void cooldown(float temp)
+{
+    uint8_t old_speed = fanSpeed;
+    set_fan_speed(255);
+    while(current_temperature[0] >= temp) {
+        if(temp_error_state.v) break;
+#ifdef THERMAL_MODEL
+        float ambient = current_temperature_ambient + thermal_model::data.Ta_corr;
+        if(current_temperature[0] < (ambient + TEMP_HYSTERESIS)) {
+            // do not get stuck waiting very close to ambient temperature
+            break;
+        }
+#endif
+        waiting_handler();
+    }
+    set_fan_speed(old_speed);
+}
 
 void manage_heater()
 {
@@ -2367,27 +2439,6 @@ void thermal_model_save_settings()
 
 namespace thermal_model_cal {
 
-// set current fan speed for both front/backend
-static __attribute__((noinline)) void set_fan_speed(uint8_t fan_speed)
-{
-    // reset the fan measuring state due to missing hysteresis handling on the checking side
-    resetFanCheck();
-
-    fanSpeed = fan_speed;
-#ifdef FAN_SOFT_PWM
-    fanSpeedSoftPwm = fan_speed;
-#endif
-}
-
-static void waiting_handler()
-{
-    manage_heater();
-    host_keepalive();
-    host_autoreport();
-    checkFans();
-    lcd_update(0);
-}
-
 static void wait(unsigned ms)
 {
     unsigned long mark = _millis() + ms;
@@ -2403,22 +2454,6 @@ static void __attribute__((noinline)) wait_temp()
         if(temp_error_state.v) break;
         waiting_handler();
     }
-}
-
-static void cooldown(float temp)
-{
-    uint8_t old_speed = fanSpeed;
-    set_fan_speed(255);
-    while(current_temperature[0] >= temp) {
-        if(temp_error_state.v) break;
-        float ambient = current_temperature_ambient + thermal_model::data.Ta_corr;
-        if(current_temperature[0] < (ambient + TEMP_HYSTERESIS)) {
-            // do not get stuck waiting very close to ambient temperature
-            break;
-        }
-        waiting_handler();
-    }
-    set_fan_speed(old_speed);
 }
 
 static uint16_t record(uint16_t samples = REC_BUFFER_SIZE) {
@@ -2672,7 +2707,7 @@ void thermal_model_autotune(int16_t temp, bool selftest)
         sprintf_P(tm_message, PSTR("TM: calibr. failed!"));
         lcd_setstatus_serial(tm_message);
         if(temp_error_state.v)
-            thermal_model_cal::set_fan_speed(255);
+            set_fan_speed(255);
 
         // show calibrated values before overwriting them
         thermal_model_report_settings();
@@ -2684,7 +2719,7 @@ void thermal_model_autotune(int16_t temp, bool selftest)
     } else {
         calibration_status_set(CALIBRATION_STATUS_THERMAL_MODEL);
         lcd_setstatuspgm(MSG_WELCOME);
-        thermal_model_cal::set_fan_speed(0);
+        set_fan_speed(0);
         thermal_model_set_enabled(orig_enabled);
         thermal_model_report_settings();
     }
