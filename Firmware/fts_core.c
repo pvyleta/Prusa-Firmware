@@ -38,8 +38,31 @@ static inline __attribute__((always_inline)) uint32_t fts_mul16(uint16_t a, uint
             : "=&r"(r) : "r"(a), "r"(b));
     return r;
 }
+// a * b, 8 x 16 -> 24 bits, unsigned: two MUL (gcc widens it to 16 x 16 or 24 x 24 bits)
+static inline __attribute__((always_inline)) uint32_t fts_mul8x16(uint8_t a, uint16_t b)
+{
+    uint32_t r;
+    __asm__("mul  %1, %A2\n\t"
+            "movw %A0, r0\n\t"
+            "mul  %1, %B2\n\t"
+            "clr  %C0\n\t"
+            "clr  %D0\n\t"
+            "add  %B0, r0\n\t"
+            "adc  %C0, r1\n\t"
+            "clr  r1"
+            : "=&r"(r) : "r"(a), "r"(b));
+    return r;
+}
+// x << 1, written out: gcc -Os makes a loop of a constant shift of 16 bits by more than one place
+static inline __attribute__((always_inline)) uint16_t fts_shl1(uint16_t x)
+{
+    __asm__("lsl %A0\n\trol %B0" : "+r"(x));
+    return x;
+}
 #else
 static inline uint32_t fts_mul16(uint16_t a, uint16_t b) { return (uint32_t)a * b; }
+static inline uint32_t fts_mul8x16(uint8_t a, uint16_t b) { return (uint32_t)a * b; }
+static inline uint16_t fts_shl1(uint16_t x) { return (uint16_t)(x << 1); }
 #endif
 
 #ifndef FTS_STEPPER
@@ -71,6 +94,7 @@ static struct {
     uint16_t adv8;                 // dominant axis: 1/256 steps made in the tick being built
     uint8_t  fprev;                // dominant axis: fraction of a step (x/256) already counted in
     uint8_t  pfrac[FTS_NUM_AXIS];  // fraction of a step (x/256) fts_gen_position leaves out
+    uint8_t  full, part;           // bit per axis: it makes every step of the block / some of them
 } gen;
 
 // What the generator made in the tick being built, per axis, in 1/256 step.
@@ -108,11 +132,39 @@ static uint32_t gen_ratio(uint32_t st, uint32_t cnt)
         // nearly always: 16 bit arithmetic is much cheaper on the AVR
         uint16_t r = (uint16_t)st;
         const uint16_t c = (uint16_t)cnt;
+#ifdef __AVR__
+        // the same loop written out: the quotient bits go in inverted through the carry
+        // (about 14 cycles a bit, where gcc takes about 22)
+        uint8_t i;
+        __uint24 qi;
+        __asm__("ldi  %[i], 24\n"
+                "1:\n\t"
+                "lsl  %A[r]\n\t"
+                "rol  %B[r]\n\t"
+                "brcs 2f\n\t"          // the top bit was set: r >= c
+                "cp   %A[r], %A[c]\n\t"
+                "cpc  %B[r], %B[c]\n\t"
+                "brcs 3f\n"             // r < c: bit 0 (carry set)
+                "2:\n\t"
+                "sub  %A[r], %A[c]\n\t"
+                "sbc  %B[r], %B[c]\n\t"
+                "clc\n"                 // bit 1 (carry clear)
+                "3:\n\t"
+                "rol  %A[q]\n\t"
+                "rol  %B[q]\n\t"
+                "rol  %C[q]\n\t"
+                "dec  %[i]\n\t"
+                "brne 1b"
+                : [r] "+r"(r), [q] "=&r"(qi), [i] "=&d"(i)
+                : [c] "r"(c));
+        q = (uint32_t)(__uint24)~qi;
+#else
         for (uint8_t i = 24; i; --i) {
             const uint8_t top = (uint8_t)(r >> 15);
             r <<= 1; q <<= 1;
             if (top || r >= c) { r -= c; q |= 1; }
         }
+#endif
     } else {
         uint32_t r = st;
         for (uint8_t i = 24; i; --i) {
@@ -126,17 +178,18 @@ static uint32_t gen_ratio(uint32_t st, uint32_t cnt)
 // One axis of gen_share(), inlined with a constant axis.
 static inline __attribute__((always_inline)) void gen_share_axis(const uint8_t a, const fts_block_t *b, uint16_t dp, uint8_t dirs)
 {
-    const uint32_t st = b->steps[a];
-    if (!st) return;
+    (void)b;
+    const uint8_t bit = (uint8_t)(1 << a);
     uint16_t v;
-    if (st == b->step_event_count) {
+    if (gen.full & bit) {
         v = dp;
     } else {
+        if (!(gen.part & bit)) return;
         // dp * ratio / 2^24, the lowest ratio byte only roughly: what gets lost here is
         // less than 1/65536 of 1/256 step per tick and comes out at the block end.
         const uint32_t ra = gen.ratio[a];
         uint32_t m = fts_mul16(dp, (uint16_t)(ra >> 8));
-        m += (uint16_t)(((uint32_t)dp * (uint8_t)ra) >> 8);
+        m += (uint16_t)(fts_mul8x16((uint8_t)ra, dp) >> 8);
         m += gen.carry[a];
         gen.carry[a] = (uint16_t)m;
         v = (uint16_t)(m >> 16);
@@ -205,13 +258,17 @@ static uint8_t gen_load_block(void)
     gen.frac = 0;
     gen.adv8 = 0;
     gen.fprev = 0;
+    uint8_t full = 0, part = 0;
     for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
         const uint32_t st = b->steps[a];
         gen.rem[a] = (uint16_t)st << 8;
         gen.carry[a] = 0;
         // an axis that makes every step of the block needs no ratio (see gen_share)
-        if (st && st != b->step_event_count) gen.ratio[a] = gen_ratio(st, b->step_event_count);
+        if (!st) continue;
+        if (st == b->step_event_count) full |= (uint8_t)(1 << a);
+        else { part |= (uint8_t)(1 << a); gen.ratio[a] = gen_ratio(st, b->step_event_count); }
     }
+    gen.full = full; gen.part = part;
     gen.phase = PH_ACC;
     gen.phase_left = b->accelerate_until;
     if (!gen.phase_left) gen_next_phase();
@@ -331,6 +388,40 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
     // 16 bit, and 8 x 8 bit multiplies are what the AVR has in hardware.
     uint16_t lo = fir_rem[a];  // sum of vl * w, at most 255 * 256 + 255
     int16_t  hi = 0;           // sum of vh * w, at most 128 * 256 either way
+#ifdef __AVR__
+    // the same loop written out (27 cycles a tap, gcc's takes 34)
+    {
+        const fts_tap_t *t = tp;
+        uint8_t ix, vl, vh, w;
+        const int16_t *x;
+        __asm__ volatile(
+            "1:\n\t"
+            "ld    %[ix], Z+\n\t"          // delay
+            "neg   %[ix]\n\t"
+            "add   %[ix], %[h]\n\t"        // h - delay
+            "andi  %[ix], %[mask]\n\t"
+            "lsl   %[ix]\n\t"
+            "movw  %A[x], %A[hb]\n\t"
+            "add   %A[x], %[ix]\n\t"
+            "adc   %B[x], __zero_reg__\n\t"
+            "ld    %[vl], X+\n\t"
+            "ld    %[vh], X\n\t"
+            "ld    %[w], Z+\n\t"           // weight
+            "mul   %[vl], %[w]\n\t"
+            "add   %A[lo], r0\n\t"
+            "adc   %B[lo], r1\n\t"
+            "mulsu %[vh], %[w]\n\t"
+            "add   %A[hi], r0\n\t"
+            "adc   %B[hi], r1\n\t"
+            "clr   __zero_reg__\n\t"
+            "dec   %[nt]\n\t"
+            "brne  1b"
+            : [t] "+z"(t), [x] "=&x"(x), [ix] "=&d"(ix), [vl] "=&r"(vl), [vh] "=&a"(vh), [w] "=&a"(w),
+              [lo] "+r"(lo), [hi] "+r"(hi), [nt] "+r"(nt)
+            : [hb] "r"(hb), [h] "r"(h), [mask] "M"(FTS_HIST - 1)
+            : "memory");
+    }
+#else
     do {
         const int16_t v = hb[(uint8_t)(h - tp->delay) & (FTS_HIST - 1)];
         const uint8_t w = tp->weight;
@@ -338,6 +429,7 @@ static __attribute__((noinline)) int16_t fir_axis(uint8_t a, uint8_t h)
         hi += fts_mulsu((int8_t)(v >> 8), w);
         ++tp;
     } while (--nt);
+#endif
     // The sum is in 1/65536 step. Hand on whole 1/256 steps and keep the rest for the next
     // tick: nothing is lost, the step count stays exact.
     fir_rem[a] = (uint8_t)lo;
@@ -400,6 +492,7 @@ void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
 // step count is not changed, whatever K was on the way.
 // ------------------------------------------------------------------------------------------
 static uint8_t  pa_flag[FTS_HIST / 8];      // bit per tick in the delay line: E of that tick is advanced
+static const uint8_t pa_bit[8] PROGMEM = {1, 2, 4, 8, 16, 32, 64, 128};
 static uint8_t  pa_win_lo = 0, pa_win_hi = 1; // window: delays pa_win_lo .. pa_win_hi - 1
 static uint16_t pa_k;                       // K in 1/10000 s
 static uint32_t pa_k_win;                   // K[ticks] / L in 1/256
@@ -436,7 +529,7 @@ static void pa_window(uint8_t c)
 static inline uint16_t pa_e_at(uint8_t i)
 {
     i &= FTS_HIST - 1;
-    if (!(pa_flag[i >> 3] & (uint8_t)(1 << (i & 7)))) return 0;
+    if (!(pa_flag[i >> 3] & (uint8_t)pgm_read_byte(&pa_bit[i & 7]))) return 0;
     const int16_t v = hist_e[i];
     return v > 0 ? (uint16_t)v : 0;
 }
@@ -593,8 +686,9 @@ uint8_t fts_produce(void)
     uint8_t h = (hist_head + 1) & (FTS_HIST - 1);
     hist_head = h;
     // With K = 0 nothing is marked, so the window stays empty and the advance costs nothing.
-    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= (uint8_t)(1 << (h & 7)); pa_live = pa_win_hi + 1; }
-    else { pa_flag[h >> 3] &= (uint8_t)~(1 << (h & 7)); if (pa_live) --pa_live; }
+    const uint8_t hbit = (uint8_t)pgm_read_byte(&pa_bit[h & 7]); // (1 << (h & 7) is a loop on the AVR)
+    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= hbit; pa_live = pa_win_hi + 1; }
+    else { pa_flag[h >> 3] &= (uint8_t)~hbit; if (pa_live) --pa_live; }
     fts_seg_t *s = &segq[head];
     uint8_t dir = 0;
     // the four axes written out (a loop keeps its pointers on the stack)
@@ -804,14 +898,17 @@ static const uint16_t ev_rec[257] PROGMEM = {
     33026, 32961, 32897, 32832, 32768,
 };
 
-// 125 * 2^s, s = 3..9
-static const uint16_t ev_k125[7] PROGMEM = {1000, 2000, 4000, 8000, 16000, 32000, 64000};
+// 125 * 2^s and 125 * 2^(s - 3), s = 3..9
+static const uint16_t ev_k125[7][2] PROGMEM = {
+    {1000, 125}, {2000, 250}, {4000, 500}, {8000, 1000}, {16000, 2000}, {32000, 4000}, {64000, 8000}};
 
 // r with 1/m = r * 2^s / 2^31 for m shifted left s places (top bit set), r 16 bits: table and
 // linear interpolation, relative error about 2e-6. No division.
 static inline __attribute__((always_inline)) uint16_t ev_recip_norm(uint16_t m)
 {
-    const uint8_t i = (uint8_t)(m >> 7);           // 256..511 -> 0..255 after the top bit
+    // (m >> 7 through fts_shl1: gcc 15.3 makes "lsl lo; mov; rol" of a 16 bit shift right by 7
+    // into another register and shifts m's own low byte with it, which f below still needs)
+    const uint8_t i = (uint8_t)(fts_shl1(m) >> 8); // 256..511 -> 0..255 after the top bit
     const uint8_t f = (uint8_t)m & 0x7F;
     const uint16_t a = pgm_read_word(&ev_rec[i]);
     const uint16_t b = pgm_read_word(&ev_rec[i + 1]);
@@ -861,22 +958,23 @@ static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
     if (m < 64) { ev_times_slow(m, c, t1, dt); return; }
     if (m >= 8192) { ev_times_wide(m, c, t1, dt); return; }
     // normalise: s = 3..9 places, in at most three steps (no loop: gcc makes a library call of it)
-    uint8_t s = 3;
-    m <<= 3;
-    if (!(m & 0xF000)) { m <<= 4; s += 4; }
-    if (!(m & 0xC000)) { m <<= 2; s += 2; }
-    if (!(m & 0x8000)) { m <<= 1; s += 1; }
-    const uint16_t k = pgm_read_word(&ev_k125[s - 3]);
+    // (s counts from 0 here, 3 below the s of the comment above)
+    uint8_t s = 0;
+    if (!(m & 0x1E00)) { m <<= 7; s = 4; } // (gcc: a byte move and a shift right)
+    else m = fts_shl1(fts_shl1(fts_shl1(m)));
+    if (!(m & 0xC000)) { m = fts_shl1(fts_shl1(m)); s += 2; }
+    if (!(m & 0x8000)) { m = fts_shl1(m); s += 1; }
+    const uint16_t k = pgm_read_word(&ev_k125[s][0]);
+    const uint16_t k8 = pgm_read_word(&ev_k125[s][1]);
     const uint16_t r = ev_recip_norm(m);
     // dt = r * 1000 >> (14 - s) = r k >> 11 = r (k / 8) >> 8 (k / 8 is whole from s = 3 on)
-    *dt = (ev_u24)(fts_mul16(r, (uint16_t)(k >> 3)) >> 8);
+    *dt = (ev_u24)(fts_mul16(r, k8) >> 8);
     // t1 = ((y >> 7) * 125) >> (16 - s) = z k >> 16 with z = y >> 7 (22 bits), in two parts
     const uint32_t y2 = fts_mul16((uint16_t)(4096 - c), r) << 1;
     const uint16_t zl = (uint16_t)(y2 >> 8);
     const uint8_t zh = (uint8_t)(y2 >> 24);
     const uint16_t lo = (uint16_t)(fts_mul16(zl, k) >> 16);
-    const uint16_t h0 = (uint16_t)(zh * (uint8_t)k), h1 = (uint16_t)(zh * (uint8_t)(k >> 8));
-    *t1 = (uint32_t)lo + h0 + ((uint32_t)h1 << 8);
+    *t1 = (uint32_t)lo + fts_mul8x16(zh, k);
 }
 
 // An axis without the harmonic compensation, one tick at magnitude m from phase c (< 4096): the
@@ -972,7 +1070,11 @@ static inline __attribute__((always_inline)) uint8_t ev_hc_axis(uint8_t a, uint1
     }
     // the step interrupt: dd * q with q = g dt / 4096 (n >= 3 needs m >= 258: dt < 2^19)
     // (g dt < 2^23: 24 bits; the shifts by 12 and 5 as byte moves and 16 bit shifts)
-    const uint16_t q = ev_shr4((uint16_t)((ev_u24)((ev_u24)(uint8_t)g * (ev_u24)o->dt[a] + 2048) >> 8));
+    // (g dt modulo 2^24 as 8 x 16 and 8 x 8 bits: gcc calls a 24 x 24 bit multiplication)
+    const uint32_t dta = o->dt[a];
+    const ev_u24 gdt = (ev_u24)fts_mul8x16((uint8_t)g, (uint16_t)dta)
+                       + ((ev_u24)(uint8_t)((uint8_t)g * (uint8_t)(dta >> 16)) << 16);
+    const uint16_t q = ev_shr4((uint16_t)((ev_u24)(gdt + 2048) >> 8));
     o->q[a] = q;
     o->j[a] = j;
     o->dt[a] += (uint16_t)(q << 5);

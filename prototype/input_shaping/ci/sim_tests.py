@@ -47,7 +47,7 @@ and checks what can be checked without a printer:
     daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
     event builds hold the 1 ms tick (no time line shift);
   - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves,
-    on the daily build with tone cancelling: each takes at most ARC_MAX seconds (the main loop plans
+    on the daily build with tone cancelling, without and with linear advance (M900 K0.05): each takes at most ARC_MAX seconds (the main loop plans
     the moves fast enough that the planner hardly stretches them) and the print ends where it should;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
@@ -144,8 +144,11 @@ RUNS = {
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
+    'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
 }
-ARC_MAX = 1.60                 # s per r = 30 circle at 150 mm/s (1.26 s as commanded; 1.77 s before issue 131)
+# s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
+# Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
+ARC_MAX = 1.36
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
@@ -918,8 +921,9 @@ def main():
                   % (sp['X'], sp['Y'], extent(r, 'X'), extent(r, 'Y'), ', after the passes %d late steps, %d time line shifts' % reps[-1] if reps else ''))
 
     # --- arcs at speed (issue 131): time of the five circles in the step trace, end position ---
-    if 'daily_arc' in done:
-        r = vcd('daily_arc'); L = log('daily_arc')
+    for n in ('daily_arc', 'daily_arcla'):
+        if n not in done: continue
+        r = vcd(n); L = log(n)
         t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
         g = np.where(np.diff(t) > 0.15)[0]
         blocks = list(zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]])))
@@ -928,7 +932,7 @@ def main():
         end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
         bad = [] if 0 < per <= ARC_MAX else ['%.3f s per circle (want <= %.2f)' % (per, ARC_MAX)]
         bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
-        check('arc', 'daily_arc: r30 circles at 150 mm/s with E and M594', not bad,
+        check('arc', '%s: r30 circles at 150 mm/s with E and M594%s' % (n, ' and LA' if n.endswith('la') else ''), not bad,
               '; '.join(bad) or '%.3f s per circle (1.26 as commanded), ends at X95 Y105' % per)
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
