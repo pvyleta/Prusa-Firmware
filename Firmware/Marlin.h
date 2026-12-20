@@ -87,7 +87,10 @@ void fts_shaper_print();
 #define CO_MAX 32
 extern uint8_t co_count;   // objects announced or seen in this print
 extern bool co_skip;       // the current object is cancelled: G0-G3 moves are skipped
+extern int8_t co_current;  // object of the commands being read (M486 S), -1 none
 void co_reset();
+// Pause / crash: the file is read again from the oldest planned move, so the object goes back to that move's
+void co_rewind();
 bool co_cancelled_get(uint8_t obj);
 void co_cancelled_set(uint8_t obj, bool cancelled);
 #ifdef FTS_EXCITE

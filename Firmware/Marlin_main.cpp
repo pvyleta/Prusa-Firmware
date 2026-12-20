@@ -1771,6 +1771,9 @@ void loop()
 	}
 	else if (usb_timer.expired(USB_TIMER_TIMEOUT)) { //just need to check if it expired. Nothing else is needed to be done.
         SetPrinterState(PrinterState::HostPrintingFinished); //set printer state to show LCD menu after finished SD print
+#ifdef FTS_STEPPER
+        co_reset(); // the next print must not skip objects of this one
+#endif
 	}
 
 #ifdef PRUSA_M28
@@ -2394,7 +2397,7 @@ static inline void gcode_M594() {
 // (only F is kept), so the next object starts from where the last printed move ended.
 uint8_t co_count;
 bool co_skip;
-static int8_t co_current = -1;
+int8_t co_current = -1;
 static uint32_t co_cancelled;
 
 static void co_update() {
@@ -2406,6 +2409,11 @@ void co_reset() {
     co_current = -1;
     co_cancelled = 0;
     co_skip = false;
+}
+
+void co_rewind() {
+    if (blocks_queued()) co_current = block_buffer[block_buffer_tail].co_obj;
+    co_update();
 }
 
 bool co_cancelled_get(uint8_t obj) {
@@ -2428,9 +2436,10 @@ static void co_skip_move() {
     }
 }
 
-static int16_t co_value() {
+static int8_t co_value() {
     // a negative or out-of-range index never matches an object
-    return (int16_t)code_value_long();
+    const long v = code_value_long();
+    return (v >= 0 && v < CO_MAX) ? (int8_t)v : -1;
 }
 
 static void gcode_M486() {
@@ -2444,17 +2453,16 @@ static void gcode_M486() {
     }
     if (code_seen('T')) {
         co_reset();
-        int16_t n = co_value();
+        const long n = code_value_long();
         co_count = n < 0 ? 0 : n > CO_MAX ? CO_MAX : n;
     }
     if (code_seen('S')) {
-        int16_t n = co_value();
-        co_current = (n >= 0 && n < CO_MAX) ? n : -1;
-        if (co_current >= co_count) co_count = co_current + 1;
+        co_current = co_value();
+        if (co_current >= (int8_t)co_count) co_count = co_current + 1;
     }
     if (code_seen('C') && co_current >= 0) co_cancelled_set(co_current, true);
-    if (code_seen('P')) co_cancelled_set(co_value(), true);
-    if (code_seen('U')) co_cancelled_set(co_value(), false);
+    if (code_seen('P')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, true); }
+    if (code_seen('U')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, false); }
     co_update();
 }
 #endif //FTS_STEPPER
@@ -4772,7 +4780,7 @@ void process_commands()
         uint16_t start_segment_idx = restore_interrupted_gcode();
         get_coordinates(); // For X Y Z E F
 #ifdef FTS_STEPPER
-        if (co_skip) { co_skip_move(); break; }
+        if (co_skip && !saved_printing) { co_skip_move(); break; } // not the firmware's own pause moves
 #endif
 
 		if (total_filament_used > ((current_position[E_AXIS] - destination[E_AXIS]) * 100)) { //protection against total_filament_used overflow
@@ -4832,7 +4840,7 @@ void process_commands()
         relative_mode=relative_mode_backup;
 #endif
 #ifdef FTS_STEPPER
-        if (co_skip) { co_skip_move(); break; }
+        if (co_skip && !saved_printing) { co_skip_move(); break; } // not the firmware's own pause moves
 #endif
 
         offset[0] = code_seen('I') ? code_value() : 0.f;
@@ -10881,6 +10889,9 @@ void save_print_file_state() {
     uint8_t nlines;
     uint16_t sdlen_cmdqueue;
     uint16_t sdlen_planner;
+#ifdef FTS_STEPPER
+    co_rewind(); // before the planner is cleared: the file is read again from its oldest move
+#endif
 
     if (card.sdprinting) {
         saved_sdpos = sdpos_atomic; //atomic sd position of last command added in queue
