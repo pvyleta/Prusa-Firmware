@@ -21,8 +21,9 @@ Details and what does not combine: [Build options and combinations](build-option
 The printer calls itself "Prusa i3 MK3.5ish" (status screen, `M115` `MACHINE_TYPE`). It still starts with
 "Prusa i3 MK3", which custom G-code or host scripts may match. A blank EEPROM and one from earlier builds of
 this fork ("Prusa i3 MK3S 0.9" or "Prusa i3 MK3S PRO") get the new name at the next start. A printer coming from stock
-firmware keeps its stored "Prusa i3 MK3S" in `M115`, and a name you set yourself is kept. Use PrusaSlicer's
-Original Prusa MK3.5 printer profile with binary G-code turned off; the stock MK3S profiles work too.
+firmware keeps its stored "Prusa i3 MK3S" in `M115`, and a name you set yourself is kept. With the release build
+(`FTS_STEPPER`), use PrusaSlicer's Original Prusa MK3.5 printer profile with binary G-code turned off; the stock
+MK3S profiles work too. Builds without `FTS_STEPPER` don't understand the MK3.5 G-code: use the MK3S profile there.
 
 ## Building
 

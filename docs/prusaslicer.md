@@ -4,6 +4,10 @@ title: PrusaSlicer profile
 
 # PrusaSlicer printer profile
 
+**Recommended:** pick PrusaSlicer's stock *Original Prusa MK3.5* printer and untick *Printer Settings > General >
+Supports binary G-code*. Prusa's MK3.5 print and filament profiles then work as they are (release build,
+`FTS_STEPPER`). The bundle described below is optional and is not part of the releases.
+
 The firmware prints G-code from the stock *Original Prusa i3 MK3S & MK3S+* profile as before. The
 fork's own printer profile is based on Prusa's **MK3.5** instead: the MK3.5 is the same frame, extruder
 and hotend as the MK3S+ with a 32-bit board and input shaping, so its print and filament profiles fit a
@@ -38,17 +42,17 @@ MK3S running this firmware's input shaper better than the MK3 ones.
   profiles), and `M74 W0` in the start G-code. `M74` needs a build with `ACCEL_ADXL345` and
   `FTS_STEPPER`; other builds answer `Unknown command` and print on.
 - **Retraction as on the MK3.5:** 0.2 mm Z lift (0.4 on the MK3), 1.5 mm minimum travel before a retract.
-- **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3S PRO 0.25 nozzle* and so on, with
+- **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3.5ish 0.25 nozzle* and so on, with
   the MK3.5's nozzle settings. The MK3.5's 0.3 and 0.5 mm nozzles are left out: the MK3S firmware's nozzle
   check (`M862.1`) knows only 0.25, 0.4, 0.6 and 0.8.
 
-- **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
+- **Print profile *0.30mm FAST @MK3.5ish*** (0.4 mm nozzle, shown only for this printer): Prusa's
   *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
   2,000 for top surfaces, 1,000 for bridges and 800 for the first layer, travel at 300 mm/s, the outer
   wall at 100 mm/s, aligned seams, and a 15 mm³/s flow limit (the filament profile's own limit still
   applies). Not yet checked in a print.
 
-- **Filament profiles *Generic PETG @MK3S PRO* and *Prusament PETG @MK3S PRO*** (0.4 mm nozzle, shown
+- **Filament profiles *Generic PETG @MK3.5ish* and *Prusament PETG @MK3.5ish*** (0.4 mm nozzle, shown
   only for this printer): Prusa's profiles with the flow limit raised from 8 to 12 mm³/s. Temperatures
   and everything else stay stock (Generic 240 °C, Prusament 250 °C, as on the MK3.5). Not yet checked in
   a print.
@@ -60,7 +64,7 @@ MK3S running this firmware's input shaper better than the MK3 ones.
   55 % (PLA) on, so the limit is how fast the hotend melts the plastic, not the heater. 12 mm³/s for PETG
   leaves room for the back pressure of a real print.
 
-The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or filament profiles that
+The profile has `PRINTER_FIRMWARE_MK35ISH` in its printer notes for print or filament profiles that
 should only show up with this firmware. Input shaper and tone cancelling settings are not in the profile:
 they are stored in the printer (`M960`, `M594` and `M500`).
 
@@ -79,10 +83,11 @@ Supports binary G-code* before exporting.
 
 ## Loading it
 
-1. Download `MK3S_PRO_PrusaSlicer.ini` from the release of the firmware you flash, or from
-   [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
+1. Download `MK3.5ish_PrusaSlicer.ini` from
+   [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository (releases carry only
+   the firmware).
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. The import selects the printer *Original Prusa i3 MK3S PRO* and the print preset *0.30mm FAST @MK3S PRO*;
+3. The import selects the printer *Original Prusa i3 MK3.5ish* and the print preset *0.30mm FAST @MK3.5ish*;
    the nozzle variants appear as separate printers. Pick another print preset for slower, finer prints.
    If the MK3.5 profiles are missing, tick the *Original Prusa MK3.5* in the Configuration Wizard
    (Prusa FFF printers) so that PrusaSlicer loads them; you don't have to use that printer.
@@ -91,5 +96,8 @@ Supports binary G-code* before exporting.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
 another name first if you changed it and want to keep your edits.
+
+Bundles from before the MK3.5ish name used "MK3S PRO" in their preset names. Importing this one adds the
+MK3.5ish presets next to them; delete the old ones afterwards.
 
 PrusaSlicer has no update channel for profiles outside Prusa's own repositories, so the import is manual.

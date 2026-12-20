@@ -2,14 +2,18 @@
 title: Home
 ---
 
-# MK3S PRO
+# MK3.5ish
 
-MK3S PRO is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14 for the Original Prusa
+MK3.5ish is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14.1 for the Original Prusa
 MK3S / MK3S+ with the Einsy RAMBo board. It started as 0.9° stepper support. By now it also has a new
 stepper with input shaping, Klipper-style pressure advance, exact step timing and several ways to make
 the motors quieter. Everything new is off by default or behind a build option: a default build behaves
 like stock, and the LCD menus look like stock unless a feature adds an entry. Where each setting is on
 the LCD, with screenshots: [Menus and settings](menus.md).
+
+**Download:** the latest MK3.5ish release (firmware hex) is on
+[GitHub Releases](https://github.com/pvyleta/Prusa-Firmware/releases/latest). How to flash it and slice for it:
+[Getting started](getting-started.md).
 
 > **Status words used on these pages.** *On the printer*: run on a real MK3S. *Sim only*: built and
 > tested in the simavr / MK404 simulators, never run on a printer. Nothing here is a Prusa release.

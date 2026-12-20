@@ -6,13 +6,13 @@ title: Menus and settings
 
 [Home](index.md)
 
-Where every MK3S PRO setting is on the printer's LCD, what it does and how it is stored. The screens are
+Where every MK3.5ish setting is on the printer's LCD, what it does and how it is stored. The screens are
 from the MK404 simulator running the 3.15.0 release build, which is the daily build in
 [Build options](build-options.md) (`FTS_STEPPER`, `FTS_EVENT`, `FTS_HARMONICS`, `ACCEL_ADXL345`, English, MMU off), with a fresh EEPROM. Only the
 shaper frequencies were set first (`M960 T2 X52.4 Y41.8`, example values), so the pictures show a set-up
 printer. On the printer the menus look the same, but your values will differ.
 
-Items new in MK3S PRO are marked **new** below. Everything else is the stock Prusa 3.14 menu.
+Items new in MK3.5ish are marked **new** below. Everything else is the stock Prusa 3.14 menu.
 
 ## Quick how-to
 
