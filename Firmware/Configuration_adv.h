@@ -251,13 +251,14 @@
 
 // Arc pieces from a chord error limit (issue 152). G2/G3 arcs are cut into straight pieces whose middle is at most
 // ARC_CHORD_ERROR_MM from the arc: piece length sqrt(8 * radius * error), long on large arcs and short on small ones,
-// like a slicer's G1 output at the same resolution (PrusaSlicer: 0.0125 mm). Where the planner could move along the
+// like a slicer's G1 output at a finer resolution (PrusaSlicer: 0.0125 mm). Where the planner could move along the
 // arc fast enough (feed rate, centripetal limit sqrt(acceleration * radius)) for more than ARC_SEGMENTS_PER_SEC_MAX
-// pieces a second, the pieces get longer, up to ARC_CHORD_ERROR_CPU_MM from the arc, so that the main loop keeps up.
+// pieces a second, the pieces get longer, up to ARC_CHORD_ERROR_CPU_MM from the arc, so that the main loop keeps up:
+// the error is as small as the CPU affords at that speed (0.005 mm up to about 130 mm/s on r30, 75 mm/s on r10).
 // The other M214 settings (P, S, R, F) then do not apply; N does. M214 E<mm> sets the error (RAM only, back to the
 // default at reset), M214 E0 goes back to the stock M214 rules.
 #define ARC_CHORD_ERROR
-#define ARC_CHORD_ERROR_MM 0.01f        // a little finer than PrusaSlicer's 0.0125 mm resolution
+#define ARC_CHORD_ERROR_MM 0.005f       // half a 0.01 mm step; 0.0125 is PrusaSlicer's resolution
 #define ARC_CHORD_ERROR_MAX 0.1f        // M214 E accepts up to this; 0 (or less) is off
 #define ARC_SEGMENTS_PER_SEC_MAX 120.f  // MK404, daily build with tone cancelling, E and PA: ~160 a second at most
 #define ARC_CHORD_ERROR_CPU_MM 0.013f   // = JUNCTION_DEVIATION_MM: longer pieces slow down at the joints
