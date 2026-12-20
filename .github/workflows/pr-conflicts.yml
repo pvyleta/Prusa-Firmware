@@ -1,6 +1,7 @@
 # Keeps open pull requests mergeable. GitHub sends no event when a push to a base branch makes a pull request
 # conflict, so this runs after every push, for the pull requests into and from the pushed branch. It has no pull request
-# trigger: the resolve job runs Claude on the pull request's code with secrets, which only a push may start.
+# trigger: the resolve job runs Claude on the pull request's code with secrets, so it runs only in a workflow_dispatch
+# run, which the check job starts after a push or someone with write access starts by hand.
 #
 # check: SCRIPT lists the pull requests that conflict with their base. One that merges cleanly again loses the
 # `conflict` label. A conflicted one from this repository's owner goes to resolve; any other gets the label and a
@@ -46,8 +47,11 @@ jobs:
     outputs:
       resolve: ${{ steps.check.outputs.resolve }}
     steps:
+      # The default branch's script, not the pushed one: this token can label, comment and start runs, and a branch
+      # must not get that by editing only the script.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: ${{ env.SCRIPT }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -119,8 +123,9 @@ jobs:
           ref: ${{ steps.pr.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
-      # From the commit this workflow runs from, which has it: a stacked pull request's base may be older.
-      - name: Take the script from the pushed commit
+      # From the commit this run is on (the default branch's tip), which has it: a stacked pull request's base may be
+      # older.
+      - name: Take the script from the commit this run is on
         if: steps.pr.outputs.skip != 'true'
         run: |
           git fetch --quiet --no-tags origin "$GITHUB_SHA"
