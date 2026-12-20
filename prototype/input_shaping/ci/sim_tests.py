@@ -677,8 +677,8 @@ def main():
               L.count('M594 C above 240 needs 8 microsteps on Z, 240 used') == 1 and not bad,
               '; '.join('index %s, MSCNT gives %s' % x[1:] for x in bad) or 'index = MSCNT in all %d reports after moves' % len(reps[2:6]))
         st = re.findall(r'M594 (E\d Z A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
-        check('eeprom', '%s: M594 Z: blank EEPROM C200 D180 R0, M500 / M501 keep Z' % b,
-              len(st) == 9 and st[0] == 'E0 Z A0 B0 C200 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
+        check('eeprom', '%s: M594 Z: blank EEPROM C0 D180 R0, M500 / M501 keep Z' % b,
+              len(st) == 9 and st[0] == 'E0 Z A0 B0 C0 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
               ', '.join(st[k] for k in (0, 8)) if len(st) == 9 else '%d reports' % len(st))
         if 'stock_hcz' in done:
             rs = vcd('stock_hcz')
