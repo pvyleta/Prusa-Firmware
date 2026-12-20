@@ -82,7 +82,7 @@ jobs:
             -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1
           ninja -C build_daily MK3S_ENGLISH
           mkdir -p build/release
-          cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "build/release/MK3S_${GITHUB_REF_NAME}_daily_input_shaping_ENGLISH.hex"
+          cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "build/release/MK3S_FW_${GITHUB_REF_NAME#v}_daily_input_shaping_ENGLISH.hex"
 
     # Draft release with the hex files; the owner (or Claude) adds the notes and publishes it.
     - name: RELEASE THE KRAKEN
