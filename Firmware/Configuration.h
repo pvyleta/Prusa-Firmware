@@ -148,6 +148,10 @@ extern const char _sPrinterMmuName[] PROGMEM;
   //#define SLOW_PWM_HEATERS // PWM with very low frequency (roughly 0.125Hz=8s) and minimum state time of approximately 1s useful for heaters driven by a relay
   #define PID_INTEGRAL_DRIVE_MAX PID_MAX  //limit for the integral term
   #define PID_K1 0.95 //smoothing factor within the PID
+  // Hotend PID autotune (M303 E0, menu PID calibration) first cools the nozzle with the print fan to this
+  // many degrees below the target (but not below 50 C). Its rise check (5 C in 20 s) otherwise trips
+  // THERMAL RUNAWAY from a hot start. Comment out for the stock behaviour.
+  #define PID_AUTOTUNE_COOLDOWN 30
   #define PID_dT ((OVERSAMPLENR * 10.0)/(F_CPU / 64.0 / 256.0)) //sampling period of the temperature routine
 
 // If you are using a pre-configured hotend then you can use one of the value sets by uncommenting it

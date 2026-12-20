@@ -42,6 +42,7 @@ and checks what can be checked without a printer:
   - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
     shaped and faster; the mesh and the X, Y steps where it probes are those of stock, and it
     finishes at least MBL_SAVE seconds sooner;
+  - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -130,6 +131,7 @@ RUNS = {
     'daily_calib': ('daily', 'calib_screen.txt', []),
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
+    'stock_pidhot': ('stock', 'pid_hot.txt', []),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -154,7 +156,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -361,8 +363,8 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n == 'daily_calib')
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot'))
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if ok: done.add(n)
         if m: minsp[n] = int(m[-1], 16)
@@ -814,6 +816,18 @@ def main():
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+
+    # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
+    # check (5 C in 20 s) with HOTEND THERMAL RUNAWAY; the nozzle must be cooled first, the rise check must start
+    # from a real sample after the cool-down (not 0) and be passed (12+ reports at 2 s). In MK404 the thermal
+    # model then stops the heater at the first cycle, from cold too (simulator), so no Kp/Ki/Kd is expected ---
+    if 'stock_pidhot' in runs:
+        t = log('stock_pidhot')
+        temps = [float(v) for v in re.findall(r'^T:(-?[0-9.]+) @:', t[t.find('PID Autotune start'):], re.M)]
+        ok = 'THERMAL RUNAWAY' not in t and 'PID Autotune: cooling down' in t and len(temps) >= 12 and temps[0] >= 150
+        check('gcode', 'M303 E0 from a hot nozzle: cools down, no THERMAL RUNAWAY', ok,
+              '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
+              'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
 
     # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes 'Prusa i3 MK3S PRO', an owner's stays ---
     for n, want in (('stock_nameold', 'Prusa i3 MK3S PRO'), ('stock_namecus', 'My printer 0.9')):
