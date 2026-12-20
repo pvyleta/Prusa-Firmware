@@ -422,6 +422,9 @@ def main():
         # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
         ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot'))
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
+        if not ok:
+            # the end of the log in the job output: the out/ artifacts are not always at hand
+            print('    | ' + '\n    | '.join([l for l in L.splitlines() if l.strip()][-12:]), flush=True)
         if ok: done.add(n)
         if m: minsp[n] = int(m[-1], 16)
 
