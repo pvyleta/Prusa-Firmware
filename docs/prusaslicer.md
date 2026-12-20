@@ -19,7 +19,7 @@ fork's own printer profile adds what the new features need from the slicer:
   Silent mode keeps the stock 960 mm/s² and 100 mm/s.
 
 - **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
-  *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 2,500 for the outer wall,
+  *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
   2,000 for top surfaces, 1,000 for bridges and 800 for the first layer (the firmware limits each axis to
   its machine limit, so Y moves stay at 3,000), the outer wall at 100 mm/s, aligned seams, and a
   15 mm³/s flow limit (the filament profile's own limit still applies: Generic PETG is 8). Meant for
