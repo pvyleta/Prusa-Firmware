@@ -4,7 +4,9 @@
 #
 # check: SCRIPT lists the pull requests that conflict with their base. One that merges cleanly again loses the
 # `conflict` label. A conflicted one from this repository's owner goes to resolve; any other gets the label and a
-# comment.
+# comment. After a push, check starts this workflow again with workflow_dispatch for each pull request to resolve,
+# and resolve runs there: claude-code-action refuses a push event ("Unsupported event type: push"). A dispatch from
+# the workflow token is one of the few events that token may start, and its actor is github-actions[bot].
 #
 # resolve: merges the base into the pull request's branch, and Claude (Sonnet, on the owner's subscription token
 # CLAUDE_CODE_OAUTH_TOKEN) resolves the conflicted files. Claude commits and pushes only when it is confident; the push
@@ -38,8 +40,9 @@ jobs:
       group: pr-conflicts-check-${{ inputs.pr || github.ref }}
     permissions:
       contents: read
-      pull-requests: read
-      issues: write # the label and the comment, also on a pull request
+      pull-requests: write # the label and the comment on a pull request (issues: write alone gets HTTP 403)
+      issues: write
+      actions: write # dispatches the resolve runs
     outputs:
       resolve: ${{ steps.check.outputs.resolve }}
     steps:
@@ -62,10 +65,27 @@ jobs:
             sleep 10
             bash "$SCRIPT" branch "$BRANCH"
           fi
+      # claude-code-action runs on workflow_dispatch but not on push. The dispatch runs from the default branch, whose
+      # copy of this workflow is the one the Claude GitHub App gives a token to.
+      - name: Hand the pull requests to resolve to a dispatched run
+        if: github.event_name == 'push' && steps.check.outputs.resolve != '' && steps.check.outputs.resolve != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: ${{ steps.check.outputs.resolve }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          for pr in $(jq -r '.[]' <<<"$LIST"); do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pr-conflicts.yml/dispatches" \
+              -f ref="$REF" -f "inputs[pr]=$pr"; then
+              echo "::notice::#$pr: started a run on $REF to resolve the conflicts."
+            else
+              bash "$SCRIPT" flag "$pr" "This pull request conflicts with its base, and the automatic resolution could not be started ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)). Merge the base into the branch, resolve the conflicts and push. The \`conflict\` label comes off once it merges cleanly."
+            fi
+          done
 
   resolve:
     needs: check
-    if: needs.check.outputs.resolve != '' && needs.check.outputs.resolve != '[]'
+    if: github.event_name == 'workflow_dispatch' && needs.check.outputs.resolve != '' && needs.check.outputs.resolve != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -78,7 +98,7 @@ jobs:
     # step's environment.
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write # the label and the comment
       issues: write
       id-token: write # the action exchanges it for the Claude GitHub App's token, which pushes
     env:
@@ -131,6 +151,8 @@ jobs:
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # A run dispatched by the check job has github-actions[bot] as its actor.
+          allowed_bots: github-actions
           prompt: |
             You are in a git checkout of branch `${{ steps.pr.outputs.head }}` (pull request #${{ matrix.pr }}) in the
             middle of a merge of `origin/${{ steps.pr.outputs.base }}` into it. These files have conflicts:
