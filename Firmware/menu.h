@@ -147,6 +147,11 @@ extern void menu_format_sheet_E(const Sheet &sheet_E, SheetFormatBuffer &buffer)
 
 #define MENU_ITEM_EDIT_int3_P(str, pval, minval, maxval) do { menu_item_edit_P(str, pval, sizeof(*pval)*8, minval, maxval, 0); } while (0)
 #define MENU_ITEM_EDIT_int3_jmp_P(str, pval, minval, maxval, jmpval) do { menu_item_edit_P(str, pval, sizeof(*pval)*8, minval, maxval, jmpval); } while (0)
+#ifdef FTS_STEPPER
+// int16_t in tenths, shown as "123.4" (0 or more), one knob step = 0.1
+#define MENU_EDIT_TENTHS 0x80 // flag in pbits
+#define MENU_ITEM_EDIT_tenths_P(str, pval, minval, maxval) do { menu_item_edit_P(str, pval, 16 | MENU_EDIT_TENTHS, minval, maxval, 0); } while (0)
+#endif
 extern void menu_item_edit_P(const char* str, void* pval, uint8_t pbits, int16_t min_val, int16_t max_val, int16_t jmp_val);
 
 extern void menu_progressbar_init(uint16_t total, const char* title);

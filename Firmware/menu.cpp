@@ -416,8 +416,9 @@ const char menu_fmt_float13[] PROGMEM = "%c%-13.13S%+5.3f";
 /// @brief Draw the label and value for a menu edit item
 /// @param chr 1 byte character
 /// @param str String residing in program memory (PROGMEM)
-/// @param val value to render, ranges from -999 to 9999
-static void menu_draw_P(const char chr, const char* str, const int16_t val)
+/// @param val value to render, ranges from -999 to 9999 (tenths: 0 to 999.9)
+/// @param pbits editValueBits: with MENU_EDIT_TENTHS the value is in tenths
+static void menu_draw_P(const char chr, const char* str, const int16_t val, const uint8_t pbits)
 {
 	lcd_putc(chr);
 	lcd_puts_P(str);
@@ -425,6 +426,15 @@ static void menu_draw_P(const char chr, const char* str, const int16_t val)
 
 	// Padding to compensate variable string length
 	const uint8_t len = strlen_P(str);
+#ifdef FTS_STEPPER
+	if (pbits & MENU_EDIT_TENTHS) {
+		lcd_space((LCD_WIDTH - 5) - (2 + len));
+		lcd_printf_P(PSTR("%3d.%d"), val / 10, val % 10);
+		return;
+	}
+#else
+	(void)pbits;
+#endif
 	lcd_space((LCD_WIDTH - 4) - (2 + len));
 
 	// Right adjusted value
@@ -480,7 +490,7 @@ static void _menu_edit_P()
 		// Constrain the value in case it's outside the allowed limits
 		_md->currentValue = constrain(_md->currentValue, _md->minEditValue, _md->maxEditValue);
 		lcd_set_cursor(0, 1);
-		menu_draw_P(' ', _md->editLabel, _md->currentValue);
+		menu_draw_P(' ', _md->editLabel, _md->currentValue, _md->editValueBits);
 	}
 	if (lcd_clicked())
 	{
@@ -502,7 +512,7 @@ void menu_item_edit_P(const char* str, void* pval, uint8_t pbits, int16_t min_va
 		if (lcd_draw_update)
 		{
 			lcd_set_cursor(0, menu_row);
-			menu_draw_P(menu_selection_mark(), str, cur_val);
+			menu_draw_P(menu_selection_mark(), str, cur_val, pbits);
 		}
 		if (menu_clicked && (lcd_encoder == menu_item))
 		{
