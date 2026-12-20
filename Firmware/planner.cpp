@@ -428,6 +428,12 @@ static inline float lazy_pv(uint32_t field)
   return pv;
 }
 
+// Called by the FTS producer (compare B, interrupts on, ahead of the step queue) when it takes a
+// block: two block_rate() (float multiply, fast_sqrt, ceil) and trapezoid_steps(), about 1k cycles,
+// which the main loop no longer spends. Measured in MK404 (daily build, MZV, M594, E, PA K0.05),
+// longest compare B call vs MK3 adee4011d: extreme_moves 20,316 -> 21,926 cycles, tiny_moves (from SD,
+// up to 200 moves/s) 20,375 -> 22,333; worst 10 ms of compare B 64,488 -> 67,406 and 61,338 -> 61,667;
+// total compare B cycles 5-6 % lower. No late steps or time line shifts. (issue 131)
 void planner_fts_trapezoid(block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after)
 {
   if (trapezoid_lazy(block)) {

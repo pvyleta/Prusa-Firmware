@@ -1,5 +1,5 @@
 // Firmware/fast_sqrt.c in simavr against avr-libc's sqrt(): bit for bit, and cycles per call.
-// Default: every 64th mantissa with both exponent parities, plus all 512 sign/exponent values with
+// Default: every 61st mantissa with both exponent parities, plus all 512 sign/exponent values with
 // 400 mantissas each (a few seconds). -DFAST_SQRT_ALL: every mantissa (2^24 calls, about 2 minutes).
 #include <stdint.h>
 #include <math.h>

@@ -14,7 +14,8 @@
 //      which (q + k - 1/2)^2 < N < (q + k + 1/2)^2; N is an integer so no ties.)
 // prototype/input_shaping/host/fast_sqrt_model.c is the same algorithm in C, checked on the host against
 // the correctly rounded sqrtf() for all 2^31 non-negative floats; prototype/input_shaping/avr/fast_sqrt_test.c
-// runs this code in simavr against avr-libc's sqrt() for every mantissa and both exponent parities.
+// runs this code in simavr against avr-libc's sqrt(): every 61st mantissa with both exponent parities
+// by default (as CI runs it), every mantissa with -DFAST_SQRT_ALL.
 #include <stdint.h>
 #include <math.h>
 #include <avr/io.h>
