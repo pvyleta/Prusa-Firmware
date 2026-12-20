@@ -195,6 +195,11 @@ static void st_fts_ev_after_produce();
 #else
 #define FTS_HC_TRACK(axis)
 #endif
+#ifdef FTS_Z_EXACT
+#define FTS_HC_TRACK_Z() FTS_HC_TRACK(Z_AXIS)
+#else
+#define FTS_HC_TRACK_Z()
+#endif
 
 //===========================================================================
 //=============================public variables  ============================
@@ -827,6 +832,7 @@ FORCE_INLINE void stepper_tick_lowres()
     if (cz > 0) {
       STEP_NC_HI(Z_AXIS);
       cz -= sec; ++nz;
+      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     ce += blk->steps[E_AXIS].lo;
@@ -899,6 +905,7 @@ FORCE_INLINE void stepper_tick_highres()
       STEP_NC_HI(Z_AXIS);
       counter[Z_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Z_AXIS]+=count_direction[Z_AXIS];
+      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     // Step in E axis

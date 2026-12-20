@@ -80,12 +80,23 @@ typedef struct {
     fts_tap_t tap[FTS_MAX_TAPS];
 } fts_taps_t;
 
+// Axes with the harmonic compensation (FTS_HARMONICS, see below)
+#ifdef FTS_Z_EXACT
+// test build (issue 69): Z on compare A with the compensation too (16 microsteps: 2nd harmonic)
+#if !defined(FTS_EVENT) || !defined(FTS_HARMONICS)
+#error "FTS_Z_EXACT needs FTS_EVENT and FTS_HARMONICS"
+#endif
+#define FTS_HC_AXES 3
+#else
+#define FTS_HC_AXES 2
+#endif
+
 // One time slice for the step ISR: per-axis velocity magnitude in 1/256 step per tick.
 typedef struct {
     uint8_t  dir;                   // bit set = negative direction
     uint16_t mag[FTS_NUM_AXIS];
 #ifdef FTS_HARMONICS
-    int8_t   hc[2];                 // X, Y: share of the compensation table for this speed
+    int8_t   hc[FTS_HC_AXES];       // X, Y (Z): share of the compensation table for this speed
 #endif
 #ifdef FTS_FINE
     uint16_t fmul[2];               // X, Y: scale for the step time inside a slot (fts_fine_scale)
@@ -136,8 +147,8 @@ typedef struct {
     // follows step k after dt - fts_hc_dd[a][j_k] * q (1/256 count), j_0 = j, j_k+1 = j_k + 1
     // (moving up) or - 1 (down), modulo 32. q = 0: evenly spaced. Where q is not 0, dt holds
     // dt + 32 q, so that the step interrupt multiplies only unsigned values ((dd + 32) * q).
-    uint16_t q[2];
-    uint8_t  j[2];
+    uint16_t q[FTS_HC_AXES];
+    uint8_t  j[FTS_HC_AXES];
 #endif
 } fts_ev_out_t;
 // Returns 1 when nothing was queued (an empty tick). Counts the steps into fts_position.
@@ -238,7 +249,7 @@ extern fts_dda_t fts_dda;
 // all zeros the steps are made exactly where they were made before, but the step interrupt is
 // 3 to 5 us slower per event than without the option. The sub-step phase of these axes
 // carries a bias so that it stays positive.
-#define FTS_HC_AXES 2
+// FTS_HC_AXES: see the top of this file
 // Room below zero for the sub-step phase: one step of the table (31 * 16) plus the whole
 // shift of a boundary when the gain goes all the way from 0 to 16 or back while the axis
 // stays in one cell (127 * 16).

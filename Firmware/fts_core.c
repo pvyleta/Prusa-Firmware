@@ -995,7 +995,11 @@ static inline __attribute__((always_inline)) void ev_bnd_axis(const uint8_t a, c
             fts_dda.dir ^= bit;
             fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a] + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
         }
+#if FTS_HC_AXES == 2
         if ((tail & 1) == a) hc_gain_apply(a, s->hc[a]);
+#else
+        if ((tail & 3) == a) hc_gain_apply(a, s->hc[a]);
+#endif
         if (!m) return;
         uint8_t n;
         const uint16_t c0 = fts_dda.cnt[a] - FTS_HC_BIAS;
