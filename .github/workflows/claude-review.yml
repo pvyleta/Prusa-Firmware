@@ -95,6 +95,8 @@ jobs:
           # The workflow's own token: the action then makes no Claude GitHub App token, and Claude gets no tool that
           # writes to GitHub.
           github_token: ${{ github.token }}
+          # The PR conflicts workflow pushes its merge commit as claude[bot]; that push must be reviewed too.
+          allowed_bots: claude
           prompt: Read .review/task.md and do what it says.
           # --setting-sources user: Claude Code loads only the user settings that the action writes on the runner, and
           # no settings, hooks or CLAUDE.md from the checkout. Before Claude starts, the action already puts the base
