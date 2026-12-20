@@ -116,8 +116,10 @@ Z faster instead (Z 20 to 120 mm and back, cold motors, empty bed, `M594` off / 
 
 No lost steps (PINDA trigger height unchanged) and no clicking up to 28 mm/s. At 16 mm/s `M594` makes no difference on the recording and sounded worse by ear (odd vibrations), so Z runs without it. So the MK3S default Z
 limit (`M203`) is 16 mm/s, and Z homing makes its long move down at 16 mm/s (`Z_HOMING_FAST_FEEDRATE`).
-The slow second touch that sets Z zero (6.7 mm/s), probing and Calibrate Z's push against the top
-(12 mm/s, `Z_CALIBRATE_FEEDRATE`) keep their speeds. A printer with settings stored in EEPROM keeps its
+The slow touches that set Z zero and the mesh points (6.7 and 3.3 mm/s) and Calibrate Z's push
+against the top (12 mm/s, `Z_CALIBRATE_FEEDRATE`) keep their speeds. Z moves that ask for more than
+12 mm/s and were capped at 12 so far get faster: G80's lifts and its descent to each point (13.3 mm/s),
+the retract after homing's first touch and the pause / filament change / power panic lifts (16 mm/s). A printer with settings stored in EEPROM keeps its
 old limit until `M203 Z16` and `M500` (or a factory reset of the settings).
 
 In MK404 (whose motors are 1.8° at 16 microsteps) `ci/sim_tests.py` checks that at 16 microsteps the

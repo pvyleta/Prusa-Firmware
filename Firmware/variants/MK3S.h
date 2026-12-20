@@ -146,7 +146,8 @@
 #define NUM_AXIS 4 // The axis order in all axis related arrays is X, Y, Z, E
 #define HOMING_FEEDRATE {3000, 3000, 800, 0}  // set the homing speeds (mm/min) // 3000 is also valid for stallGuard homing. Valid range: 2200 - 3000
 // Z homing: the long move down to the PINDA at 16 mm/s; the slow second touch (HOMING_FEEDRATE / 2) that
-// sets Z zero, the probing and the lifts keep their speeds. Calibrate Z pushes against the top at 12 mm/s,
+// sets Z zero and the probe touches keep their speeds (moves asking for more than 12 mm/s, such as lifts,
+// now get up to 16). Calibrate Z pushes against the top at 12 mm/s,
 // as before the Z limit went from 12 to 16: its stall detection is set for that speed.
 #define Z_HOMING_FAST_FEEDRATE 960 // mm/min
 #define Z_CALIBRATE_FEEDRATE 720   // mm/min
