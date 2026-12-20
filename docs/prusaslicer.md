@@ -17,7 +17,10 @@ fork's own printer profile adds what the new features need from the slicer:
   travel moves (stock profile: 1,000 and 1,250), 250 mm/s for X and Y (stock: 200) and 8 mm/s jerk as in
   stock. The firmware accepts more than 2,500 mm/s² and 200 mm/s only in `FTS_STEPPER` builds (up to
   4,000 and 300, see [Input shaping](input-shaping.md)); other builds cap X and Y at 2,500 and 200, as stock
-  does. Silent mode keeps the stock 960 mm/s² and 100 mm/s.
+  does. Silent mode keeps the stock 960 mm/s² and 100 mm/s. Maximum junction deviation 0.013 mm, the
+  firmware's default (`M205 J`, issue #141): PrusaSlicer 2.9.4 and later then estimate print time (and the
+  `M73` remaining time the printer shows) with junction deviation instead of jerk, as for the MK4. With the
+  *Marlin (legacy)* G-code flavour PrusaSlicer does not write `M205 J`, so the firmware keeps its own value.
 
 - **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
   *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,

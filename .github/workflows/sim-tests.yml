@@ -94,7 +94,7 @@ jobs:
         builds=stock:-DFTS_STEPPER=OFF
         if grep -q FTS_STEPPER CMakeLists.txt; then
           builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
-          builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON"
+          builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
           builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
             # the owner's daily build

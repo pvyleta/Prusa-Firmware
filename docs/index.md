@@ -27,6 +27,12 @@ like stock, and the LCD menus look like stock unless a feature adds an entry.
 
 See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning](crash-detection.md).
 
+### Motion planning (every build)
+
+| Feature | How to use it | Status |
+|---|---|---|
+| Junction deviation instead of X/Y jerk at joints: slicer curves keep their speed, sharp corners slow down | on by default, `M205 J` (`J0` = stock jerk) | Sim only |
+
 ### The new stepper (build option `FTS_STEPPER`)
 
 | Feature | How to use it | Status |

@@ -58,6 +58,9 @@ void Config_PrintSettings(uint8_t level)
 		echomagic, echomagic, cs.add_homing[X_AXIS], cs.add_homing[Y_AXIS], cs.add_homing[Z_AXIS]
 #endif //TMC2130
   );
+#ifdef JUNCTION_DEVIATION
+  printf_P(PSTR("%SJunction deviation (mm), 0=jerk:\n%S  M205 J%.3f\n"), echomagic, echomagic, planner_junction_deviation);
+#endif
 #ifdef PIDTEMP
   printf_P(PSTR("%SPID settings:\n%S   M301 P%.2f I%.2f D%.2f\n"),
     echomagic, echomagic, cs.Kp, unscalePID_i(cs.Ki), unscalePID_d(cs.Kd));

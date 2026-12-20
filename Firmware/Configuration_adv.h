@@ -239,6 +239,16 @@
   #endif
 #endif
 
+// Junction deviation (issue 141). The speed at the joint of two moves follows from the acceleration and a virtual
+// arc that passes JUNCTION_DEVIATION_MM from the corner (Grbl, Marlin 2, Klipper). On curves made of short moves it
+// is capped at sqrt(acceleration * radius) of the curve the moves approximate, so slicer curves keep their speed
+// and sharp corners still slow down. It replaces the X/Y jerk at joints; Z and E jerk, and the jerk for starts and
+// stops from rest, stay. M205 J<mm> sets the deviation (RAM only, back to the default at reset), M205 J0 goes back
+// to the stock jerk limit.
+#define JUNCTION_DEVIATION
+#define JUNCTION_DEVIATION_MM 0.013f // Marlin 2 default; a 90 degree corner at 1800 mm/s^2 then turns at 7.5 mm/s
+#define JUNCTION_DEVIATION_MAX 0.5f  // M205 J accepts 0 (off) .. this
+
 /**
  * Linear Pressure Control v1.5
  *
