@@ -53,8 +53,11 @@ jobs:
         python3 - <<'PY'
         import json
         db = json.load(open('build_sonar/compile_commands.json'))
-        mk3s = [e for e in db if e['output'].startswith('build_gen/MK3S/')]
-        assert mk3s, 'no MK3S entries in the compilation database'
+        # the MK3S target's objects are under build_gen/MK3S/ (relative or absolute, "output" or only "command")
+        def where(e):
+            return ' '.join([e.get('directory', '') + '/', e.get('output', ''), e.get('command', ' '.join(e.get('arguments', [])))])
+        mk3s = [e for e in db if 'build_gen/MK3S/' in where(e)]
+        assert mk3s, f'no MK3S entries in the compilation database; first entry: {db[0] if db else None}'
         json.dump(mk3s, open('build_sonar/compile_commands.mk3s.json', 'w'), indent=1)
         print(f'{len(mk3s)} of {len(db)} compile commands kept (MK3S)')
         PY
