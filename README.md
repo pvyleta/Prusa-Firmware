@@ -1,6 +1,6 @@
-# MK3Steroids: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
+# MK3S PRO: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
-MK3Steroids is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
+MK3S PRO is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
 0.9° stepper support and now also has a new stepper with input shaping, Klipper-style pressure advance, exact step
 timing, tone cancelling of the motors' torque ripple, and per-axis driver tuning in the LCD menu. A default build
 behaves like stock, and the LCD menus look like stock unless a feature adds an entry. Nothing here is a Prusa release.
@@ -36,7 +36,7 @@ Notes:
 - If at some point you had FW newer than 3.14.1, you need to erase the eeprom, as there may be some leftover settings left at the addresses used by the newer FW
 
 ## Which Branch to use?
-- MK3 is MK3Steroids: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
+- MK3 is MK3S PRO: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
 - MK3_3.14.1 is prusa3d/MK3_3.14.1 + 0.9 degree stepper support only
 - MK3_3.14.1_CLX_port is identical as prusa3d/MK3_3.14.1 + original port from Clixster/MK3_3.11.0_CLX (only for reference)
 
