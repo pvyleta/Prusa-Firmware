@@ -1771,9 +1771,6 @@ void loop()
 	}
 	else if (usb_timer.expired(USB_TIMER_TIMEOUT)) { //just need to check if it expired. Nothing else is needed to be done.
         SetPrinterState(PrinterState::HostPrintingFinished); //set printer state to show LCD menu after finished SD print
-#ifdef FTS_STEPPER
-        co_reset(); // the next print must not skip objects of this one
-#endif
 	}
 
 #ifdef PRUSA_M28
@@ -2412,7 +2409,10 @@ void co_reset() {
 }
 
 void co_rewind() {
-    if (blocks_queued()) co_current = block_buffer[block_buffer_tail].co_obj;
+    // the oldest move not yet stepped: in the shaper's done queue, then the planner
+    const int8_t o = st_fts_resume_obj();
+    if (o != -2) co_current = o;
+    else if (blocks_queued()) co_current = block_buffer[block_buffer_tail].co_obj;
     co_update();
 }
 
@@ -2449,7 +2449,13 @@ static void gcode_M486() {
     if (p) {
         p += 3;
         while (*p == ' ') ++p;
-        if (*p == 'A' || *p == 'N') return;
+        if (*p == 'A' || *p == 'N') {
+            // PrusaSlicer starts every file with the object list, object 0 first (M486 S0, M486 A<name>);
+            // names come only there. So a name for object 0 starts a new print: forget the old one's
+            // cancelled objects (a USB print has no other start that is safe to tell from a pause).
+            if (co_current == 0) { co_reset(); co_current = 0; co_count = 1; }
+            return;
+        }
     }
     if (code_seen('T')) {
         co_reset();

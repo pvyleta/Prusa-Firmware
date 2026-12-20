@@ -276,6 +276,7 @@ static void fts_resume_copy(block_resume_t &r, const block_t *b)
   r.segment_idx = b->segment_idx;
   r.gcode_feedrate = b->gcode_feedrate;
   r.sdlen = b->sdlen;
+  r.co_obj = b->co_obj;
 }
 #define FTS_DONE_Q 8 // power of 2. With more blocks than that in the pipeline (shorter than about
                      // 4 ms each) the oldest are forgotten: a resume then starts a few blocks late.
@@ -1940,6 +1941,13 @@ uint16_t st_fts_unstepped_sdlen()
   uint16_t n = 0;
   for (uint8_t i = fts_done_tail; i != fts_done_head; i = (i + 1) & (FTS_DONE_Q - 1)) n += fts_done[i].r.sdlen;
   return n;
+}
+
+int8_t st_fts_resume_obj()
+{
+  st_fts_retire();
+  if (fts_done_tail != fts_done_head) return fts_done[fts_done_tail].r.co_obj;
+  return current_block ? current_block->co_obj : -2;
 }
 
 const block_resume_t *st_fts_resume_block()
