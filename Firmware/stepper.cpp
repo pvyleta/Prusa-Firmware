@@ -2200,8 +2200,10 @@ void babystep(const uint8_t axis,const bool direction)
         STEPPER_MINIMUM_DELAY;
         STEP_NC_LO(Z_AXIS);
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
-        // the electrical index of M594 Z follows the motor (the pin level of a + move is !INVERT_Z_DIR)
-        fts_hc_idx[Z_AXIS] = (fts_hc_idx[Z_AXIS] + (new_z_dir_pin != INVERT_Z_DIR ? 1 : -1)) & 31;
+        // the electrical index of M594 Z follows the motor (the pin level of a + move is !INVERT_Z_DIR),
+        // and the sub-step phase with it. The temperature interrupt that calls this is masked while
+        // compare B works on the tick boundary.
+        fts_hc_move_idx(Z_AXIS, new_z_dir_pin != INVERT_Z_DIR ? 1 : -1);
 #endif
 
         //get old pin state back.

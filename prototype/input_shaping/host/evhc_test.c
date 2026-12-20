@@ -5,7 +5,8 @@
 // table: the position error at the step time, in 1/4096 step, and the time error it means.
 // Steps that a change of the gain or a reversal left behind the axis come at once (at or
 // before the tick start) and are counted apart. Between runs the axis is moved outside, as the
-// stock interrupt does.
+// stock interrupt does. Now and then a babystep moves the motor a step that the plan does not
+// know of (fts_hc_move_idx): the steps after it must still fall on the shifted boundaries.
 // Build and run: make evhc_test (needs -DFTS_EVENT -DFTS_HARMONICS)
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +19,7 @@ void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negati
 void fts_hook_step(uint8_t axis) { (void)axis; }
 
 static int8_t tab[32];
-static long base, pos;
+static long base, pos, bs; // bs: babysteps, the motor's lead over the plan
 
 static long bound(long j) // shift of the boundary above step position j, in 1/4096 step
 {
@@ -76,6 +77,10 @@ int main(void)
                 seg_head = (seg_head + 1) & (FTS_SEG_Q - 1);
                 fts_ev_out_t o;
                 const long long x0 = x;
+                if (tick < 49990 && rand() % 50 == 0) { // a babystep between two ticks
+                    const int8_t d = rand() % 2 ? 1 : -1;
+                    fts_hc_move_idx(0, d); pos += d; bs += d;
+                }
                 const uint8_t idle = fts_event_boundary(&o);
                 if (idle || !mag) continue;
                 const int sg = dir ? -1 : 1;
@@ -89,7 +94,7 @@ int main(void)
                     const double xi = x0 + sg * tp * mag;
                     // the boundary this step crosses: above pos moving up, above pos - 1 moving down
                     const long jb = dir ? pos - 1 : pos;
-                    const double b = (2.0 * jb + 1) * 2048 + bound(jb);
+                    const double b = (2.0 * (jb - bs) + 1) * 2048 + bound(jb);
                     pos += sg; ++steps;
                     const double e = fabs(xi - b);
                     if ((int32_t)t <= 0 && (sg > 0 ? b < x0 : b > x0)) { ++early; }
@@ -105,7 +110,7 @@ int main(void)
                 }
                 if (fts_dda.cnt[0] < 16 || fts_dda.cnt[0] > 60000) { printf("phase out of range: %u\n", fts_dda.cnt[0]); ++bad; }
             }
-            if (x % 4096 || x / 4096 != pos) { printf("round %d: rest position %ld, ideal %f\n", round, pos, x / 4096.0); ++bad; }
+            if (x % 4096 || x / 4096 != pos - bs) { printf("round %d: rest position %ld, ideal %f\n", round, pos - bs, x / 4096.0); ++bad; }
         }
     }
     printf("%ld steps (%ld ticks with 3 or more), time error rms %.3f us, largest %.2f us (more than 2/4096 step off), largest position error %.1f/4096 step, %ld steps at once after a reversal or a gain change, %ld violations\n",

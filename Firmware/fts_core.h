@@ -271,6 +271,7 @@ extern int8_t fts_hc_gain[FTS_HC_AXES];
 // again from standstill, this puts the sub-step phase of X and Y back in line with the index.
 // Call with interrupts disabled and an empty pipeline.
 void fts_hc_rest(void);
+void fts_hc_move_idx(uint8_t a, int8_t d);
 #define FTS_HC_STEP(a, j) ((int16_t)fts_hc_dd[a][j] * (int16_t)fts_hc_gain[a]) // one 8 x 8 bit multiply
 
 #define FTS_DDA_AXIS_HC(a) do { \

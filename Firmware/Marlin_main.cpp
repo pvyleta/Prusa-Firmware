@@ -2170,7 +2170,7 @@ static inline void gcode_M593() {
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
 // limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
-// E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting X or Y
+// E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting an axis
 // switches it on. Without arguments it only reports. Z only in FTS_EVENT builds.
 // A and C are in 1/1000 of 1/32 electrical period: one step at 8 microsteps (0.9 degree motors),
 // two steps at 16 (stock 1.8 degree motors), so the same values ask for the same correction of
@@ -8645,7 +8645,7 @@ void process_commands()
 		reset_acceleration_rates();
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 		// the M594 table is one electrical period at 8 microsteps: rebuild it (or drop it)
-		if (code_seen('X') || code_seen('Y')) fts_hc_apply();
+		if (code_seen('X') || code_seen('Y') || code_seen('Z')) fts_hc_apply();
 #endif
 	#else //TMC2130
       #if defined(X_MS1_PIN) && X_MS1_PIN > -1
