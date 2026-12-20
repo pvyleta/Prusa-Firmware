@@ -155,6 +155,7 @@ RUNS = {
     'stock_nameold': ('stock', 'name_old.txt', []),
     'stock_namecus': ('stock', 'name_custom.txt', []),
     'stock_namepro': ('stock', 'name_pro.txt', []),
+    'stock_namestock': ('stock', 'name_stock.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
     'stock_acccap': ('stock', 'accel_cap.txt', []),
@@ -1051,8 +1052,9 @@ def main():
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
 
-    # --- printer name (M115 MACHINE_TYPE): the names earlier builds stored become 'Prusa i3 MK3.5ish', an owner's stays ---
+    # --- printer name (M115 MACHINE_TYPE): stock's and earlier builds' default names become 'Prusa i3 MK3.5ish', an owner's stays ---
     for n, want in (('stock_nameold', 'Prusa i3 MK3.5ish'), ('stock_namepro', 'Prusa i3 MK3.5ish'),
+                    ('stock_namestock', 'Prusa i3 MK3.5ish'),
                     ('stock_namecus', 'My printer 0.9')):
         if n in runs:
             m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
