@@ -1950,6 +1950,13 @@ int8_t st_fts_resume_obj()
   return current_block ? current_block->co_obj : -2;
 }
 
+void st_fts_set_pa_smooth(uint8_t half)
+{
+  CRITICAL_SECTION_START;
+  fts_set_pa_half(half);
+  CRITICAL_SECTION_END;
+}
+
 const block_resume_t *st_fts_resume_block()
 {
   st_fts_retire();

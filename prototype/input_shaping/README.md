@@ -117,7 +117,7 @@ build has the same size and the same functions as before (only the link order ch
 - Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
   the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
   the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY
-  moves, no retracts, no Z hops). The speed is averaged over 40 ms (`FTS_PA_HALF`, Klipper's
+  moves, no retracts, no Z hops). The speed is averaged with a 40 ms triangle (`FTS_PA_HALF` each side, `M572 W`, Buddy and Klipper's
   default smooth time) centred on the delay of E, so every axis is delayed by at least 20 ms
   (also without a shaper). The averaged speed is a running sum over the delay line, so the
   advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
