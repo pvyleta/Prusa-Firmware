@@ -5845,6 +5845,26 @@ static void lcd_advance_K()
 #endif
 
 
+#ifdef FTS_STEPPER
+// Tune > Cancel object: one line per object (M486), click toggles it. Line 0 is Back, so the
+// object is the selected line - 1.
+static void lcd_cancel_object_toggle() {
+    const uint8_t obj = lcd_encoder - 1;
+    co_cancelled_set(obj, !co_cancelled_get(obj));
+}
+
+static void lcd_cancel_object_menu() {
+    char label[10];
+    MENU_BEGIN();
+    MENU_ITEM_BACK_P(_T(MSG_BACK));
+    for (uint8_t i = 0; i < co_count; i++) {
+        sprintf_P(label, co_cancelled_get(i) ? PSTR("%u Skip") : PSTR("%u Print"), i + 1);
+        menu_item_toggle_P(PSTR("Object"), label, lcd_cancel_object_toggle, 0x00);
+    }
+    MENU_END();
+}
+#endif //FTS_STEPPER
+
 static void lcd_tune_menu()
 {
 	typedef struct
@@ -5888,6 +5908,9 @@ static void lcd_tune_menu()
 #ifdef FILAMENTCHANGEENABLE
     if (!farm_mode)
         MENU_ITEM_FUNCTION_P(_T(MSG_FILAMENTCHANGE), lcd_colorprint_change);
+#endif
+#ifdef FTS_STEPPER
+    if (co_count) MENU_ITEM_SUBMENU_P(PSTR("Cancel object"), lcd_cancel_object_menu);
 #endif
     if (printingIsPaused()) {// Don't allow rehome if actively printing. Maaaaybe it could work to insert on the fly, seems too risky.
         MENU_ITEM_GCODE_P(_T(MSG_AUTO_HOME),PSTR("G28 XY"));
@@ -6124,6 +6147,9 @@ void print_stop(bool interactive, bool unconditional_stop)
 
 #ifdef MESH_BED_LEVELING
     mbl.active = false;
+#endif
+#ifdef FTS_STEPPER
+    co_reset(); // the next print must not skip objects of this one
 #endif
 
     if (interactive) {

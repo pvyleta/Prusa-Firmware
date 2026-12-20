@@ -14,6 +14,9 @@ extruder gets an extra offset of K times its speed, worked out in the generator.
   your slicer carry over. The Tune menu works as in stock.
 - `M572 S<k>` (the syntax of Klipper and Prusa's 32-bit printers) sets the same K, so the values in
   PrusaSlicer's MK3.5 filament profiles (same extruder and hotend, e.g. PLA 0.035, PETG 0.052) carry over too.
+  Prusa's Buddy firmware (MK3.5, MK4) averages the speed with a triangle over 40 ms (Klipper's
+  smooth time, `M572 W`); this firmware uses a flat 40 ms average. The advance at a steady speed is the
+  same; corners are smoothed a little more here. `M572 W` and `D` are ignored.
 - It applies to the same moves as stock: extruding XY moves, not retracts or Z hops.
 - The speed is averaged over 40 ms (Klipper's default smooth time). So every axis is delayed by at least
   20 ms on the new stepper, also without a shaper.
