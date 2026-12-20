@@ -8219,7 +8219,8 @@ void process_commands()
     - `S` - Pressure advance in seconds (0 turns it off). Without S, prints the current value.
     */
     case 572:
-        set_advance_K(code_seen('S') ? code_value() : -2);
+        if (code_seen('S')) set_advance_K(code_value());
+        else { SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHOLN(extruder_advance_K); }
     break;
 #endif //FTS_STEPPER
 #endif //LIN_ADVANCE
