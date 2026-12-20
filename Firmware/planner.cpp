@@ -1350,8 +1350,8 @@ Having the real displacement of the head, we can calculate the total movement le
 #ifdef FTS_STEPPER
         // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance smooths the
         // E speed over M572 W (40 ms by default), so E does not see the jump stock LA makes; as Klipper and
-        // Buddy, which have no such cap.
-        else if (e_D_ratio > 0 && !st_fts_block_allowed()) {
+        // Buddy, which have no such cap. With M572 W0 (no smoothing) the cap stays.
+        else if (e_D_ratio > 0 && !(st_fts_block_allowed() && st_fts_pa_smoothed())) {
 #else
         else if (e_D_ratio > 0) {
 #endif

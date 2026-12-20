@@ -87,7 +87,7 @@ float fast_sqrt(float x)
         "clr  r25\n\t"
         "add  r18, r1\n\t"
         "adc  r19, r25\n\t"             // r19:r18 = s0
-        // y = Y0 + floor((Y1 - Y0) * u / 256), high byte signed (always 0xfe or 0xff)
+        // y = Y0 + floor((Y1 - Y0) * u / 256), Y1 - Y0 < 0: its high byte is taken as signed
         "mul  r31, r26\n\t"
         "add  r20, r0\n\t"
         "adc  r21, r1\n\t"

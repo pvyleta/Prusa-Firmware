@@ -65,6 +65,8 @@ const block_resume_t *st_fts_resume_block();
 int8_t st_fts_resume_obj();
 // M572 W: half width of the pressure advance triangle in ticks (1 ms), 0..FTS_PA_HALF
 void st_fts_set_pa_smooth(uint8_t half);
+// Pressure advance is smoothed (M572 W > 0): the planner then skips stock LA's E jerk cap on shaped moves.
+bool st_fts_pa_smoothed();
 // - planner_add_sd_length() with the planner empty: the length goes to the last block taken
 void st_fts_add_sd_length(uint16_t sdlen);
 // Switch the time-sliced path on or off for the blocks planned from now on.

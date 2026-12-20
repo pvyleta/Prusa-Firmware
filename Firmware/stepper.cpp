@@ -1950,8 +1950,13 @@ int8_t st_fts_resume_obj()
   return current_block ? current_block->co_obj : -2;
 }
 
+static uint8_t st_pa_smooth = FTS_PA_HALF; // last M572 W half width, for the planner
+
+bool st_fts_pa_smoothed() { return st_pa_smooth > 0; }
+
 void st_fts_set_pa_smooth(uint8_t half)
 {
+  st_pa_smooth = half;
   CRITICAL_SECTION_START;
   fts_set_pa_half(half);
   CRITICAL_SECTION_END;
