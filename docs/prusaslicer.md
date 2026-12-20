@@ -22,16 +22,22 @@ fork's own printer profile adds what the new features need from the slicer:
   *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
   2,000 for top surfaces, 1,000 for bridges and 800 for the first layer (the firmware limits each axis to
   its machine limit, so Y moves stay at 3,000), the outer wall at 100 mm/s, aligned seams, and a
-  15 mm³/s flow limit (the filament profile's own limit still applies: Generic PETG is 8). Meant for
-  `FTS_STEPPER` builds, where input shaping should damp ringing at these accelerations (not yet checked
+  15 mm³/s flow limit (the filament profile's own limit still applies: stock Generic PETG is 8, the
+  PETG @MK3S PRO profiles below 12). Meant for `FTS_STEPPER` builds, where input shaping should damp ringing at these accelerations (not yet checked
   in a print).
 
 - **Filament profiles *Generic PETG @MK3S PRO* and *Prusament PETG @MK3S PRO*** (0.4 mm nozzle, shown
   only for this printer): Prusa's profiles with the flow limit raised from 8 to 12 mm³/s. Temperatures
-  and everything else stay stock (240 / 250 °C). A flow test on the owner's printer (stock V6, brass
-  nozzle, Prusament PETG at 240 °C, extruding into the air) clicked at 20 mm³/s and sounded strained at
-  16; 12 leaves room for the back pressure of a real print. Not yet checked in a print. The stock
-  profiles stay available next to them.
+  and everything else stay stock (Generic 240 °C, Prusament 250 °C). The stock profiles stay available
+  next to them. Not yet checked in a print.
+
+  Flow tests on the owner's printer (stock V6, brass 0.4 mm nozzle, Prusament PETG at 240 °C and PLA at
+  215 °C, bed off, 150 mm or 20 s of filament per step extruded into the air, nozzle temperature logged
+  every second): with both filaments the extruder first clicked at 20 mm³/s (PETG ran 16 without a click). The heater block
+  dipped only 2 to 3 °C and recovered within about 15 s, with the heater at most about 75 % (PETG) and
+  55 % (PLA) on, so the limit is how fast the hotend melts the plastic, not the heater. 12 mm³/s for PETG
+  leaves room for the back pressure of a real print. Stock PLA profiles already allow 15, so there is no
+  PLA profile here; more flow would need a hotter nozzle or a high-flow hotend.
 
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
 stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
