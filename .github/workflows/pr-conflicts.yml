@@ -168,8 +168,9 @@ jobs:
             CLAUDE.md for its rules, and `git log` / `git show` on both sides to learn what each change meant. Do not
             change anything beyond the conflicts.
 
-            Change files only with the Edit tool. Run each git command as its own Bash call that starts with `git`,
-            with no `cd`, `&&`, `;`, pipe or redirection: any other Bash command is denied.
+            Change files only with the Edit tool. In Bash, run only `git status`, `git diff`, `git log`, `git show`,
+            `git grep`, `git add`, `git rm`, `git commit` and `git push`, each as its own call with no `cd`, `&&`, `;`,
+            pipe or redirection: any other Bash command is denied.
 
             Only if you are confident the resolution is right: `git add` the files, check that `git diff --check` and
             `git grep -nE '^(<<<<<<<|>>>>>>>) '` find nothing, commit with the message
@@ -185,7 +186,7 @@ jobs:
             --model sonnet
             --max-turns 80
             --permission-mode dontAsk
-            --allowedTools "Read,Edit,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*)"
+            --allowedTools "Read,Edit,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
             --disallowedTools "Write,NotebookEdit,WebFetch,WebSearch,Task"
             --json-schema '{"type":"object","properties":{"resolved":{"type":"boolean"},"summary":{"type":"string"}},"required":["resolved","summary"],"additionalProperties":false}'
       - name: Report, or hand over to the pull request's owner
