@@ -8,7 +8,8 @@ MK3S PRO is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware
 MK3S / MK3S+ with the Einsy RAMBo board. It started as 0.9° stepper support. By now it also has a new
 stepper with input shaping, Klipper-style pressure advance, exact step timing and several ways to make
 the motors quieter. Everything new is off by default or behind a build option: a default build behaves
-like stock, and the LCD menus look like stock unless a feature adds an entry.
+like stock, and the LCD menus look like stock unless a feature adds an entry. Where each setting is on
+the LCD, with screenshots: [Menus and settings](menus.md).
 
 > **Status words used on these pages.** *On the printer*: run on a real MK3S. *Sim only*: built and
 > tested in the simavr / MK404 simulators, never run on a printer. Nothing here is a Prusa release.
@@ -32,6 +33,7 @@ See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning]
 | Feature | How to use it | Status |
 |---|---|---|
 | Junction deviation instead of X/Y jerk at joints: slicer curves keep their speed, sharp corners slow down | on by default, `M205 J` (`J0` = stock jerk) | Sim only |
+| G2/G3 arcs cut into pieces at most 0.01 mm from the arc (finer than PrusaSlicer's 0.0125 mm resolution): longer pieces on large arcs, so the printer keeps up at speed, shorter ones on small arcs | on by default, `M214 E` (`E0` = stock M214 rules: 1 mm pieces, shorter on small arcs) | Sim only |
 
 ### The new stepper (build option `FTS_STEPPER`)
 
@@ -57,15 +59,16 @@ See [Input shaping](input-shaping.md), [Pressure advance](pressure-advance.md) a
 ## Pages
 
 1. [Getting started](getting-started.md): which build to flash, and going back to stock
-2. [0.9° steppers and driver tuning](steppers.md)
-3. [Input shaping](input-shaping.md)
-4. [Pressure advance on the new stepper](pressure-advance.md)
-5. [Quieter motors](quiet-motors.md)
-6. [Crash detection tuning](crash-detection.md)
-7. [Build options and combinations](build-options.md)
-8. [G-code reference](gcode.md) for the commands this fork adds
-9. [How it is tested](testing.md)
-10. [PrusaSlicer profile](prusaslicer.md) for this firmware
+2. [Menus and settings](menus.md): where every setting is on the LCD, with screenshots
+3. [0.9° steppers and driver tuning](steppers.md)
+4. [Input shaping](input-shaping.md)
+5. [Pressure advance on the new stepper](pressure-advance.md)
+6. [Quieter motors](quiet-motors.md)
+7. [Crash detection tuning](crash-detection.md)
+8. [Build options and combinations](build-options.md)
+9. [G-code reference](gcode.md) for the commands this fork adds
+10. [How it is tested](testing.md)
+11. [PrusaSlicer profile](prusaslicer.md) for this firmware
 
 ## Credits
 

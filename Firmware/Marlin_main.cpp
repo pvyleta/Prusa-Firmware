@@ -2177,8 +2177,8 @@ static inline void gcode_M593() {
 // the motor's electrical angle at either resolution. The table holds 32 steps: one electrical
 // period at 8 microsteps, half of one at 16, where it can hold the 2nd harmonic (C, D) but not
 // the 1st (A, B), which is then left out with an error message.
-// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: off, with the values measured on
-// the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
+// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: on with FTS_EVENT (Z has C0), off
+// without, with the values measured on the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
 // through the driver directly (tmc2130_goto_step); homeaxis() then puts the table back in line
 // with the motor's electrical angle (fts_hc_resync).
 static bool fts_hc_on;
@@ -2201,6 +2201,12 @@ static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 
 #endif
 };
 #define FTS_HC_DEF_REV 2 // Y R1
+// On by default only with event stepping: on the 62.5 us grid the rounded shifts made new tones
+#ifdef FTS_EVENT
+#define FTS_HC_DEF_ON true
+#else
+#define FTS_HC_DEF_ON false
+#endif
 
 // MSCNT counts per step as a power of two: 5 at 8 microsteps, 4 at 16; 0 = M594 cannot be used.
 static uint8_t fts_hc_shift(uint8_t axis) {
@@ -2310,7 +2316,8 @@ static void fts_hc_store() {
 
 // Each value is checked on its own: blank or out of range = the default.
 static void fts_hc_load() {
-    fts_hc_on = eeprom_read_byte((uint8_t*)EEPROM_FTS_HC_ENABLE) == 1;
+    const uint8_t en = eeprom_read_byte((uint8_t*)EEPROM_FTS_HC_ENABLE);
+    fts_hc_on = en <= 1 ? en : FTS_HC_DEF_ON; // 0 off, 1 on, blank or other the default
     const uint8_t rev = eeprom_read_byte((uint8_t*)EEPROM_FTS_HC_REV);
     fts_hc_rev = rev <= 3 ? rev : FTS_HC_DEF_REV;
     for (uint8_t k = 0; k < 8; ++k) {
@@ -2332,7 +2339,7 @@ static void fts_hc_load() {
 
 // M502
 static void fts_hc_defaults() {
-    fts_hc_on = false;
+    fts_hc_on = FTS_HC_DEF_ON;
     fts_hc_rev = FTS_HC_DEF_REV;
     memcpy_P(fts_hc_par, fts_hc_def, sizeof(fts_hc_def));
     fts_hc_apply();
@@ -6999,7 +7006,7 @@ void process_commands()
 
     #### Usage
 
-        M214 [P] [S] [N] [R] [F]
+        M214 [P] [S] [N] [R] [F] [E]
 
     #### Parameters
     - `P` - A float representing the max and default millimeters per arc segment.  Must be greater than 0.
@@ -7010,6 +7017,8 @@ void process_commands()
             and maximum segment length.  Set to 0 to disable.
     - `F` - An int representing the number of segments per second, unless this results in segment lengths
             greater than or less than the minimum and maximum segment length.  Set to 0 to disable.
+    - `E` - (ARC_CHORD_ERROR builds) The largest distance in mm between a piece and the arc (default 0.01, RAM only).
+            The piece length then follows from it and the radius, P, S, R and F do not apply. Set to 0 for the rules above.
     */
     case 214:
     {
@@ -7032,6 +7041,14 @@ void process_commands()
         cs.n_arc_correction = n;
         cs.min_arc_segments = r;
         cs.arc_segments_per_sec = f;
+#ifdef ARC_CHORD_ERROR
+        if (code_seen('E'))
+        {
+            // a negative value works as 0 (stock rules)
+            const float e = code_value();
+            if (e <= ARC_CHORD_ERROR_MAX) arc_chord_error = e;
+        }
+#endif
     }break;
 
     /*!

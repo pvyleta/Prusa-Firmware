@@ -33,7 +33,7 @@ and checks what can be checked without a printer:
     angle as at 8 microsteps; a stepper type changed in Settings > HW Setup > Custom steppers
     builds the table again for the new microsteps;
   - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
-    Settings > Input shaping > Tone cancel toggle; blank EEPROM: off with the measured defaults,
+    Settings > Input shaping > Tone cancel toggle; blank EEPROM: on (event builds; off on the grid) with the measured defaults,
     garbage: defaults for the bad values only;
   - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
     on the event builds M593 after each pass reports no time line shift and the latest boundary
@@ -54,12 +54,16 @@ and checks what can be checked without a printer:
     r 2 to 50, an arc into a stop, a spiral of 0.2 mm moves, S-curves, slow then fast, retracts: FTS
     with no shaper follows the stock XY path within one step, the daily build with MZV, tone cancelling
     and PA ends where stock ends;
-  - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves,
+  - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves with M214 E0,
     on the daily build with tone cancelling, without and with linear advance (M900 K0.05): each takes at most ARC_MAX seconds (the main loop plans
     the moves fast enough that the planner hardly stretches them) and the print ends where it should;
   - junction deviation (issue 141): on by default (M503 reports M205 J0.013); a curve of short G1 moves with
     3.3 degree joints (as a sliced r = 30) at 200 mm/s takes at most JD_GAIN of the time it takes with M205 J0
     (stock jerk 8); on stock and the daily build, ending where commanded;
+  - arc pieces from a chord error (issue 152), on by default: r = 60 circles at 200 mm/s with E take at
+    most ARCERR_GAIN of the time they take with M214 E0 (stock rules: 1 mm pieces, more than the main loop plans) on
+    the daily build with tone cancelling and PA; r = 2.5 circles stay within ARCERR_DEV of a circle on stock (stock
+    rules: 0.79 mm pieces, 0.031 mm); both end where they should;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -155,14 +159,19 @@ RUNS = {
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
-    'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
-    'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
+    # M214 E0: the stock 1 mm arc pieces, 150 a second, as a load test of the main loop
+    'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M214 E0']),
+    'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05', 'M214 E0']),
     'stock_extreme': ('stock', 'extreme_moves.gcode', []),
     'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M593 T0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
     'stock_jd':    ('stock', 'jd_curves.gcode', []),
     'daily_jd':    ('daily', 'jd_curves.gcode', [MZV]),
+    'stock_arcerr': ('stock', 'arc_error.gcode', []),
+    'daily_arcerr': ('daily', 'arc_error.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
 }
+ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
+ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
@@ -171,8 +180,13 @@ ARC_MAX = 1.36
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
-# that mask the temperature interrupts the most).
-WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)']
+# that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
+# these runs: MK404's hotend loses heat faster than the firmware's default model expects, so every
+# profile print (stock too) logs ~250 "TM: error" warnings, and whether they add up to "TM: error
+# triggered" (heaters off, print stopped) depends on the binary's timing: fineharm_profile tripped on
+# a version-number-only change. The thermal runaway and min/max temperature checks stay on; the
+# warmup runs keep the model on and count its warnings.
+WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
 for b in ('stock',) + VARIANTS:
@@ -195,7 +209,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -743,14 +757,15 @@ def main():
         L = log(n)
         rep = re.findall(r'M594 (E\d [XY] A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
         dx, dy = 'X A0 B0 C99 D171 R0', 'Y A0 B0 C100 D8 R1'
-        want = [('E0 ' + dx, 'E0 ' + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+        e0 = 'E1 ' if 'event' in b else 'E0 '  # blank EEPROM: on with FTS_EVENT only
+        want = [(e0 + dx, e0 + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C60 D90 R0', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C400 D-360 R1', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy), ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy),
                 ('E1 X A0 B0 C99 D90 R0', 'E1 ' + dy)]
         want = [w for p in want for w in p]
         rep += [''] * (len(want) - len(rep))
-        for what, i in (('blank EEPROM: off, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
+        for what, i in (('blank EEPROM: on with FTS_EVENT, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
                         ('C500 D-400 clamped to C400 D-360', [10, 11]), ('stored settings kept over a reset', [12, 13]),
                         ('Settings menu: Tone cancel off, stored', [14, 15, 16, 17]),
                         ('garbage EEPROM: defaults for the bad values only', [18, 19])):
@@ -1085,6 +1100,37 @@ def main():
         check('jd', '%s: junction deviation on by default, curve of 3.3 degree joints at 200 mm/s' % n, not bad, '; '.join(bad) or
               's per r60 circle with JD %.3f (%.0f mm/s), with M205 J0 %.3f (%.0f mm/s), ends at X95 Y105'
               % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1]))
+
+    # --- arc pieces from a chord error (issue 152): groups of steps split by the G4 pauses: r60 circles with M214
+    # E0.01 and E0 (time), r2.5 circles with E0.01 and E0 (distance from a circle fitted to the path) ---
+    for n in ('stock_arcerr', 'daily_arcerr'):
+        if n not in done: continue
+        r = vcd(n); L = log(n)
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        g = np.where(np.diff(t) > 0.15)[0]
+        blocks = [(t[a], t[b]) for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))] if len(t) else []
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        bad = [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
+        if len(blocks) != 4:
+            bad.append('%d groups of steps in the trace (want 4)' % len(blocks)); c = dev = [0.0, 0.0]
+        else:
+            c = [(blocks[i][1] - blocks[i][0]) / 2 for i in (0, 1)]  # s per r60 circle: chord error, stock rules
+            dev = []
+            for b0, b1 in blocks[2:]:
+                ts = np.linspace(b0, b1, 20000)
+                x = V.position(r, 'X', ts) / V.SPM['X']; y = V.position(r, 'Y', ts) / V.SPM['Y']
+                # circle through the path (least squares): x^2 + y^2 = 2 a x + 2 b y + k
+                A = np.column_stack([2 * x, 2 * y, np.ones_like(x)])
+                (ca, cb, k), *_ = np.linalg.lstsq(A, x * x + y * y, rcond=None)
+                d = np.hypot(x - ca, y - cb)
+                dev.append(float(np.ptp(d)))
+            if n == 'daily_arcerr' and not c[0] <= ARCERR_GAIN * c[1]:
+                bad.append('%.3f s per r60 circle vs %.3f with M214 E0 (want <= %.2fx)' % (c[0], c[1], ARCERR_GAIN))
+            if n == 'stock_arcerr' and not (dev[0] <= ARCERR_DEV and dev[0] < dev[1]):
+                bad.append('r2.5 path %.3f mm from a circle, %.3f with M214 E0 (want <= %.3f and less)' % (dev[0], dev[1], ARCERR_DEV))
+        check('arc', '%s: arc pieces from the chord error (M214 E0.01) vs stock rules (E0)' % n, not bad, '; '.join(bad) or
+              's per r60 circle at 200 mm/s %.3f (%.0f mm/s) vs %.3f (%.0f mm/s); r2.5 path within %.3f mm of a circle vs %.3f; ends at X95 Y105'
+              % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1], dev[0], dev[1]))
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)
