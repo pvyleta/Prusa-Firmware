@@ -141,8 +141,8 @@ RUNS = {
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
-    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
-    'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
+    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
+    'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
 }
 ARC_MAX = 1.60                 # s per r = 30 circle at 150 mm/s (1.26 s as commanded; 1.77 s before issue 131)
