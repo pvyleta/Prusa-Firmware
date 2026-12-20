@@ -651,6 +651,18 @@ void fts_hc_rest(void)
     for (uint8_t a = 0; a < FTS_HC_AXES; ++a) hc_rest_axis(a);
 }
 
+// The motor made d steps that the plan does not know of (a babystep): the index follows it, and
+// the sub-step phase is kept the same distance from the unshifted step grid, so that the cell
+// boundaries are those of the new index. Interrupts off, outside the tick boundary.
+void fts_hc_move_idx(uint8_t a, int8_t d)
+{
+    const uint8_t i = fts_hc_idx[a], k = (uint8_t)(i + d) & 31;
+    const int8_t gain = fts_hc_gain[a];
+    if (fts_dda.dir & (1 << a)) fts_dda.cnt[a] += (int16_t)(hc_shift[a][(k - 1) & 31] - hc_shift[a][(i - 1) & 31]) * gain;
+    else                        fts_dda.cnt[a] += (int16_t)(hc_shift[a][i] - hc_shift[a][k]) * gain;
+    fts_hc_idx[a] = k;
+}
+
 static int8_t hc_next_gain[FTS_HC_AXES]; // producer: share of the table for the last time slice
 
 // Producer, once per time slice: the share of the table for speed m, one quarter away from
@@ -995,7 +1007,11 @@ static inline __attribute__((always_inline)) void ev_bnd_axis(const uint8_t a, c
             fts_dda.dir ^= bit;
             fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a] + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
         }
+#if FTS_HC_AXES == 2
         if ((tail & 1) == a) hc_gain_apply(a, s->hc[a]);
+#else
+        if ((tail & 3) == a) hc_gain_apply(a, s->hc[a]);
+#endif
         if (!m) return;
         uint8_t n;
         const uint16_t c0 = fts_dda.cnt[a] - FTS_HC_BIAS;

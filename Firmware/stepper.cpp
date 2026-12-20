@@ -195,6 +195,11 @@ static void st_fts_ev_after_produce();
 #else
 #define FTS_HC_TRACK(axis)
 #endif
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
+#define FTS_HC_TRACK_Z() FTS_HC_TRACK(Z_AXIS)
+#else
+#define FTS_HC_TRACK_Z()
+#endif
 
 //===========================================================================
 //=============================public variables  ============================
@@ -827,6 +832,7 @@ FORCE_INLINE void stepper_tick_lowres()
       STEP_NC_HI(Z_AXIS);
       counter[Z_AXIS].lo -= current_block->step_event_count.lo;
       count_position[Z_AXIS]+=count_direction[Z_AXIS];
+      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     // Step in E axis
@@ -891,6 +897,7 @@ FORCE_INLINE void stepper_tick_highres()
       STEP_NC_HI(Z_AXIS);
       counter[Z_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Z_AXIS]+=count_direction[Z_AXIS];
+      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     // Step in E axis
@@ -2192,6 +2199,12 @@ void babystep(const uint8_t axis,const bool direction)
         STEP_NC_HI(Z_AXIS);
         STEPPER_MINIMUM_DELAY;
         STEP_NC_LO(Z_AXIS);
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
+        // the electrical index of M594 Z follows the motor (the pin level of a + move is !INVERT_Z_DIR),
+        // and the sub-step phase with it. The temperature interrupt that calls this is masked while
+        // compare B works on the tick boundary.
+        fts_hc_move_idx(Z_AXIS, new_z_dir_pin != INVERT_Z_DIR ? 1 : -1);
+#endif
 
         //get old pin state back.
         if (new_z_dir_pin != old_z_dir_pin) {
