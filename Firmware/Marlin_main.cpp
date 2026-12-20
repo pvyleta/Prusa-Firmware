@@ -1771,13 +1771,6 @@ void loop()
 	}
 	else if (usb_timer.expired(USB_TIMER_TIMEOUT)) { //just need to check if it expired. Nothing else is needed to be done.
         SetPrinterState(PrinterState::HostPrintingFinished); //set printer state to show LCD menu after finished SD print
-#ifdef FTS_STEPPER
-        // A host may cancel without telling the printer: end the current object (no more skipping),
-        // but keep the list and the cancelled ones, as this also happens during M600 or long heating
-        // of a running print, whose next M486 S picks its object again.
-        co_current = -1;
-        co_skip = false;
-#endif
 	}
 
 #ifdef PRUSA_M28
@@ -6399,6 +6392,11 @@ void process_commands()
     */
     case 18: //compatibility
     case 84: // M84
+#ifdef FTS_STEPPER
+        // Motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
+        // default) send it, also when the host cancels without telling the printer. Never sent mid-print.
+        co_reset();
+#endif
       if(code_seen('S')){
         stepper_inactive_time = code_value() * 1000;
       }
