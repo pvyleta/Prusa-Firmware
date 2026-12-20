@@ -1025,7 +1025,7 @@ def main():
 
     # --- curves as short G1 moves from the SD card (issue 131): speed in the middle of each set of circles ---
     # (r, commanded mm/s, at least mm/s): r30 in 1.73 mm moves is not limited by the CPU, r10 in 1 mm moves
-    # by the planner's jerk limit (~110), r3 in 0.3 mm moves (200 a second) by the CPU. Before issue 131:
+    # by the planner's joint limit (~110 with jerk, ~104 with junction deviation at the default deviation), r3 in 0.3 mm moves (200 a second) by the CPU. Before issue 131:
     # 150 / 89 / 39 mm/s.
     if 'daily_tiny' in done:
         r = vcd('daily_tiny'); L = log('daily_tiny')
@@ -1033,7 +1033,7 @@ def main():
         g = np.where(np.diff(t) > 0.1)[0]
         blocks = [(t[a], t[b]) for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))]
         got, bad = [], []
-        for rad, cmd, need in ((30, 150, 145), (10, 150, 105), (3, 60, 42)):
+        for rad, cmd, need in ((30, 150, 145), (10, 150, 100), (3, 60, 42)):
             best = None
             for b0, b1 in blocks:
                 # a set of circles: X and Y both span the diameter
