@@ -46,6 +46,9 @@ and checks what can be checked without a printer:
     passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on fineharm and
     daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
     event builds hold the 1 ms tick (no time line shift);
+  - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves,
+    on the daily build with tone cancelling: each takes at most ARC_MAX seconds (the main loop plans
+    the moves fast enough that the planner hardly stretches them) and the print ends where it should;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -140,7 +143,9 @@ RUNS = {
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
+    'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
 }
+ARC_MAX = 1.60                 # s per r = 30 circle at 150 mm/s (1.26 s as commanded; 1.77 s before issue 131)
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
@@ -164,7 +169,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -886,6 +891,20 @@ def main():
             check('travel', '%s: M203 cap %d, passes at %d mm/s end where stock ends' % (n, cap, cap), not bad,
                   '; '.join(bad) or 'top X %.0f / Y %.0f mm/s, extent X %d Y %d steps, net as stock%s'
                   % (sp['X'], sp['Y'], extent(r, 'X'), extent(r, 'Y'), ', after the passes %d late steps, %d time line shifts' % reps[-1] if reps else ''))
+
+    # --- arcs at speed (issue 131): time of the five circles in the step trace, end position ---
+    if 'daily_arc' in done:
+        r = vcd('daily_arc'); L = log('daily_arc')
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        g = np.where(np.diff(t) > 0.15)[0]
+        blocks = list(zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]])))
+        a, b = max(blocks, key=lambda x: t[x[1]] - t[x[0]]) if len(t) else (0, 0)
+        per = (t[b] - t[a]) / 5 if len(t) else 0.0
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        bad = [] if 0 < per <= ARC_MAX else ['%.3f s per circle (want <= %.2f)' % (per, ARC_MAX)]
+        bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
+        check('arc', 'daily_arc: r30 circles at 150 mm/s with E and M594', not bad,
+              '; '.join(bad) or '%.3f s per circle (1.26 as commanded), ends at X95 Y105' % per)
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)

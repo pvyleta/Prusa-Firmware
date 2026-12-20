@@ -44,6 +44,9 @@ enum BlockFlag {
     BLOCK_FLAG_E_RESET = 16,
     // Block runs on the time-sliced stepper (FTS_STEPPER builds): planned with endstops off.
     BLOCK_FLAG_FTS = 32,
+    // The block's trapezoid has been computed: calculate_trapezoid_for_block() may skip the
+    // computation when the rates come out the same as stored (optimization only).
+    BLOCK_FLAG_TRAPEZOID_SET = 64,
 };
 
 union dda_isteps_t
