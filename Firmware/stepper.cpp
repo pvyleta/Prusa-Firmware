@@ -1952,7 +1952,7 @@ int8_t st_fts_resume_obj()
 
 static uint8_t st_pa_smooth = FTS_PA_HALF; // last M572 W half width, for the planner
 
-bool st_fts_pa_smoothed() { return st_pa_smooth > 0; }
+bool st_fts_pa_smoothed() { return st_pa_smooth > 1; } // half width 1 = the plain speed (pa_window())
 
 void st_fts_set_pa_smooth(uint8_t half)
 {
