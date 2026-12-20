@@ -416,7 +416,7 @@ call scripts in `ci/`, which also run locally:
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
   100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS`, with both, with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
   [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:

@@ -186,6 +186,9 @@ void planner_fts_trapezoid(const block_t *block, uint32_t *accelerate_until, uin
 #endif
 
 extern long position[NUM_AXIS];
+#ifdef JUNCTION_DEVIATION
+extern float planner_junction_deviation; // mm, 0 = per-axis jerk at joints (M205 J)
+#endif
 
 
 #ifdef AUTOTEMP
