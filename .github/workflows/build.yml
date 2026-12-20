@@ -17,8 +17,6 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write   # the draft release on tags
     steps:
 
     # setup base required dependencies
@@ -81,18 +79,44 @@ jobs:
             -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
             -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1
           ninja -C build_daily MK3S_ENGLISH
-          mkdir -p build/release
-          cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "build/release/MK3S_FW_${GITHUB_REF_NAME#v}_daily_input_shaping_ENGLISH.hex"
+          # same name pattern as the stock files, version from the stock build's own file name
+          v=$(ls build/release/MK3S_MK3S+_FW_*_MULTILANG.hex | head -n1 | sed 's/.*MK3S_MK3S+_FW_\(.*\)_MULTILANG\.hex/\1/')
+          test -n "$v"
+          cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "build/release/MK3S_MK3S+_FW_${v}_daily_input_shaping_ENGLISH.hex"
+          cp slicer/*.ini build/release/
 
-    # Draft release with the hex files; the owner (or Claude) adds the notes and publishes it.
-    - name: RELEASE THE KRAKEN
+    - name: Upload release files (tags only)
       if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')
+      uses: actions/upload-artifact@v4
+      with:
+        name: release
+        path: |
+          build/release/*.hex
+          build/release/*.zip
+          build/release/*.ini
+
+  # Draft release with the hex files; the notes are added before publishing. Only this job gets write access,
+  # and it runs no code from the repository.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: release
+        path: release
+    - name: RELEASE THE KRAKEN
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
       run: |
+          ls -l release
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "Release notes to follow."
-          gh release upload "$GITHUB_REF_NAME" --clobber build/release/*.hex build/release/*.zip slicer/*.ini
+          gh release upload "$GITHUB_REF_NAME" --clobber release/*
 
   check-lang:
     runs-on: ubuntu-latest
