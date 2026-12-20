@@ -6748,11 +6748,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 		if (fabs(measured_axis_length[i] - axis_length) > max_error_mm) {
 			enable_endstops(false);
 
-			const char *_error_1;
-
-			if (axis == X_AXIS) _error_1 = "X";
-			if (axis == Y_AXIS) _error_1 = "Y";
-			if (axis == Z_AXIS) _error_1 = "Z";
+			const char *_error_1 = (axis == X_AXIS) ? "X" : (axis == Y_AXIS) ? "Y" : "Z";
 
 			lcd_selftest_error(TestError::Axis, _error_1, "");
 			current_position[axis] = 0;
@@ -6768,11 +6764,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 
 		if (fabs(measured_axis_length[0] - measured_axis_length[1]) > 1) { //check if difference between first and second measurement is low
 			//loose pulleys
-			const char *_error_1;
-
-			if (axis == X_AXIS) _error_1 = "X";
-			if (axis == Y_AXIS) _error_1 = "Y";
-			if (axis == Z_AXIS) _error_1 = "Z";
+			const char *_error_1 = (axis == X_AXIS) ? "X" : (axis == Y_AXIS) ? "Y" : "Z";
 
 			lcd_selftest_error(TestError::Pulley, _error_1, "");
 			current_position[axis] = 0;

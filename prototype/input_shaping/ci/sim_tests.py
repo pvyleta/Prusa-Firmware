@@ -146,6 +146,7 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'stock_dbadhex': ('stock', 'dcode_badhex.txt', []),
     'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
     'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
@@ -209,7 +210,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -967,6 +968,19 @@ def main():
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+
+    # --- D2/D3 with a bad hex digit in X: parse_hex() returned -(bytes parsed), which became a count of
+    # ~65535, and D3 then wrote that many bytes of stack to the EEPROM (minutes, and the whole EEPROM
+    # overwritten). dcode_badhex.txt dumps 4 EEPROM bytes, sends D3 Ax0f00 X12zz and dumps them again:
+    # they must be unchanged and the firmware must answer M114 within the script's time ---
+    if 'stock_dbadhex' in runs:
+        L = log('stock_dbadhex')
+        dumps = re.findall(r'^0*f00 +((?:[0-9a-f]{2} ?){4})', L, re.M)
+        m114 = bool(re.search(r'^X:.*Count X:', L, re.M))
+        ok = len(dumps) == 2 and dumps[0] == dumps[1] and m114
+        check('gcode', 'D3 with a bad hex digit writes nothing', ok,
+              'EEPROM 0x0f00 %s, %s' % (' -> '.join(d.strip() for d in dumps) or 'no dump',
+              'answers M114' if m114 else 'no answer to M114'))
 
     # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
     # check (5 C in 20 s) with HOTEND THERMAL RUNAWAY; the nozzle must be cooled first, the rise check must start

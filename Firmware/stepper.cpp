@@ -269,8 +269,14 @@ struct fts_done_t {
   int32_t e_frame; // fts_e_shift while the generator worked on the block: its E frame
   uint8_t tick;    // the tick that steps the end of its E motion (fts_e_tick())
 };
-static_assert(offsetof(block_t, sdlen) - offsetof(block_t, gcode_start_position) == offsetof(block_resume_t, sdlen),
-              "block_resume_t must match block_t");
+// Field by field: one memcpy from gcode_start_position on would read past that array.
+static void fts_resume_copy(block_resume_t &r, const block_t *b)
+{
+  memcpy(r.gcode_start_position, b->gcode_start_position, sizeof(r.gcode_start_position));
+  r.segment_idx = b->segment_idx;
+  r.gcode_feedrate = b->gcode_feedrate;
+  r.sdlen = b->sdlen;
+}
 #define FTS_DONE_Q 8 // power of 2. With more blocks than that in the pipeline (shorter than about
                      // 4 ms each) the oldest are forgotten: a resume then starts a few blocks late.
 static fts_done_t fts_done[FTS_DONE_Q];
@@ -1904,7 +1910,7 @@ extern "C" void fts_hook_block_done(void)
   const uint8_t h = fts_done_head, next = (h + 1) & (FTS_DONE_Q - 1);
   if (next == fts_done_tail) fts_done_tail = (next + 1) & (FTS_DONE_Q - 1); // full
   fts_done_t *d = &fts_done[h];
-  memcpy(&d->r, b->gcode_start_position, sizeof(d->r));
+  fts_resume_copy(d->r, b);
   d->e_frame = fts_e_shift;
   d->tick = fts_e_tick();
   // The entry and the planner's drop of the block are seen together, so that a power panic
@@ -1939,8 +1945,12 @@ uint16_t st_fts_unstepped_sdlen()
 const block_resume_t *st_fts_resume_block()
 {
   st_fts_retire();
-  if (fts_done_tail == fts_done_head) // (same layout, see the static_assert above)
-    return current_block ? (const block_resume_t *)current_block->gcode_start_position : NULL;
+  if (fts_done_tail == fts_done_head) {
+    // The queue is empty: its head entry is free (a full queue keeps one entry free too).
+    if (!current_block) return NULL;
+    fts_resume_copy(fts_done[fts_done_head].r, current_block);
+    return &fts_done[fts_done_head].r;
+  }
   const fts_done_t *d = &fts_done[fts_done_tail];
   // The G92 E0 of a later block has been applied to count_position already: count E in the
   // frame of this one, as the print goes on from here.
