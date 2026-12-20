@@ -4,6 +4,7 @@
 #ifdef NEW_XYZCAL
 
 #include "xyzcal.h"
+#include "Marlin.h"
 #include <avr/wdt.h>
 #include "lcd.h"
 #include "stepper.h"
@@ -173,6 +174,10 @@ void xyzcal_measure_leave(void)
 #endif //EMERGENCY_HANDLERS
 #endif //WATCHDOG
 	ENABLE_STEPPER_DRIVER_INTERRUPT();
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
+	// sm4 stepped the motors directly: M594's tables lost track of them
+	fts_hc_resync_all();
+#endif
 }
 
 

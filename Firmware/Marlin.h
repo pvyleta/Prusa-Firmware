@@ -96,6 +96,8 @@ bool fts_hc_enabled();
 void fts_hc_set_enabled(bool on);
 // Builds the tables again, e.g. after the microstep resolution of X or Y changed
 void fts_hc_apply();
+// The motors were moved outside the stepper (XYZ calibration): the table indices follow MSCNT again
+void fts_hc_resync_all();
 #endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 

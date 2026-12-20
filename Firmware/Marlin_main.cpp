@@ -2224,6 +2224,10 @@ static void fts_hc_resync(uint8_t axis) {
     st_fts_hc_set_index(axis, fts_hc_index(axis, tmc2130_rd_MSCNT(axis)));
 }
 
+void fts_hc_resync_all() {
+    for (uint8_t axis = X_AXIS; axis <= FTS_HC_LAST; ++axis) fts_hc_resync(axis);
+}
+
 // Sends the table of one axis to the stepper (all zeros when off).
 static void fts_hc_apply_axis(uint8_t axis) {
     st_synchronize(); // MSCNT of a motor at rest: the index starts there
@@ -2255,12 +2259,13 @@ static void fts_hc_apply_axis(uint8_t axis) {
                 c *= 2;
             }
             const float a = half ? 0 : par[0];
+            const float lim = half ? 480 : 400; // C up to 240 at 16 microsteps is 480 here
             for (uint8_t j = 0; j < 32; ++j) {
                 int16_t m = (((int16_t)j << 1) + 1) << (sh - 1); // middle of step j in MSCNT
                 if (fts_hc_rev & _BV(axis)) m = -m;
                 const float t = (float)(int16_t)(mscnt + m) * (2 * M_PI / 1024);
                 const float v = a * sin(t + par[1] * (M_PI / 180)) + c * sin(2 * t + par[3] * (M_PI / 180));
-                d[j] = (int8_t)lround(constrain(v, -480, 480) * 0.256f); // within -123..123
+                d[j] = (int8_t)lround(constrain(v, -lim, lim) * 0.256f); // within -123..123 (-102..102 at 8)
             }
         }
     }
