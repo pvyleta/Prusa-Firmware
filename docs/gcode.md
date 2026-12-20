@@ -37,3 +37,9 @@ menu stores the same settings.
 
 Stepper types can only be changed in the menu: they change microsteps, steps/mm and chopper defaults
 together. For a RAM-only test, `M350` and `M92` change microsteps and steps/mm.
+
+## Motion (every build)
+
+| G-code | Parameters | Notes |
+|---|---|---|
+| `M205` | `J` junction deviation in mm, 0-0.5; `J0` off | RAM, default 0.013 (`JUNCTION_DEVIATION_MM`). The speed at the joint of two moves follows from the acceleration and the deviation (Grbl, Marlin 2, Klipper), capped on curves of short moves at √(acceleration × radius). It replaces the X/Y jerk at joints; Z and E jerk and the jerk for starts and stops stay. `J0`: stock X/Y jerk at joints. `M503` reports it. |

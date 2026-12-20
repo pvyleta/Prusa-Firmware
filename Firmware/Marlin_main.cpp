@@ -6839,7 +6839,7 @@ void process_commands()
     Set some advanced settings related to movement.
     #### Usage
 
-        M205 [ S | T | B | X | Y | Z | E ]
+        M205 [ S | T | B | X | Y | Z | E | J ]
 
     #### Parameters
     - `S` - Minimum feedrate for print moves (unit/s)
@@ -6849,6 +6849,7 @@ void process_commands()
     - `Y` - Maximum Y jerk (units/s)
     - `Z` - Maximum Z jerk (units/s)
     - `E` - Maximum E jerk (units/s)
+    - `J` - Junction deviation (mm), 0 = X/Y jerk at joints between moves (builds with JUNCTION_DEVIATION, RAM only)
     */
     case 205:
     {
@@ -6858,6 +6859,13 @@ void process_commands()
       if(code_seen('X')) cs.max_jerk[X_AXIS] = cs.max_jerk[Y_AXIS] = code_value();
       if(code_seen('Y')) cs.max_jerk[Y_AXIS] = code_value();
       if(code_seen('Z')) cs.max_jerk[Z_AXIS] = code_value();
+#ifdef JUNCTION_DEVIATION
+      if(code_seen('J'))
+      {
+          const float j = code_value();
+          if (j >= 0.f && j <= JUNCTION_DEVIATION_MAX) planner_junction_deviation = j;
+      }
+#endif
       if(code_seen('E'))
       {
           float e = code_value();

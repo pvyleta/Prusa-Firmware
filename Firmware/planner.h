@@ -182,6 +182,9 @@ extern float plan_travel_accel_override;
 #endif
 
 extern long position[NUM_AXIS];
+#ifdef JUNCTION_DEVIATION
+extern float planner_junction_deviation; // mm, 0 = per-axis jerk at joints (M205 J)
+#endif
 
 
 #ifdef AUTOTEMP

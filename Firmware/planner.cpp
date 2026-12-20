@@ -96,6 +96,11 @@ static float previous_safe_speed; // Exit speed limited by a jerk to full halt o
 #ifdef FTS_STEPPER
 static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS of the previous segment
 #endif
+#ifdef JUNCTION_DEVIATION
+float planner_junction_deviation = JUNCTION_DEVIATION_MM;
+static float previous_acceleration;    // mm/s^2 of the previous segment, 0 if it did not move X, Y or Z
+static float previous_acceleration_mm; // acceleration * millimeters of the previous segment
+#endif
 
 #ifdef AUTOTEMP
 float autotemp_max=250;
@@ -729,6 +734,34 @@ void plan_buffer_line_destinationXYZE(float feed_rate) {
 void plan_set_position_curposXYZE(){
     plan_set_position(current_position[X_AXIS], current_position[Y_AXIS], current_position[Z_AXIS], current_position[E_AXIS]);
 }
+#ifdef JUNCTION_DEVIATION
+// Junction deviation at the joint of the previous move and this one: the factor (<= 1) on the shared speed
+// v_junction, or -1 if it does not apply (M205 J0, or the previous move was E only). current_speed: this move's
+// speed per axis at its nominal speed; a_mm: its acceleration * length. Out of plan_buffer_line(): less flash.
+static float __attribute__((noinline)) junction_factor(const float *current_speed, float nominal_speed, float acceleration,
+    float a_mm, float v_junction)
+{
+    if (!(planner_junction_deviation > 0.f && previous_acceleration > 0.f)) return -1.f;
+    // Cosine of the turn between the two moves over X, Y and Z: 1 straight on, -1 reversal.
+    float cos_turn = 0.f;
+    for (uint8_t axis = X_AXIS; axis <= Z_AXIS; ++ axis)
+        cos_turn += previous_speed[axis] * current_speed[axis];
+    cos_turn /= previous_nominal_speed * nominal_speed;
+    if (cos_turn > 0.9999f) return 1.f; // straight on
+    // Grbl's sin(theta/2), theta the angle between the reversed previous direction and the new one; 0 on a reversal.
+    float sin2_d2 = 0.5f * (1.f + cos_turn);
+    if (sin2_d2 < 0.f) sin2_d2 = 0.f;
+    const float sin_d2 = sqrt(sin2_d2);
+    float v2 = min(acceleration, previous_acceleration) * planner_junction_deviation * sin_d2 / (1.f - sin_d2);
+    // Short moves along a curve (Klipper, Marlin's JD_HANDLE_SMALL_SEGMENTS): the moves are chords of an arc of
+    // radius r = L / (2 tan(turn / 2)); cap at the centripetal limit v^2 = a * r, tan(turn / 2) = cos_d2 / sin_d2.
+    // The shorter move gives the smaller radius.
+    const float v2_arc = 0.5f * min(a_mm, previous_acceleration_mm) * sin_d2 / sqrt(1.f - sin2_d2);
+    if (v2_arc < v2) v2 = v2_arc;
+    return (v2 < v_junction * v_junction) ? sqrt(v2) / v_junction : 1.f;
+}
+#endif // JUNCTION_DEVIATION
+
 
 // Add a new linear movement to the buffer. steps_x, _y and _z is the absolute position in
 // mm. Microseconds specify how many microseconds the move should take to perform. To aid acceleration
@@ -937,9 +970,15 @@ Having the real displacement of the head, we can calculate the total movement le
   // The total travel of this block in mm. Only plan_buffer_line() needs it on its own; the block keeps
   // the product acceleration * millimeters (see block_t::acceleration_mm).
   float millimeters;
+#ifdef JUNCTION_DEVIATION
+  bool xyz_move = true;
+#endif
   if ( block->steps[X_AXIS].wide <=dropsegments && block->steps[Y_AXIS].wide <=dropsegments && block->steps[Z_AXIS].wide <=dropsegments )
   {
     millimeters = fabs(delta_mm[E_AXIS]);
+#ifdef JUNCTION_DEVIATION
+    xyz_move = false;
+#endif
   }
   else
   {
@@ -1148,8 +1187,23 @@ Having the real displacement of the head, we can calculate the total movement le
       // Factor to multiply the previous / current nominal velocities to get componentwise limited velocities.
       float v_factor = 1.f;
       limited = false;
+      uint8_t first_jerk_axis = X_AXIS;
+#ifdef JUNCTION_DEVIATION
+      if (xyz_move) {
+          // Junction deviation for X, Y and Z. The jerk loop below then limits only E;
+          // Z keeps its jerk too (0.4 mm/s, far below what the deviation allows).
+          const float f = junction_factor(current_speed, nominal_speed, acceleration, block->acceleration_mm, vmax_junction);
+          if (f >= 0.f) {
+              first_jerk_axis = Z_AXIS;
+              if (f < 1.f) {
+                  v_factor = f;
+                  limited = true;
+              }
+          }
+      }
+#endif
       // Now limit the jerk in all axes.
-      for (uint8_t axis = 0; axis < 4; ++ axis) {
+      for (uint8_t axis = first_jerk_axis; axis < 4; ++ axis) {
           // Limit an axis. We have to differentiate coasting from the reversal of an axis movement, or a full stop.
           float v_exit  = previous_speed[axis];
           float v_entry = current_speed [axis];
@@ -1183,7 +1237,7 @@ Having the real displacement of the head, we can calculate the total movement le
       // Now the transition velocity is known, which maximizes the shared exit / entry velocity while
       // respecting the jerk factors, it may be possible, that applying separate safe exit / entry velocities will achieve faster prints.
       float vmax_junction_threshold = vmax_junction * 0.99f;
-      if (previous_safe_speed > vmax_junction_threshold && safe_speed > vmax_junction_threshold) {
+      if (first_jerk_axis == X_AXIS && previous_safe_speed > vmax_junction_threshold && safe_speed > vmax_junction_threshold) {
           // Not coasting. The machine will stop and start the movements anyway,
           // better to start the segment from start.
           block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
@@ -1227,6 +1281,10 @@ Having the real displacement of the head, we can calculate the total movement le
   memcpy(previous_speed, current_speed, sizeof(previous_speed)); // previous_speed[] = current_speed[]
   previous_nominal_speed = nominal_speed;
   previous_safe_speed = safe_speed;
+#ifdef JUNCTION_DEVIATION
+  previous_acceleration = xyz_move ? acceleration : 0.f;
+  previous_acceleration_mm = block->acceleration_mm;
+#endif
 #ifdef AUTOTEMP
   block->nominal_speed = nominal_speed;
 #endif

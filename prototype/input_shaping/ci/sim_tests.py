@@ -49,6 +49,9 @@ and checks what can be checked without a printer:
   - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves,
     on the daily build with tone cancelling: each takes at most ARC_MAX seconds (the main loop plans
     the moves fast enough that the planner hardly stretches them) and the print ends where it should;
+  - junction deviation (issue 141): on by default (M503 reports M205 J0.013); a curve of short G1 moves with
+    3.3 degree joints (as a sliced r = 30) at 200 mm/s takes at most JD_GAIN of the time it takes with M205 J0
+    (stock jerk 8); on stock and the daily build, ending where commanded;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -144,7 +147,10 @@ RUNS = {
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
+    'stock_jd':    ('stock', 'jd_curves.gcode', []),
+    'daily_jd':    ('daily', 'jd_curves.gcode', [MZV]),
 }
+JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
 ARC_MAX = 1.60                 # s per r = 30 circle at 150 mm/s (1.26 s as commanded; 1.77 s before issue 131)
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -172,7 +178,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'jd': 45}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -986,6 +992,25 @@ def main():
         bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
         check('arc', 'daily_arc: r30 circles at 150 mm/s with E and M594', not bad,
               '; '.join(bad) or '%.3f s per circle (1.26 as commanded), ends at X95 Y105' % per)
+
+    # --- junction deviation (issue 141): groups of steps in the trace, split by the G4 pauses: move to the start,
+    # two circles with the default deviation, two circles with M205 J0, move to the end ---
+    for n in ('stock_jd', 'daily_jd'):
+        if n not in done: continue
+        r = vcd(n); L = log(n)
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        g = np.where(np.diff(t) > 0.15)[0]
+        blocks = [t[b] - t[a] for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))] if len(t) else []
+        js = re.findall(r'M205 J(\d\.\d\d\d)', L)
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        bad = [] if js[:2] == ['0.013', '0.000'] else ['M503 M205 J %s (want 0.013, then 0.000 after M205 J0)' % js[:2]]
+        c = [blocks[1] / 2, blocks[2] / 2] if len(blocks) == 4 else [0.0, 0.0]  # s per circle: JD, jerk
+        if len(blocks) != 4: bad.append('%d groups of steps in the trace (want 4)' % len(blocks))
+        elif not c[0] <= JD_GAIN * c[1]: bad.append('%.3f s per circle with JD vs %.3f with jerk (want <= %.2fx)' % (c[0], c[1], JD_GAIN))
+        bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
+        check('jd', '%s: junction deviation on by default, curve of 3.3 degree joints at 200 mm/s' % n, not bad, '; '.join(bad) or
+              's per r60 circle with JD %.3f (%.0f mm/s), with M205 J0 %.3f (%.0f mm/s), ends at X95 Y105'
+              % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1]))
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)
