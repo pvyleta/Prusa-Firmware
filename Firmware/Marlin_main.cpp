@@ -1771,6 +1771,13 @@ void loop()
 	}
 	else if (usb_timer.expired(USB_TIMER_TIMEOUT)) { //just need to check if it expired. Nothing else is needed to be done.
         SetPrinterState(PrinterState::HostPrintingFinished); //set printer state to show LCD menu after finished SD print
+#ifdef FTS_STEPPER
+        // A host may cancel without telling the printer: end the current object (no more skipping),
+        // but keep the list and the cancelled ones, as this also happens during M600 or long heating
+        // of a running print, whose next M486 S picks its object again.
+        co_current = -1;
+        co_skip = false;
+#endif
 	}
 
 #ifdef PRUSA_M28
