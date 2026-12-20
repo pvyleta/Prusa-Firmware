@@ -1173,7 +1173,7 @@ def main():
                 bad.append('%.3f s per r60 circle vs %.3f with M214 E0 (want <= %.2fx)' % (c[0], c[1], ARCERR_GAIN))
             if n == 'stock_arcerr' and not (dev[0] <= ARCERR_DEV and dev[0] < dev[1]):
                 bad.append('r2.5 path %.3f mm from a circle, %.3f with M214 E0 (want <= %.3f and less)' % (dev[0], dev[1], ARCERR_DEV))
-        check('arc', '%s: arc pieces from the chord error (M214 E0.01) vs stock rules (E0)' % n, not bad, '; '.join(bad) or
+        check('arc', '%s: arc pieces from the chord error (M214 E0.005) vs stock rules (E0)' % n, not bad, '; '.join(bad) or
               's per r60 circle at 200 mm/s %.3f (%.0f mm/s) vs %.3f (%.0f mm/s); r2.5 path within %.3f mm of a circle vs %.3f; ends at X95 Y105'
               % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1], dev[0], dev[1]))
 
