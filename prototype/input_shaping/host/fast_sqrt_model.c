@@ -9,7 +9,7 @@
 #include <string.h>
 #include <math.h>
 
-static const uint16_t tab[65 * 2] = {
+static const uint16_t tab[33 * 2] = {
 #include "../../../Firmware/fast_sqrt_tab.h"
 };
 
@@ -22,8 +22,8 @@ static uint32_t model(uint32_t b)
 {
     if ((uint32_t)(b - 0x00800000UL) >= 0x7f000000UL) return bits(sqrtf(flt(b))); // avr-libc's sqrt()
     uint8_t m0 = b, m1 = b >> 8, m2 = (b >> 16) | 0x80, em1 = ((b >> 23) & 0xff) - 1, p = em1 & 1;
-    uint8_t j = ((m2 & 0x7c) | (p << 7)) >> 2;
-    uint8_t u = (uint8_t)(((uint16_t)m2 << 8 | m1) >> 2);
+    uint8_t j = (((m2 & 0x78) >> 1) | (p << 6)) >> 2;
+    uint8_t u = (uint8_t)(((uint16_t)m2 << 8 | m1) >> 3);
     uint16_t S0 = tab[2 * j], Y0 = tab[2 * j + 1], S1 = tab[2 * j + 2], Y1 = tab[2 * j + 3];
     uint16_t ds = S1 - S0, dy = Y1 - Y0;
     uint16_t s0 = S0 + (uint16_t)((ds >> 8) * u) + (uint16_t)(((ds & 0xff) * u) >> 8);
@@ -56,9 +56,11 @@ static void check(uint32_t b)
 
 int main(int argc, char **argv)
 {
-    for (int j = 0; j <= 64; j++) {
-        double t = j < 32 ? 1 + j / 32.0 : 2 * (1 + (j - 32) / 32.0);
-        if (tab[2 * j] != (uint16_t)lround(sqrt(t) * 32768) || tab[2 * j + 1] != (uint16_t)lround(32768 / sqrt(t))) {
+    for (int j = 0; j <= 32; j++) {
+        double t = j < 16 ? 1 + j / 16.0 : 2 * (1 + (j - 16) / 16.0), h = j < 16 ? 1 / 16.0 : 2 / 16.0;
+        double es = h * h / 8 * 0.25 * pow(t, -1.5), ey = h * h / 8 * 0.75 * pow(t, -2.5); // see fast_sqrt_tab.h
+        if (tab[2 * j] != (uint16_t)lround((sqrt(t) + 0.5 * es) * 32768)
+            || tab[2 * j + 1] != (uint16_t)lround((1 / sqrt(t) - 0.9 * ey) * 32768)) {
             printf("FAIL table entry %d\n", j); return 1;
         }
     }

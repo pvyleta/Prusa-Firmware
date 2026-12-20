@@ -259,7 +259,7 @@
 #define ARC_CHORD_ERROR
 #define ARC_CHORD_ERROR_MM 0.01f        // a little finer than PrusaSlicer's 0.0125 mm resolution
 #define ARC_CHORD_ERROR_MAX 0.1f        // M214 E accepts up to this; 0 (or less) is off
-#define ARC_SEGMENTS_PER_SEC_MAX 120.f  // MK404, daily build with tone cancelling, E and PA: ~160 a second at most
+#define ARC_SEGMENTS_PER_SEC_MAX 140.f  // MK404, daily build with tone cancelling, E and PA: 160 a second on r10/r30 arcs not slowed by the CPU
 #define ARC_CHORD_ERROR_CPU_MM 0.013f   // = JUNCTION_DEVIATION_MM: longer pieces slow down at the joints
 #define ARC_SEGMENT_MIN_MM 0.1f
 
