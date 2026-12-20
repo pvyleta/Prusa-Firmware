@@ -2183,8 +2183,9 @@ static inline void gcode_M593() {
 // with the motor's electrical angle (fts_hc_resync).
 static bool fts_hc_on;
 // Z too with event stepping (FTS_EVENT), which makes every Z step at its own time (issue 69).
-// Z defaults: measured on the owner's printer at 12 mm/s (the homing speed): C200 D180 R0,
-// 9.4 dB quieter there (stock Z motors, 16 microsteps).
+// Z defaults: off (C0). At 12 mm/s C200 D180 R0 was 9.4 dB quieter on the owner's printer (stock Z
+// motors, 16 microsteps), but at 16 mm/s, the Z limit since then, it made no difference and sounded
+// worse by ear. D180 stays the default, so M594 Z C<n> alone gets the measured phase.
 #ifdef FTS_EVENT
 #define FTS_HC_LAST Z_AXIS
 #else
@@ -2196,7 +2197,7 @@ static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
 static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 }
 #ifdef FTS_EVENT
-    , { 0, 0, 200, 180 }
+    , { 0, 0, 0, 180 }
 #endif
 };
 #define FTS_HC_DEF_REV 2 // Y R1
@@ -2513,7 +2514,11 @@ bool calibrate_z_auto()
 	plan_set_position_curposXYZE();
 	set_destination_to_current();
 	destination[Z_AXIS] += (1.1 * max_length(Z_AXIS) * axis_up_dir);
+#ifdef Z_CALIBRATE_FEEDRATE
+	feedrate = Z_CALIBRATE_FEEDRATE;
+#else
 	feedrate = homing_feedrate[Z_AXIS];
+#endif
 	plan_buffer_line_destinationXYZE(feedrate / 60);
 	st_synchronize();
 	//	current_position[axis] = 0;
@@ -2675,7 +2680,11 @@ void homeaxis(uint8_t axis, uint8_t cnt)
         current_position[axis] = 0;
         plan_set_position_curposXYZE();
         destination[axis] = 1.5 * max_length(axis) * axis_home_dir;
+#ifdef Z_HOMING_FAST_FEEDRATE
+        feedrate = Z_HOMING_FAST_FEEDRATE;
+#else
         feedrate = homing_feedrate[axis];
+#endif
         float feedrate_mm_s = get_feedrate_mm_s(feedrate);
         plan_buffer_line_destinationXYZE(feedrate_mm_s);
         st_synchronize();

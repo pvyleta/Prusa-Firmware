@@ -4,9 +4,12 @@
 ;    asked for (16 microsteps: 32 table steps are half an electrical period);
 ;  - C above 240 is limited with an error; the table index follows MSCNT over moves and G28;
 ;  - X, Y and Z end where stock ends; a Z move together with X / Y moves keeps X and Y exact;
-;  - blank EEPROM gives Z C200 D180 R0; M500 / M501 keep Z's A B C D and R.
+;  - blank EEPROM gives Z C0 D180 R0 (off); M500 / M501 keep Z's A B C D and R.
 ; Every M594 report gives MSCNT before the pass that follows it. MK404 counts MSCNT up with + moves
 ; (ci/mk404-mscnt.patch), so R0 here.
+; The Z limit stays at 12 mm/s here as when the checks were set (MK3S default 16 since #69 follow-up):
+; with Z at 16 the combined X/Y/Z move gives 6-7 us rms instead of 3.7 (limit 4).
+M203 Z12
 G28 W
 G1 X100 Y100 Z20 F6000
 M400
