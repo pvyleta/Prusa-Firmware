@@ -42,12 +42,28 @@ fork's own printer profile adds what the new features need from the slicer:
   leaves room for the back pressure of a real print. Stock PLA profiles already allow 15, so there is no
   PLA profile here; more flow would need a hotter nozzle or a high-flow hotend.
 
-Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
-stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
-filament profiles that should only show up with this firmware.
+- **Prusa's MK3.5 print profiles.** The MK3.5 is the same frame, extruder and hotend with input shaping,
+  so its print profiles (*0.20mm SPEED @MK3.5 0.4*, *0.20mm STRUCTURAL @MK3.5 0.4*, *0.15mm SPEED*,
+  *0.10mm FAST DETAIL* and the ones for other nozzles) fit this printer. The printer notes carry
+  `PRINTER_MODEL_MK3.5` so PrusaSlicer shows them next to the MK3 ones. They ask for up to 4,000 mm/s²;
+  the machine limits above cap that at 3,000, in the printer and in the time estimate. They label objects
+  with `M486`, which `FTS_STEPPER` builds skip quietly (no object cancel), and write arcs as `G2`/`G3`.
+  The printer model stays *MK3S*, so the filament profiles are the MK3 ones with stock temperatures, not
+  Prusa's hotter MK3.5 PLA profiles.
+- **Pressure advance from the MK3.5 values.** With `MK3.5` in the printer notes, Prusa's filament
+  profiles send `M572 S` (Klipper / Buddy syntax, e.g. PLA 0.035, PETG 0.052 with a 0.4 mm nozzle)
+  instead of `M900 K`. `FTS_STEPPER` builds take `M572 S` as `M900 K` (same unit). Other builds answer
+  `Unknown command` and print without pressure advance: use the stock profile with them.
+- **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3S PRO 0.25 nozzle* and so on, with
+  the same changes and Prusa's nozzle settings (layer heights, retraction, default print profile).
+
+Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's MK3 print and filament
+profiles stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print
+or filament profiles that should only show up with this firmware.
 
 Input shaper, pressure advance and tone cancelling settings are not in the profile: they are stored in the
-printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 K` values.
+printer (`M593`, `M900`, `M594` and `M500`), and filament profiles override pressure advance with
+`M572 S` as above.
 
 ## Loading it
 
@@ -55,7 +71,8 @@ printer (`M593`, `M900`, `M594` and `M500`). Filament profiles keep their `M900 
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository.
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
 3. The import selects the printer *Original Prusa i3 MK3S PRO* and the print preset *0.30mm FAST @MK3S PRO*;
-   pick another print preset for slower, finer prints. If you print through PrusaLink or OctoPrint,
+   the nozzle variants appear as separate printers. Pick another print preset for slower, finer prints.
+   If you print through PrusaLink or OctoPrint,
    add the printer again as a physical printer with this preset.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
