@@ -18,11 +18,11 @@ title: Getting started
 All of these are English-only: the builds with the new stepper do not fit with the language packs.
 Details and what does not combine: [Build options and combinations](build-options.md).
 
-The printer calls itself "Prusa i3 MK3S PRO" (status screen, `M115` `MACHINE_TYPE`). It still starts with the
-stock "Prusa i3 MK3S", which custom G-code or host scripts may match. A blank EEPROM and one from earlier builds of
-this fork ("Prusa i3 MK3S 0.9") get the new name at the next start. A printer coming from stock firmware keeps its
-stored "Prusa i3 MK3S" in `M115`, and a name you set yourself is kept. The printer model the slicer checks
-(`M862.3 P "MK3S"`) is unchanged, so stock PrusaSlicer MK3S profiles still work.
+The printer calls itself "Prusa i3 MK3.5ish" (status screen, `M115` `MACHINE_TYPE`). It still starts with
+"Prusa i3 MK3", which custom G-code or host scripts may match. A blank EEPROM and one from earlier builds of
+this fork ("Prusa i3 MK3S 0.9" or "Prusa i3 MK3S PRO") get the new name at the next start. A printer coming from stock
+firmware keeps its stored "Prusa i3 MK3S" in `M115`, and a name you set yourself is kept. Use PrusaSlicer's
+Original Prusa MK3.5 printer profile with binary G-code turned off; the stock MK3S profiles work too.
 
 ## Building
 
