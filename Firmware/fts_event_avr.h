@@ -5,8 +5,9 @@
 // after the tick start, then every dt (fts_event_boundary, fts_core.c). The tick is planned
 // EV_AHEAD (1 ms) before it starts, into a small queue per axis. Timer1 runs free at 2 MHz.
 //   X: compare A, Y: compare C. Hand-written interrupts below, one step per entry, about 5.5 us.
-//   compare B: the tick boundary, Z and E steps (a few at a time), the producer. An E step
-//   between two tick boundaries takes a short assembler path (FTS_EVENT_EFAST, about 7 us).
+//   compare B: the tick boundary, Z steps (each at its time), E steps (a few at a time), the
+//   producer. An E step between two tick boundaries takes a short assembler path
+//   (FTS_EVENT_EFAST, about 7 us).
 // Steps are pin toggles (TMC2130 double edge stepping). A tick has one direction per axis; the
 // direction pin is set when the tick is taken from the queue, before its first step.
 //
@@ -48,19 +49,12 @@ typedef struct { __uint24 t, dt; uint8_t n, dir; } fts_evax_t; // 8 bytes, see t
 #define EV_Q 4                      // ticks queued per axis (power of 2)
 #define EV_AHEAD FTS_TICK_COUNTS    // a tick is planned this long (timer counts) before it starts
 #define EV_KICK 4                   // a compare this many counts ahead of the timer still matches
-#define EV_EZ_EARLY 200             // Z and E steps up to this much early go out together (100 us)
+#define EV_EZ_EARLY 200             // E steps up to this much early go out together (100 us)
 #define EV_LATE 1000                // a tick boundary this late (0.5 ms) shifts the time line
 #define EV_LATE_RESYNC 200          // after the step interrupts were masked: a step this late (100 us)
-// The axis stepped by compare A (EV_A) and the one stepped by compare B besides E (EV_S): X and
-// Z. The test build FTS_Z_EXACT swaps them, so that Z gets exact step times (and M594 Z) while X
-// is batched in compare B (issue 69).
-#ifdef FTS_Z_EXACT
-#define EV_A 2
-#define EV_S 0
-#else
-#define EV_A 0
-#define EV_S 2
-#endif
+#define EV_Z_LEAD 40                // compare B comes this early for a Z step and waits for its time (20 us)
+#define EV_Z_BND 240                // a Z step due this soon goes before the tick boundary's work (120 us)
+#define EV_Z_DEFER 400              // the boundary waits for a Z step at most until this late (200 us)
 
 extern fts_evax_t ev_act[4];        // the tick being stepped, per axis
 extern fts_evax_t ev_q[4][EV_Q];    // ticks planned ahead, per axis
@@ -111,17 +105,11 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 #define EV_ASM_STALL "1"
 #define EV_ASM_STALL_LATCH EV_STR(EV_STALL_LATCH)
 #define EV_ASM_STALL_X EV_STR(EV_STALL_X)
-#if EV_A == 0
-#define EV_ASM_STALL_A EV_ASM_STALL_X
-#else
-#define EV_ASM_STALL_A "255"          // Z: no stall output on port K
-#endif
 #define EV_ASM_STALL_Y EV_STR(EV_STALL_Y)
 #else
 #define EV_ASM_STALL "0"
 #define EV_ASM_STALL_LATCH "0"
 #define EV_ASM_STALL_X "0"
-#define EV_ASM_STALL_A "0"
 #define EV_ASM_STALL_Y "0"
 #endif
 #ifndef FTS_EVENT_EFAST
@@ -137,14 +125,12 @@ __asm__(R"(
 .equ EV_QN, )" EV_STR(EV_Q) R"(
 .equ EV_KICKN, )" EV_STR(EV_KICK) R"(
 .equ EV_EFAST, )" EV_ASM_EFAST R"(
-.equ EV_SN, )" EV_STR(EV_S) R"(
 .equ EV_EZ_EARLYN, )" EV_STR(EV_EZ_EARLY) R"(
 .equ EV_BMARGIN, 63                  ; fast path only with the tick boundary 31.5 us ahead or more
 .equ EV_STEPEN, )" EV_STR(EV_STEP_E) R"(
 .equ EV_DIREN, )" EV_STR(EV_DIR_E) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
 .macro EVAXIS k, vect, ocrl, ocrh, shared, stall
-.equ EV_STALL\k, EV_STALL && (\stall < 8)
     .section .text.\vect, "ax", @progbits
     .global \vect
 \vect:
@@ -179,7 +165,7 @@ __asm__(R"(
     rjmp  .Lcount\k
 .Lidle\k:
     rjmp  .Lnext\k                  ; (in reach of the branches here)
-.if EV_STALL\k
+.if EV_STALL
 .Lstall\k:
     lds   r24, )" EV_ASM_STALL_LATCH R"(
     ori   r24, 1 << \k
@@ -202,7 +188,7 @@ __asm__(R"(
 .Lstep\k:
     ldi   r24, 1 << \k              ; the step edge (both edges step). Not sbi: simavr does
     out   0x06, r24                 ; that as read-modify-write and toggles other pins too
-.if EV_STALL\k
+.if EV_STALL
     lds   r24, 0x106                ; PINK: this axis' stall output, low active, latched for
     sbrs  r24, \stall               ; crash detection (it looks once per tick)
     rjmp  .Lstall\k
@@ -359,7 +345,7 @@ __asm__(R"(
 .endif
 .endm
 
-EVAXIS )" EV_STR(EV_A) R"(, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_A R"(
+EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
 EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
 
 ; Compare B (tick boundary, Z and E steps, producer): the frame around ev_compb(). Compare B is
@@ -401,9 +387,9 @@ __vector_18:
     in    r24, 0x16                 ; TIFR1: an X or Y step waiting (compare B outranks C only by
     andi  r24, 0x0a                 ; vector order): the full path, which lets it in after about
     brne  .Lbfull                   ; 2 us, rather than 7 us here
-    lds   r24, ev_act + EV_SZ * EV_SN + 6
+    lds   r24, ev_act + EV_SZ * 2 + 6
     tst   r24
-    brne  .Lbfull                   ; Z is stepping (X in FTS_Z_EXACT)
+    brne  .Lbfull                   ; Z is stepping
     lds   r22, 0x84                 ; r23:r22 = now
     lds   r23, 0x85
     lds   r24, ev_tick
@@ -610,6 +596,46 @@ EV_INLINE uint16_t ev_slow_axis(uint8_t a, uint8_t stepbit, uint16_t t_max)
     }
 }
 
+// Z (compare B, masked while it runs): every step at its own time, as X and Y, not batched
+// (issue 69: the motor tone of Z, M594 Z). Steps due within `ahead` counts are waited for and
+// made, with interrupts on (X and Y steps go on meanwhile); returns the time compare B should
+// come for the next one (EV_Z_LEAD before it), or t_max if that is earlier.
+static EV_NOINLINE uint16_t ev_z_axis(uint16_t t_max, int16_t ahead)
+{
+    fts_evax_t *e = &ev_act[2];
+    const uint8_t bit = ev_dirbit(2);
+    for (;;) {
+        if (!e->n) {
+            const uint8_t qt = ev_qt[2];
+            if (qt == ev_qh[2]) return t_max;
+            *e = ev_q[2][qt];
+            ev_qt[2] = (qt + 1) & (EV_Q - 1);
+            cli();                  // the step interrupts write this port too
+            PORTL = (PORTL & (uint8_t)~bit) | (e->dir & bit); // its first step is still ahead
+            sei();
+        }
+        const uint16_t t = (uint16_t)(e->t >> 8);
+        if ((int16_t)(t - ev_now()) > ahead) {
+            const uint16_t c = t - EV_Z_LEAD;
+            return (int16_t)(c - t_max) < 0 ? c : t_max;
+        }
+        while ((int16_t)(t - ev_now()) > 0) {}
+        cli();
+        PINC = (uint8_t)(1 << EV_STEP_Z);
+#ifdef FTS_HARMONICS
+        if (e->jinc) {
+            // as the X / Y interrupts: the next step dt - (dd[j] + 32) q later, dt holding dt + 32 q
+            const uint8_t j = e->j;
+            e->j = (uint8_t)(j + e->jinc) & 31;
+            e->t += e->dt - (__uint24)((uint8_t)(fts_hc_dd[2][j] + 32)) * (__uint24)e->q;
+        } else
+#endif
+            e->t += e->dt;
+        --e->n;
+        sei();
+    }
+}
+
 // one axis' part of a tick into its queue; returns the new queue head
 EV_INLINE uint8_t ev_queue(uint8_t a, const fts_ev_out_t *o, uint16_t t0)
 {
@@ -637,9 +663,9 @@ EV_INLINE uint8_t ev_full(uint8_t a) { return (uint8_t)((ev_qh[a] + 1) & (EV_Q -
 static void ev_shift(uint16_t d)
 {
     const __uint24 d8 = (__uint24)d << 8;
-    if (ev_act[EV_A].n) OCR1A += d;
+    if (ev_act[0].n) OCR1A += d;
     if (ev_act[1].n) OCR1C += d;
-    ev_act[EV_S].t += d8; ev_act[3].t += d8;
+    ev_act[2].t += d8; ev_act[3].t += d8;
     for (uint8_t a = 0; a < 4; ++a)
         for (uint8_t i = 0; i < EV_Q; ++i) ev_q[a][i].t += d8;
     ev_tick += d;
@@ -659,12 +685,12 @@ static EV_NOINLINE void ev_plan_tick(void)
     fts_ev_out_t o;
     const uint8_t idle = fts_event_boundary(&o);
     if (idle) { FTS_EVENT_IDLE_TICK(); return; }
-    const uint8_t h0 = ev_queue(EV_A, &o, t0), h1 = ev_queue(1, &o, t0);
-    ev_qh[EV_S] = ev_queue(EV_S, &o, t0); // Z and E: read by compare B only
+    const uint8_t h0 = ev_queue(0, &o, t0), h1 = ev_queue(1, &o, t0);
+    ev_qh[2] = ev_queue(2, &o, t0); // Z and E: read by compare B only
     ev_qh[3] = ev_queue(3, &o, t0);
     cli();
-    ev_qh[EV_A] = h0; ev_qh[1] = h1;
-    if (o.n[EV_A] && !ev_act[EV_A].n) OCR1A = TCNT1 + EV_KICK;
+    ev_qh[0] = h0; ev_qh[1] = h1;
+    if (o.n[0] && !ev_act[0].n) OCR1A = TCNT1 + EV_KICK;
     if (o.n[1] && !ev_act[1].n) OCR1C = TCNT1 + EV_KICK;
     sei();
 }
@@ -705,7 +731,14 @@ __attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
         cli();
         FTS_EVENT_HOLD();
         sei();
-        const int16_t late = (int16_t)(ev_now() - ev_tick);
+        int16_t late = (int16_t)(ev_now() - ev_tick);
+        uint16_t tb = ev_tick;      // compare B comes back for the boundary by then
+        // A Z step due while the boundary would run goes first: the boundary waits for it, right
+        // after it (its ticks are planned 1 ms ahead), within EV_Z_DEFER.
+        if (late >= 0 && late < EV_Z_DEFER && ev_act[2].n) {
+            const uint16_t tz = (uint16_t)(ev_act[2].t >> 8);
+            if ((int16_t)(tz - ev_now()) <= EV_Z_BND) { late = -1; tb = tz + 1; }
+        }
         if (late >= 0) {
             if ((uint16_t)late > fts_ev_late_max[0]) fts_ev_late_max[0] = (uint16_t)late;
             if (late > EV_LATE) { cli(); ev_shift((uint16_t)late); sei(); }
@@ -713,7 +746,7 @@ __attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
             ev_tick += FTS_TICK_COUNTS;
             ticked = 1;
         }
-        const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), ev_slow_axis(EV_S, (uint8_t)(EV_S == 0 ? 1 : 1 << EV_STEP_Z), ev_tick));
+        const uint16_t nx = ev_slow_axis(3, (uint8_t)(1 << EV_STEP_E), ev_z_axis(tb, EV_Z_LEAD));
         cli();
         OCR1B = nx;
         // Before power panic is let in again: a stop from it (it never returns here) must be able
@@ -783,12 +816,12 @@ void fts_ev_resync(void)
     // it may just be pending), everything moves later by that much.
     const uint16_t now = TCNT1;
     int16_t late = (int16_t)(now - ev_tick);
-    if (ev_act[EV_A].n) { const int16_t l = (int16_t)(now - OCR1A); if (l > late) late = l; }
+    if (ev_act[0].n) { const int16_t l = (int16_t)(now - OCR1A); if (l > late) late = l; }
     if (ev_act[1].n) { const int16_t l = (int16_t)(now - OCR1C); if (l > late) late = l; }
     if (late > 0 && (uint16_t)late > fts_ev_late_max[1]) fts_ev_late_max[1] = (uint16_t)late;
     if (late > EV_LATE_RESYNC) { ev_shift((uint16_t)late + EV_KICK); ++fts_ev_stat[2]; }
     // idle X / Y with a tick queued: let their interrupt take it
-    if (!ev_act[EV_A].n && ev_qh[EV_A] != ev_qt[EV_A]) OCR1A = TCNT1 + EV_KICK;
+    if (!ev_act[0].n && ev_qh[0] != ev_qt[0]) OCR1A = TCNT1 + EV_KICK;
     if (!ev_act[1].n && ev_qh[1] != ev_qt[1]) OCR1C = TCNT1 + EV_KICK;
     if ((int16_t)(OCR1B - TCNT1) < EV_KICK) OCR1B = TCNT1 + EV_KICK;
 }

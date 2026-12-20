@@ -61,10 +61,7 @@ option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not ro
 option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
 # ADXL345 accelerometer on the P3 header (MMU row), software I2C, M955 (Firmware/adxl345.h, issue #88)
 option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (experimental)" OFF)
-# Test build only (issue 69): Z steps on X's exact-timing interrupt and M594 Z; X steps are then
-# batched in compare B (no M594 X, no stall latch on X). Needs FTS_EVENT and FTS_HARMONICS.
-option(FTS_Z_EXACT "Test: exact Z step times and M594 Z, X batched (experimental, issue 69)" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT ACCEL_ADXL345 FTS_Z_EXACT)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT ACCEL_ADXL345)
   if(${opt})
     add_compile_definitions(${opt})
   endif()

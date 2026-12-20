@@ -195,7 +195,7 @@ static void st_fts_ev_after_produce();
 #else
 #define FTS_HC_TRACK(axis)
 #endif
-#ifdef FTS_Z_EXACT
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
 #define FTS_HC_TRACK_Z() FTS_HC_TRACK(Z_AXIS)
 #else
 #define FTS_HC_TRACK_Z()
@@ -2199,6 +2199,10 @@ void babystep(const uint8_t axis,const bool direction)
         STEP_NC_HI(Z_AXIS);
         STEPPER_MINIMUM_DELAY;
         STEP_NC_LO(Z_AXIS);
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
+        // the electrical index of M594 Z follows the motor (the pin level of a + move is !INVERT_Z_DIR)
+        fts_hc_idx[Z_AXIS] = (fts_hc_idx[Z_AXIS] + (new_z_dir_pin != INVERT_Z_DIR ? 1 : -1)) & 31;
+#endif
 
         //get old pin state back.
         if (new_z_dir_pin != old_z_dir_pin) {

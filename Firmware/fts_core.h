@@ -81,11 +81,8 @@ typedef struct {
 } fts_taps_t;
 
 // Axes with the harmonic compensation (FTS_HARMONICS, see below)
-#ifdef FTS_Z_EXACT
-// test build (issue 69): Z on compare A with the compensation too (16 microsteps: 2nd harmonic)
-#if !defined(FTS_EVENT) || !defined(FTS_HARMONICS)
-#error "FTS_Z_EXACT needs FTS_EVENT and FTS_HARMONICS"
-#endif
+// X and Y; Z too with event stepping, which makes every Z step at its own time (issue 69)
+#if defined(FTS_HARMONICS) && defined(FTS_EVENT)
 #define FTS_HC_AXES 3
 #else
 #define FTS_HC_AXES 2

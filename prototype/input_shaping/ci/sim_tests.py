@@ -164,11 +164,14 @@ for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hcmenu'] = (b, 'hc_menu16.txt', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
+# Z at its exact step times and M594 Z (issue 69): event stepping builds, stock for the positions
+for b in ('stock', 'eventharm', 'daily'):
+    RUNS[b + '_hcz'] = (b, 'hc_z.gcode', [])
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
-        'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
+        'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
@@ -608,7 +611,7 @@ def main():
         L = log(n)
         reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', L)
         bad = ['%s report %d: index %s, MSCNT gives %s' % (r[0], k // 2 + 1, r[2], r[3]) for k, r in enumerate(reps) if r[2] != r[3]]
-        nc = L.count('M594 C above 200 needs 8 microsteps on Y, 200 used')
+        nc = L.count('M594 C above 240 needs 8 microsteps on Y, 240 used')
         check('harm', '%s: 16 microsteps: table follows the motor, A and C > 200 refused' % b,
               len(reps) == 20 and not bad and L.count('M594 A needs 8 microsteps on Y') == 2 and nc == 1,
               '; '.join(bad) or '%d reports, index = MSCNT in all, %d A errors, %d C errors'
@@ -628,6 +631,59 @@ def main():
               abs(on16[0] - 100) < 15 and abs(on8[0] - 100) < 15 and abs(dph) < 10 and off16[0] < 10,
               'C100 asked: 16 microsteps %.1f at %.1f deg, 8 microsteps %.1f at %.1f deg, off %.1f'
               % (on16[0], on16[1], on8[0], on8[1], off16[0]))
+
+    # --- M594 Z, every Z step at its own time (issue 69) ---
+    def z_passes(r):
+        # constant speed Z passes of 16000 steps (40 mm at 12 mm/s), in order
+        ts, sg = np.asarray(r['Z'][0]), np.asarray(r['Z'][1])
+        cut = np.where((np.diff(ts) > 0.05) | (np.diff(sg) != 0))[0]
+        return [ts[x:y] for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))]
+    def z_resid(t, m0):
+        # step times against an even spacing plus a 2nd harmonic (16 microsteps): residual rms and
+        # max in us, steps more than 20 us off, amplitude of the harmonic in M594's unit for C
+        n = len(t); k = np.arange(n, dtype=float)
+        t, k = t[int(n * .15):int(n * .85)], k[int(n * .15):int(n * .85)]
+        phi = 4 * np.pi * (m0 + (k + 0.5) * 16) / 1024
+        M = np.array([k, np.ones_like(k), np.sin(phi), np.cos(phi)]).T
+        c, *_ = np.linalg.lstsq(M, t, rcond=None)
+        res = (t - M @ c) * 1e6
+        return np.std(res), np.abs(res).max(), int((np.abs(res) > 20).sum()), np.hypot(c[2], c[3]) / c[0] * 500  # steps; C is 1/1000 of 2 steps
+    for b in ('eventharm', 'daily'):
+        n = b + '_hcz'
+        if n not in done: continue
+        L = log(n)
+        reps = re.findall(r'M594 E\d Z .*? MSCNT (\d+) I(\d+)/(\d+)', L)
+        r = vcd(n)
+        ps = z_passes(r)
+        full = [p for p in ps if len(p) == 16000]
+        first = [p for p in ps if len(p) == 7940]
+        if len(full) != 4 or len(reps) != 9 or not first:
+            check('harm', '%s: M594 Z passes' % b, False, '%d passes, %d Z reports' % (len(full), len(reps)))
+            continue
+        m0 = int(reps[1][0])
+        off = [z_resid(p, m0) for p in full[:2]]
+        on = [z_resid(p, m0) for p in full[2:]]
+        mix = z_resid(first[0], m0)
+        # before issue 69 Z steps went out with the 1 ms tick when close to it: 34 us rms, up to 190 us
+        check('harm', '%s: Z steps at their own time' % b,
+              all(o[0] < 3 and o[2] <= 2 for o in off + on) and mix[0] < 4,
+              'Z alone %.1f / %.1f us rms (max %.0f / %.0f), with M594 %.1f / %.1f, Z with X and Y at the start %.1f us rms'
+              % (off[0][0], off[1][0], off[0][1], off[1][1], on[0][0], on[1][0], mix[0]))
+        check('harm', '%s: M594 Z C100 shifts Z steps as asked' % b,
+              all(abs(o[3] - 100) < 15 for o in on) and all(o[3] < 5 for o in off),
+              'C100: %.1f / %.1f, off: %.1f / %.1f' % (on[0][3], on[1][3], off[0][3], off[1][3]))
+        bad = [x for x in reps[2:6] if x[1] != x[2]]
+        check('harm', '%s: M594 Z: C > 240 refused, index follows MSCNT over G28 Z' % b,
+              L.count('M594 C above 240 needs 8 microsteps on Z, 240 used') == 1 and not bad,
+              '; '.join('index %s, MSCNT gives %s' % x[1:] for x in bad) or 'index = MSCNT in all %d reports after moves' % len(reps[2:6]))
+        st = re.findall(r'M594 (E\d Z A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
+        check('eeprom', '%s: M594 Z: blank EEPROM C200 D180 R0, M500 / M501 keep Z' % b,
+              len(st) == 9 and st[0] == 'E0 Z A0 B0 C200 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
+              ', '.join(st[k] for k in (0, 8)) if len(st) == 9 else '%d reports' % len(st))
+        if 'stock_hcz' in done:
+            rs = vcd('stock_hcz')
+            diff = ['%s %d vs %d' % (ax, rs[ax][1].sum(), r[ax][1].sum()) for ax in 'XYZ' if rs[ax][1].sum() != r[ax][1].sum()]
+            check('harm', '%s: M594 Z run ends where stock does' % b, not diff, '; '.join(diff) or 'X, Y, Z net steps equal')
 
     for b in ('harm', 'fineharm', 'eventharm'):
         # Settings > HW Setup > Custom steppers: Y from Prusa (16 microsteps) to Moons (8); the
