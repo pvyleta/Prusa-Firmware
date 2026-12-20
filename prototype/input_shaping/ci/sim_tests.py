@@ -138,8 +138,8 @@ RUNS = {
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
-    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
-    'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
+    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
+    'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
