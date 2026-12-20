@@ -3,7 +3,7 @@
 and checks what can be checked without a printer:
 
   - every run finishes (no script time-out, final position reported);
-  - FTS with no shaper (M593 T0) makes the same steps as stock: same count and net steps per
+  - FTS with no shaper (M960 T0) makes the same steps as stock: same count and net steps per
     axis, XY path within one step of the stock path;
   - FTS with MZV at the printer's 57 / 40.4 Hz ends at the same place (same net steps);
   - the ringing a fast single-axis move leaves on a 2nd order resonance is well below stock;
@@ -17,7 +17,7 @@ and checks what can be checked without a printer:
     the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
-  - M593: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
+  - M960: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
     garbage in its EEPROM bytes boots with no shaper and prints like stock;
   - SD card: the 'Print from SD' menu lists 34 entries with long shared name prefixes in order,
     by name and by time;
@@ -36,7 +36,7 @@ and checks what can be checked without a printer:
     Settings > Input shaping > Tone cancel toggle; blank EEPROM: on (event builds; off on the grid) with the measured defaults,
     garbage: defaults for the bad values only;
   - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
-    on the event builds M593 after each pass reports no time line shift and the latest boundary
+    on the event builds M960 after each pass reports no time line shift and the latest boundary
     within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
     the step period in the steady part of any pass;
   - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
@@ -92,12 +92,12 @@ import vcd_tool as V
 RAMEND = 0x21FF
 FLASH_LIMIT = 253952          # 256 KB minus the 8 KB bootloader
 MIN_FREE = int(os.environ.get('MIN_FREE', 256))
-MZV = 'M593 T2 X57 Y40.4'
+MZV = 'M960 T2 X57 Y40.4'
 RING_RATIO = 0.25             # shaped ringing must be below this fraction of stock
 PA_K = 0.05                   # M900 K for the pressure advance runs
 PA_HALF = 0.020               # half the averaging window of the FTS pressure advance (FTS_PA_HALF)
 
-# M593 bytes in the EEPROM (Firmware/eeprom.h, EEPROM_FTS_SHAPER_*) filled with values out of range:
+# M960 bytes in the EEPROM (Firmware/eeprom.h, EEPROM_FTS_SHAPER_*) filled with values out of range:
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
@@ -112,10 +112,10 @@ VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily')
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
     'stock_print': ('stock', 'print.gcode', []),
-    'fts0_print':  ('fts', 'print.gcode', ['M593 T0']),
+    'fts0_print':  ('fts', 'print.gcode', ['M960 T0']),
     'fts_print':   ('fts', 'print.gcode', [MZV]),
     'stock_home':  ('stock', 'home_between.gcode', []),
-    'fts0_home':   ('fts', 'home_between.gcode', ['M593 T0']),
+    'fts0_home':   ('fts', 'home_between.gcode', ['M960 T0']),
     'fts_home':    ('fts', 'home_between.gcode', [MZV]),
     'stock_ringx': ('stock', 'ring_x.gcode', []),
     'fts_ringx':   ('fts', 'ring_x.gcode', [MZV]),
@@ -128,11 +128,11 @@ RUNS = {
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
     'stock_pp':    ('stock', 'power_panic.txt', []),
     'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
-    'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
-    'fts_settings': ('fts', 'm593_settings.txt', []),
-    'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
-    'fts_menuedit': ('fts', 'm593_menu_edit.txt', []),
-    'fts_menudec': ('fts', 'm593_menu_dec.txt', []),
+    'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M960']),
+    'fts_settings': ('fts', 'm960_settings.txt', []),
+    'fts_menuopen': ('fts', 'm960_menu_open.txt', []),
+    'fts_menuedit': ('fts', 'm960_menu_edit.txt', []),
+    'fts_menudec': ('fts', 'm960_menu_dec.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
@@ -164,7 +164,7 @@ RUNS = {
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M214 E0']),
     'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05', 'M214 E0']),
     'stock_extreme': ('stock', 'extreme_moves.gcode', []),
-    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M593 T0']),
+    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M960 T0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
     'fts_cancel':  ('fts', 'cancel_object.gcode', []),
     # G-code sliced with Prusa's stock MK3.5 printer profile (M862.3 MK3.5, M555, G29 P1/A, Buddy M593)
@@ -544,13 +544,13 @@ def main():
         pts, cnt = np.unique(xy, axis=0, return_counts=True)
         pts = pts[cnt >= 20]                       # where Z probes while X and Y stand
         span = (np.ptp(pts[:, 0]) / V.SPM['X'], np.ptp(pts[:, 1]) / V.SPM['Y']) if len(pts) else (0, 0)
-        # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70;
+        # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70, 1 mm margin;
         # the whole bed (also a G80 from the plain G28) spans ~180 mm in X and Y
         check('gcode', 'MK3.5 G-code: one G80 over print + purge area, no prompt, shaper kept',
-              'G80 X0 Y-4 W80 H74' in L and 'Measured points:' in L and 'Unknown command' not in L
+              'G80 X-1 Y-5 W82 H76' in L and 'Measured points:' in L and 'Unknown command' not in L
               and 4 <= len(pts) and max(span) < 150 and 'X50.0 Y40.0' in ''.join(re.findall(r'Input shaping[^\n]*', L)[-1:]),
-              'G80 line %s, %d probe points over %.0f x %.0f mm, unknown %s, M593 after %s' % (
-                  'G80 X0 Y-4 W80 H74' in L, len(pts), span[0], span[1], 'Unknown command' in L,
+              'G80 line %s, %d probe points over %.0f x %.0f mm, unknown %s, M960 after %s' % (
+                  'G80 X-1 Y-5 W82 H76' in L, len(pts), span[0], span[1], 'Unknown command' in L,
                   re.findall(r'Input shaping[^\n]*', L)[-1:]))
     if 'fts_pa' in done:
         L = log('fts_pa')
@@ -653,7 +653,7 @@ def main():
         if not b.startswith('event'): continue
         reps = [tuple(map(int, r)) for r in re.findall(
             r'Event stepping: late steps (\d+), shifts (\d+) \(resync \d+\), held ticks \d+, latest boundary (\d+) us', log(n))]
-        want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM593')
+        want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM960')
         shifts, late = sum(r[1] for r in reps), sum(r[0] for r in reps)
         # Late steps (an X / Y step over 20 us late) are reported, not checked: they are not a pause,
         # and the runners sometimes show one (CI on #94: 1 in 33 passes on event, 0 locally).
@@ -806,7 +806,7 @@ def main():
                   ', '.join(rep[k] or 'missing' for k in i))
         check('eeprom', '%s: M503 lists M594' % b, 'M594 E1 X A0 B0 C50 D90 R0\n' in L.replace('.\n', '\n'))
 
-    # --- M593 settings and their EEPROM bytes ---
+    # --- M960 settings and their EEPROM bytes ---
     if 'fts_settings' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_settings'))
         want = ['S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4', 'S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4',
@@ -816,27 +816,27 @@ def main():
         for what, i in (('blank EEPROM: S1, no shaper', [0]), ('M500, change, M501 restores', [1, 2, 3]),
                         ('T7, X4.9, Y500.1, X-1, Y1000 refused', [4, 5]), ('stored S0 kept over a reset', [6, 7]),
                         ('Settings menu: type and X Hz stored', [9, 10])):
-            check('eeprom', 'M593 ' + what, all(rep[k] == want[k] for k in i),
+            check('eeprom', 'M960 ' + what, all(rep[k] == want[k] for k in i),
                   ', '.join(rep[k] or 'missing' for k in i))
-        check('eeprom', 'M503 lists M593', 'M593 S1 T2 X57.0 Y40.4' in log('fts_settings'))
-    # m593_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M593 X55.5 Y45 + M500
+        check('eeprom', 'M503 lists M960', 'M960 S1 T2 X57.0 Y40.4' in log('fts_settings'))
+    # m960_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M960 X55.5 Y45 + M500
     # (as the calibration M957 saves while the menu stays open), the menu left: the menu must not
     # write its stale 40/30 back, before or after a reset
     if 'fts_menuopen' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
-        check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
+        check('eeprom', 'M960 set while the Input shaping menu is open is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
-    # m593_menu_dec.txt: X49.4 Y47.3 stored, the menu shows 49.4, one knob step makes X 49.5,
+    # m960_menu_dec.txt: X49.4 Y47.3 stored, the menu shows 49.4, one knob step makes X 49.5,
     # stored (Y untouched keeps 47.3), also after a reset
     if 'fts_menudec' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menudec'))
         check('eeprom', 'Input shaping menu shows and edits 0.1 Hz',
               rep[-2:] == ['S1 T2 X49.5 Y47.3'] * 2, ', '.join(rep) or 'no report')
-    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 40.3: the M593 sent after
+    # m960_menu_edit.txt: the same, but X Hz is first edited in the menu to 40.3: the M960 sent after
     # the edit wins (the menu shows it and stores nothing over it)
     if 'fts_menuedit' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuedit'))
-        check('eeprom', 'M593 after an Hz edit in the open menu is kept on leaving it',
+        check('eeprom', 'M960 after an Hz edit in the open menu is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
     if 'fts_garbage' in done and 'stock_print' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))
@@ -1066,7 +1066,7 @@ def main():
             reps = [tuple(map(int, x)) for x in re.findall(r'Event stepping: late steps (\d+), shifts (\d+)', L)]
             # late steps (over 20 us) are reported, not checked, as in the tick test
             if n == 'daily_travel' and (len(reps) < 2 or reps[-1][1]):
-                bad.append('M593 event reports %s (want the last one with no time line shift)' % reps)
+                bad.append('M960 event reports %s (want the last one with no time line shift)' % reps)
             check('travel', '%s: M203 cap %d, passes at %d mm/s end where stock ends' % (n, cap, cap), not bad,
                   '; '.join(bad) or 'top X %.0f / Y %.0f mm/s, extent X %d Y %d steps, net as stock%s'
                   % (sp['X'], sp['Y'], extent(r, 'X'), extent(r, 'Y'), ', after the passes %d late steps, %d time line shifts' % reps[-1] if reps else ''))

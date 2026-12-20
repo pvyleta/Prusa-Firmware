@@ -62,7 +62,7 @@ MK3S running this firmware's input shaper better than the MK3 ones.
 
 The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or filament profiles that
 should only show up with this firmware. Input shaper and tone cancelling settings are not in the profile:
-they are stored in the printer (`M593`, `M594` and `M500`).
+they are stored in the printer (`M960`, `M594` and `M500`).
 
 ## Without the bundle: Prusa's stock MK3 or MK3.5 printer
 

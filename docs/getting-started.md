@@ -43,10 +43,10 @@ Where each of these settings is on the LCD, with screenshots: [Menus and setting
 1. Pick your motors: Settings > HW Setup > Custom steppers. Selecting a stepper type sets its
    microsteps and chopper defaults and stores them; nothing else needs a rebuild.
 2. If you built with `FTS_STEPPER`: set your resonance frequencies in Settings > Input shaping, or
-   with `M593 T2 X<Hz> Y<Hz>` and `M500`. Without frequencies the new stepper runs with no shaper.
+   with `M960 T2 X<Hz> Y<Hz>` and `M500`. Without frequencies the new stepper runs with no shaper.
 3. Your slicer's `M900 K` value means the same on the new stepper. Pressure advance and power panic
    recovery on the new stepper have only run in the simulator so far: `M900 K0` turns pressure advance off,
-   and `M593 S0` puts print moves back on the stock stepper with stock Linear Advance.
+   and `M960 S0` puts print moves back on the stock stepper with stock Linear Advance.
 
 ## Going back to stock firmware
 

@@ -1,5 +1,5 @@
 ; Issue 75: the 1 ms tick of the time-sliced stepper must never be held up. 33 Y passes at
-; 40-260 mm/s (20-130 mm/s at the printer's 100 steps/mm), M593 after each pass (on the event
+; 40-260 mm/s (20-130 mm/s at the printer's 100 steps/mm), M960 after each pass (on the event
 ; builds it reports and clears the time line shifts and the latest tick boundary). M594 turns on
 ; tone cancelling in the *harm builds; the others answer it with "Unknown command". Before #90 the
 ; temperature manager interrupt (1.8 ms, every 0.27 s) nested where compare B was masked: 7-8 of
@@ -12,104 +12,104 @@ M350 X8 Y8
 G1 X100 Y10 Z5 F6000
 M400
 M594 Y A0 B0 C100 D8 R1
-M593
+M960
 ;TRACE
 G1 Y190 F2400
 M400
-M593
+M960
 G1 Y10 F3600
 M400
-M593
+M960
 G1 Y190 F4800
 M400
-M593
+M960
 G1 Y10 F5400
 M400
-M593
+M960
 G1 Y190 F6000
 M400
-M593
+M960
 G1 Y10 F6600
 M400
-M593
+M960
 G1 Y190 F7200
 M400
-M593
+M960
 G1 Y10 F9600
 M400
-M593
+M960
 G1 Y190 F12000
 M400
-M593
+M960
 G1 Y10 F13800
 M400
-M593
+M960
 G1 Y190 F15600
 M400
-M593
+M960
 G1 Y10 F2400
 M400
-M593
+M960
 G1 Y190 F3600
 M400
-M593
+M960
 G1 Y10 F4800
 M400
-M593
+M960
 G1 Y190 F5400
 M400
-M593
+M960
 G1 Y10 F6000
 M400
-M593
+M960
 G1 Y190 F6600
 M400
-M593
+M960
 G1 Y10 F7200
 M400
-M593
+M960
 G1 Y190 F9600
 M400
-M593
+M960
 G1 Y10 F12000
 M400
-M593
+M960
 G1 Y190 F13800
 M400
-M593
+M960
 G1 Y10 F15600
 M400
-M593
+M960
 G1 Y190 F2400
 M400
-M593
+M960
 G1 Y10 F3600
 M400
-M593
+M960
 G1 Y190 F4800
 M400
-M593
+M960
 G1 Y10 F5400
 M400
-M593
+M960
 G1 Y190 F6000
 M400
-M593
+M960
 G1 Y10 F6600
 M400
-M593
+M960
 G1 Y190 F7200
 M400
-M593
+M960
 G1 Y10 F9600
 M400
-M593
+M960
 G1 Y190 F12000
 M400
-M593
+M960
 G1 Y10 F13800
 M400
-M593
+M960
 G1 Y190 F15600
 M400
-M593
+M960

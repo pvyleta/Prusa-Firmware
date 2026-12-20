@@ -22,7 +22,7 @@ extruder gets an extra offset of K times its speed, worked out in the generator.
   20 ms on the new stepper, also without a shaper.
 - Once the extruder stops, the advance is back to exactly zero: net extrusion never changes.
 - K is capped at 1 s; the advance moves at most 20 steps per ms.
-- With `M593 S0` the stock stepper and stock Linear Advance 1.5 are used again.
+- With `M960 S0` the stock stepper and stock Linear Advance 1.5 are used again.
 
 In the MK404 simulator with K 0.05 and MZV, a print made the same net extruder steps as stock, with a
 lead of 35 steps where stock LA 1.5 leads by 33. Not yet tried on a printer.

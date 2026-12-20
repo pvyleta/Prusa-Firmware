@@ -3,7 +3,7 @@
 ; (a prompt waits for the knob, so the run would not finish), plain G28 does not level the whole
 ; bed, G29 A runs one G80 over the union of the M555 print area and the purge area, and the
 ; Buddy-style M593 lines of the end G-code leave the shaper as set.
-M593 T2 X50 Y40
+M960 T2 X50 Y40
 M17
 M862.1 P0.4 A0 F0
 M862.3 P "MK3.5"
@@ -26,5 +26,5 @@ G0 X0 Y-4 Z15 F4800
 M572 S0
 M593 X T2 F0
 M593 Y T2 F0
-M593
+M960
 M84 X Y E

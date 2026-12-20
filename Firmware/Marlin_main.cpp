@@ -2137,17 +2137,14 @@ void fts_shaper_load() {
 }
 
 void fts_shaper_print() {
-    printf_P(PSTR("%SInput shaping:\n%S  M593 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+    printf_P(PSTR("%SInput shaping:\n%S  M960 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
              fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_HARMONICS
     fts_hc_print();
 #endif //FTS_HARMONICS
 }
 
-static inline void gcode_M593() {
-    // Marlin 2 / Buddy syntax (M593 X F<Hz> D<damping>, the MK3.5 end G-code's M593 X T2 F0):
-    // another firmware's shaper settings, never applied here. Ours has no F and no D.
-    if (code_seen('F') || code_seen('D')) return;
+static inline void gcode_M960() {
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
     // Values that could not be stored are refused
@@ -2488,17 +2485,16 @@ static void gcode_M486() {
 // G29 P3.x interpolates and G29 A activates. Here G29 A runs G80 over the union of the areas,
 // and a plain G28 after M555 does not level the whole bed first (G29 follows).
 static bool mk35_area(int16_t a[4]) {
-    float v[4];
+    int16_t v[4];
     for (uint8_t k = 0; k < 4; ++k) {
         if (!code_seen("XYWH"[k])) return false;
-        v[k] = code_value();
+        v[k] = code_value_short(); // whole mm: the 1 mm margin below covers the fraction
     }
-    // the rectangle only ever grows when rounded
-    a[0] = (int16_t)floor(v[0]);
-    a[1] = (int16_t)floor(v[1]);
-    a[2] = (int16_t)ceil(v[0] + v[2]);
-    a[3] = (int16_t)ceil(v[1] + v[3]);
-    return a[2] >= a[0] && a[3] >= a[1] && a[0] > -1000 && a[1] > -1000 && a[2] < 1000 && a[3] < 1000;
+    a[0] = v[0] - 1;
+    a[1] = v[1] - 1;
+    a[2] = v[0] + v[2] + 1;
+    a[3] = v[1] + v[3] + 1;
+    return true;
 }
 
 static void gcode_M555() {
@@ -8469,13 +8465,13 @@ void process_commands()
 
 #ifdef FTS_STEPPER
     /*!
-    ### M593 - Input shaping (time-sliced stepper)
+    ### M960 - Input shaping (time-sliced stepper)
     Without parameters prints the current settings. M500 stores them, M501 loads them, M502 resets them (S1, no shaper).
     #### Usage
 
-        M593 [ S | T | X | Y ]
+        M960 [ S | T | X | Y ]
 
-    A line with `F` or `D` (Marlin 2 / Buddy syntax, the stock MK3.5 end G-code's `M593 X T2 F0`) is ignored.
+    Was M593 before 3.15 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
 
     #### Parameters
     - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
@@ -8483,8 +8479,16 @@ void process_commands()
     - `X` - Resonance frequency of the X axis in Hz: 0 (no shaper) or 5 to 500
     - `Y` - Resonance frequency of the Y axis in Hz: 0 (no shaper) or 5 to 500
     */
+    case 960:
+        gcode_M960();
+    break;
+
+    /*!
+    ### M593 - Input shaper, Marlin 2 / Buddy syntax (ignored)
+    Build option FTS_STEPPER. Sliced G-code sends it (the stock MK3.5 end G-code: `M593 X T2 F0`);
+    the shaper here is set with M960 or the menu only, so it is accepted and does nothing.
+    */
     case 593:
-        gcode_M593();
     break;
 #ifdef FTS_HARMONICS
     case 594:
@@ -8515,7 +8519,7 @@ void process_commands()
     wizard: homes (Z too if not homed yet), lifts the nozzle to 50 mm, moves to the bed centre,
     measures X (sensor on the extruder) and Y (sensor on the bed; it may be unplugged and plugged
     in again in between), picks the MZV frequency per axis with Klipper's method, flags results
-    outside 35-70 Hz, shows them and saves them if confirmed (as M593 T2 + M500 would).
+    outside 35-70 Hz, shows them and saves them if confirmed (as M960 T2 + M500 would).
     #### Usage
 
         M957 [ X | Y | W ]

@@ -4705,7 +4705,7 @@ static int16_t fts_menu_hz0[2]; // what they were before any edit here
 static void lcd_fts_shaper_menu();
 
 // Called on every pass of the Settings menu, so the shaper menu always opens with the current
-// frequencies, also after an abandoned edit or an M593 in between.
+// frequencies, also after an abandoned edit or an M960 in between.
 static void lcd_fts_shaper_load() {
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         fts_menu_hz[axis] = fts_menu_hz0[axis] = (int16_t)lroundf(fts_shaper_freq[axis] * 10);
@@ -4729,7 +4729,7 @@ static void lcd_fts_hc_toggle() { fts_hc_set_enabled(!fts_hc_enabled()); }
 static void lcd_fts_shaper_menu_save() {
     bool changed = false;
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
-        // only an axis edited here: the calibration (M957) or M593 may have set a new frequency
+        // only an axis edited here: the calibration (M957) or M960 may have set a new frequency
         // while the menu was open
         if (fts_menu_hz[axis] != fts_menu_hz0[axis]) {
             if (fts_menu_hz[axis] > 0 && fts_menu_hz[axis] < FTS_SHAPER_FREQ_MIN * 10) fts_menu_hz[axis] = FTS_SHAPER_FREQ_MIN * 10;
@@ -4747,7 +4747,7 @@ static void lcd_fts_shaper_menu() {
     static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
     for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
-    // show what the calibration (M957) or M593 set while the menu is open: it wins over an edit
+    // show what the calibration (M957) or M960 set while the menu is open: it wins over an edit
     // made here before it
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
         const int16_t hz = (int16_t)lroundf(fts_shaper_freq[axis] * 10);
