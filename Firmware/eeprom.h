@@ -424,7 +424,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0C0D 3085 | uint8   | EEPROM_FTS_SHAPER_TYPE                | 00h - 06h    | ffh 255 (= none)      | Shaper type (M593 T), see fts_shapers.h           | M500, LCD    | D3 Ax0c0d C1
 | 0x0C0B 3083 | uint16  | EEPROM_FTS_SHAPER_X                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper X frequency (M593 X) in 0.1 Hz             | M500, LCD    | D3 Ax0c0b C2
 | 0x0C09 3081 | uint16  | EEPROM_FTS_SHAPER_Y                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper Y frequency (M593 Y) in 0.1 Hz             | M500, LCD    | D3 Ax0c09 C2
-| 0x0C08 3080 | uint8   | EEPROM_FTS_HC_ENABLE                  | 00h/01h      | ffh 255 (= on)        | Tone cancelling (M594 E): off / __on__            | M500, LCD    | D3 Ax0c08 C1
+| 0x0C08 3080 | uint8   | EEPROM_FTS_HC_ENABLE                  | 00h/01h      | ffh 255 (= default)   | Tone cancelling (M594 E) off/on; dflt on if EVENT | M500, LCD    | D3 Ax0c08 C1
 | 0x0C07 3079 | uint8   | EEPROM_FTS_HC_REV                     | 00h - 03h    | ffh 255 (= default)   | Tone cancelling R flag, bit 0 X, bit 1 Y          | M500         | D3 Ax0c07 C1
 | 0x0BF7 3063 | int16   | EEPROM_FTS_HC_PAR                     | see M594     | ff ffh (= default)    | Tone cancelling X A B C D, Y A B C D, sign flipped| M500         | D3 Ax0bf7 C16
 | 0x0BF5 3061 | uint16  | EEPROM_FTS_CARRIAGE_G                 | 12ch - 1388h | ff ffh (= default)    | Bed carriage mass in g for M74 (M74 M, M957 W)    | M500         | D3 Ax0bf5 C2
