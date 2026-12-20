@@ -72,8 +72,8 @@ the frequency of a 0.9° motor's 1st, 3.125 Hz per mm/s (312 Hz at 100 mm/s).
   the 1st harmonic could not be cancelled anyway.
 - `A` and `C` are in 1/1000 of 1/32 electrical period, which is one step at 8 microsteps and two at 16,
   so the same values ask for the same correction of the motor's electrical angle at either
-  resolution. `C100` at 16 microsteps shifts the steps by 0.2 step. At 16 microsteps `C` goes up to 200 (0.4 step, the
-  same largest shift as at 8); above that 200 is used, with an error message.
+  resolution. `C100` at 16 microsteps shifts the steps by 0.2 step. At 16 microsteps `C` goes up to 240 (0.48 step,
+  what the table can hold); above that 240 is used, with an error message.
 - The step rate is the same as on 0.9° motors at 8 microsteps (100 steps/mm), so the CPU cost is too.
 - Changing the motor type in Custom steppers builds the table again for the new microsteps.
 
@@ -86,6 +86,26 @@ can be anything, and a wrong phase makes the tone louder (on the author's X, Y's
 harmonic 6 dB louder). So try it at the loudest speed, and keep it only if it is quieter there and
 nothing else got louder. To tune: find the loudest Y (or X) speed, then step `D` in 30° steps at
 `C100`, take the quietest, then try `C` 50 to 200.
+
+### Z (`FTS_EVENT` builds)
+
+`M594 Z` works the same way on the two Z motors (stock 1.8°, 16 microsteps, one driver, 6.25 electrical
+periods per mm). Event stepping makes every Z step at its own time for this (before, Z steps close to
+the 1 ms tick went out together with it, up to 190 µs early). Measured on the author's printer at
+12 mm/s, the Z speed limit and the homing speed, where nearly all of the Z sound is the 2nd harmonic
+(150 Hz):
+
+| Z 12 mm/s | total |
+|---|---|
+| stock stepper | -59.7 dB |
+| exact Z steps, `M594` off | -58.8 dB |
+| `C100` at `D` 0 / 90 / 180 / 270 | -54.8 / -58.7 / -64.8 / -58.0 dB |
+| `D180`: `C50` / `C100` / `C200` | -61.7 / -65.9 / -69.1 dB |
+
+These are the Z defaults: `C200 D180 R0`. At 6.7 mm/s the loud tone is the 4th harmonic (167 Hz),
+which `M594` does not have. Homing still runs on the stock stepper, without `M594` (issue 134).
+Cost: about 1.1 KB of flash and 98 B of RAM; a Z move alone takes about 11 points more stepper CPU
+(simavr: 28.5 to 39.6 %), a travel with a Z lift about 4.5.
 
 In MK404 (whose motors are 1.8° at 16 microsteps) `ci/sim_tests.py` checks that at 16 microsteps the
 step times carry the shift `M594` asks for and that it is the same shift in electrical angle as at

@@ -155,6 +155,12 @@ def paths(name):
             e += 2 * math.pi * r / n * 0.033
             m.append((r * math.cos(ang), r * math.sin(ang), 0, e, 200))
         return m, 4000
+    if name == 'zlift':      # Z alone at its 12 mm/s limit (4.8 kHz), up and down (issue 69)
+        m += [(0, 0, 20, 0, 12), (0, 0, 0, 0, 12)]
+        return m, 200
+    if name == 'ztravel':    # a travel at 200 mm/s per axis together with a Z lift at 12 mm/s
+        m += [(150, 150, 1.5, 0, 283), (0, 0, 3, 0, 283), (150, 150, 1.5, 0, 283), (0, 0, 0, 0, 283)]
+        return m, 4000
     if name == 'mix':
         out = []
         for nme in ('ringxy', 'square', 'circle'):

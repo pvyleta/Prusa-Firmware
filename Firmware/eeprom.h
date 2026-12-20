@@ -428,6 +428,8 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0C07 3079 | uint8   | EEPROM_FTS_HC_REV                     | 00h - 03h    | ffh 255 (= default)   | Tone cancelling R flag, bit 0 X, bit 1 Y          | M500         | D3 Ax0c07 C1
 | 0x0BF7 3063 | int16   | EEPROM_FTS_HC_PAR                     | see M594     | ff ffh (= default)    | Tone cancelling X A B C D, Y A B C D, sign flipped| M500         | D3 Ax0bf7 C16
 | 0x0BF5 3061 | uint16  | EEPROM_FTS_CARRIAGE_G                 | 12ch - 1388h | ff ffh (= default)    | Bed carriage mass in g for M74 (M74 M, M957 W)    | M500         | D3 Ax0bf5 C2
+| 0x0BF4 3060 | uint8   | EEPROM_FTS_HC_REV_Z                   | 00h - 01h    | ffh 255 (= R0)        | Tone cancelling R flag of Z (M594 Z R)            | M500         | D3 Ax0bf4 C1
+| 0x0BEC 3052 | int16   | EEPROM_FTS_HC_PAR_Z                   | see M594     | ff ffh (= default)    | Tone cancelling Z A B C D, sign flipped           | M500         | D3 Ax0bec C8
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -700,13 +702,15 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_FTS_HC_REV (EEPROM_FTS_HC_ENABLE - 1) // uint8: R of X in bit 0, of Y in bit 1
 #define EEPROM_FTS_HC_PAR (EEPROM_FTS_HC_REV - 16) // 8 x int16 with the sign bit flipped: X A B C D, Y A B C D; A, C -400..400, B, D -360..360
 #define EEPROM_FTS_CARRIAGE_G (EEPROM_FTS_HC_PAR - 2) // uint16: bed carriage mass in g for M74, 300 to 5000, else the default
+#define EEPROM_FTS_HC_REV_Z (EEPROM_FTS_CARRIAGE_G - 1) // uint8: R of Z (M594 Z), 0/1, else 0
+#define EEPROM_FTS_HC_PAR_Z (EEPROM_FTS_HC_REV_Z - 8) // 4 x int16 with the sign bit flipped: Z A B C D, as EEPROM_FTS_HC_PAR
 #ifdef __cplusplus
 static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay where the printer's other firmware line keeps them.");
 static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
 #endif
 
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_FTS_CARRIAGE_G
+#define EEPROM_LAST_ITEM EEPROM_FTS_HC_PAR_Z
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!

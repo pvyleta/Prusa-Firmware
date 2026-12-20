@@ -2165,13 +2165,13 @@ static inline void gcode_M593() {
 
 #ifdef FTS_HARMONICS
 // M594: tone cancelling, harmonic compensation of the motor's torque ripple (experimental).
-//   M594 [E<0|1>] [X|Y [A<1/1000 of 1/32 el. period>] [B<deg>] [C<1/1000 of 1/32 el. period>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
+//   M594 [E<0|1>] [X|Y|Z [A<1/1000 of 1/32 el. period>] [B<deg>] [C<1/1000 of 1/32 el. period>] [D<deg>] [R<0|1>] [F<mm/s>] [S<mm/s>] [H<mm/s>]]
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
 // limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
-// E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting X or Y
-// switches it on. Without arguments it only reports.
+// E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting an axis
+// switches it on. Without arguments it only reports. Z only in FTS_EVENT builds.
 // A and C are in 1/1000 of 1/32 electrical period: one step at 8 microsteps (0.9 degree motors),
 // two steps at 16 (stock 1.8 degree motors), so the same values ask for the same correction of
 // the motor's electrical angle at either resolution. The table holds 32 steps: one electrical
@@ -2182,11 +2182,23 @@ static inline void gcode_M593() {
 // through the driver directly (tmc2130_goto_step); homeaxis() then puts the table back in line
 // with the motor's electrical angle (fts_hc_resync).
 static bool fts_hc_on;
-static int16_t fts_hc_par[2][4];
+// Z too with event stepping (FTS_EVENT), which makes every Z step at its own time (issue 69).
+// Z defaults: measured on the owner's printer at 12 mm/s (the homing speed): C200 D180 R0,
+// 9.4 dB quieter there (stock Z motors, 16 microsteps).
+#ifdef FTS_EVENT
+#define FTS_HC_LAST Z_AXIS
+#else
+#define FTS_HC_LAST Y_AXIS
+#endif
+static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
-static uint8_t fts_hc_spd[2][3]; // F, S, H in mm/s
-static uint16_t fts_hc_mscnt0[2]; // MSCNT where the table index is 0
-static const int16_t fts_hc_def[2][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 } };
+static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
+static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
+static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 }
+#ifdef FTS_EVENT
+    , { 0, 0, 200, 180 }
+#endif
+};
 #define FTS_HC_DEF_REV 2 // Y R1
 
 // MSCNT counts per step as a power of two: 5 at 8 microsteps, 4 at 16; 0 = M594 cannot be used.
@@ -2212,6 +2224,10 @@ static void fts_hc_resync(uint8_t axis) {
     st_fts_hc_set_index(axis, fts_hc_index(axis, tmc2130_rd_MSCNT(axis)));
 }
 
+void fts_hc_resync_all() {
+    for (uint8_t axis = X_AXIS; axis <= FTS_HC_LAST; ++axis) fts_hc_resync(axis);
+}
+
 // Sends the table of one axis to the stepper (all zeros when off).
 static void fts_hc_apply_axis(uint8_t axis) {
     st_synchronize(); // MSCNT of a motor at rest: the index starts there
@@ -2234,21 +2250,22 @@ static void fts_hc_apply_axis(uint8_t axis) {
             }
             float c = par[2];
             if (half) {
-                // a shift of 0.4 step at most, as at 8 microsteps: C up to 200
-                if (c > 200 || c < -200) {
+                // a shift of 0.48 step at most, as the table holds up to 127/256 step: C up to 240
+                if (c > 240 || c < -240) {
                     SERIAL_ERROR_START;
-                    printf_P(PSTR("M594 C above 200 needs 8 microsteps on %c, 200 used\n"), axis_codes[axis]);
-                    c = constrain(c, -200, 200);
+                    printf_P(PSTR("M594 C above 240 needs 8 microsteps on %c, 240 used\n"), axis_codes[axis]);
+                    c = constrain(c, -240, 240);
                 }
                 c *= 2;
             }
             const float a = half ? 0 : par[0];
+            const float lim = half ? 480 : 400; // C up to 240 at 16 microsteps is 480 here
             for (uint8_t j = 0; j < 32; ++j) {
                 int16_t m = (((int16_t)j << 1) + 1) << (sh - 1); // middle of step j in MSCNT
                 if (fts_hc_rev & _BV(axis)) m = -m;
                 const float t = (float)(int16_t)(mscnt + m) * (2 * M_PI / 1024);
                 const float v = a * sin(t + par[1] * (M_PI / 180)) + c * sin(2 * t + par[3] * (M_PI / 180));
-                d[j] = (int8_t)lround(constrain(v, -400, 400) * 0.256f);
+                d[j] = (int8_t)lround(constrain(v, -lim, lim) * 0.256f); // within -123..123 (-102..102 at 8)
             }
         }
     }
@@ -2265,7 +2282,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
 }
 
 void fts_hc_apply() {
-    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) fts_hc_apply_axis(axis);
+    for (uint8_t axis = X_AXIS; axis <= FTS_HC_LAST; ++axis) fts_hc_apply_axis(axis);
 }
 
 bool fts_hc_enabled() { return fts_hc_on; }
@@ -2278,7 +2295,14 @@ void fts_hc_set_enabled(bool on) {
 
 static void fts_hc_store() {
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_ENABLE, fts_hc_on);
+#ifdef FTS_EVENT
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev & 3); // X, Y
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV_Z, (fts_hc_rev >> Z_AXIS) & 1);
+    for (uint8_t k = 0; k < 4; ++k)
+        eeprom_update_word_notify((uint16_t*)EEPROM_FTS_HC_PAR_Z + k, (uint16_t)fts_hc_par[Z_AXIS][k] ^ 0x8000);
+#else
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev);
+#endif
     for (uint8_t k = 0; k < 8; ++k)
         eeprom_update_word_notify((uint16_t*)EEPROM_FTS_HC_PAR + k, (uint16_t)fts_hc_par[k >> 2][k & 3] ^ 0x8000);
 }
@@ -2294,6 +2318,14 @@ static void fts_hc_load() {
         const int16_t lim = (k & 1) ? 360 : 400;
         fts_hc_par[k >> 2][k & 3] = (v >= -lim && v <= lim) ? v : (int16_t)pgm_read_word(&fts_hc_def[k >> 2][k & 3]);
     }
+#ifdef FTS_EVENT
+    if (eeprom_read_byte((uint8_t*)EEPROM_FTS_HC_REV_Z) == 1) fts_hc_rev |= _BV(Z_AXIS); // else R0 (default)
+    for (uint8_t k = 0; k < 4; ++k) {
+        const int16_t v = (int16_t)(eeprom_read_word((uint16_t*)EEPROM_FTS_HC_PAR_Z + k) ^ 0x8000);
+        const int16_t lim = (k & 1) ? 360 : 400;
+        fts_hc_par[Z_AXIS][k] = (v >= -lim && v <= lim) ? v : (int16_t)pgm_read_word(&fts_hc_def[Z_AXIS][k]);
+    }
+#endif
     fts_hc_apply();
 }
 
@@ -2301,13 +2333,13 @@ static void fts_hc_load() {
 static void fts_hc_defaults() {
     fts_hc_on = false;
     fts_hc_rev = FTS_HC_DEF_REV;
-    memcpy_P(fts_hc_par, fts_hc_def, sizeof(fts_hc_par));
+    memcpy_P(fts_hc_par, fts_hc_def, sizeof(fts_hc_def));
     fts_hc_apply();
 }
 
 // One line per axis; with stored = true as M503 lists it.
 static void fts_hc_report(bool stored) {
-    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+    for (uint8_t axis = X_AXIS; axis <= FTS_HC_LAST; ++axis) {
         const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
         printf_P(PSTR("%S  M594 E%d %c A%d B%d C%d D%d R%d"), echomagic, fts_hc_on, axis_codes[axis], fts_hc_par[axis][0],
                  fts_hc_par[axis][1], fts_hc_par[axis][2], fts_hc_par[axis][3], (fts_hc_rev >> axis) & 1);
@@ -2327,7 +2359,7 @@ static void fts_hc_print() {
 static inline void gcode_M594() {
     st_synchronize();
     bool changed = false;
-    for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis) {
+    for (uint8_t axis = X_AXIS; axis <= FTS_HC_LAST; ++axis) {
         if (code_seen(axis_codes[axis])) {
             int16_t *par = fts_hc_par[axis];
             for (uint8_t k = 0; k < 4; ++k)
@@ -8618,7 +8650,7 @@ void process_commands()
 		reset_acceleration_rates();
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 		// the M594 table is one electrical period at 8 microsteps: rebuild it (or drop it)
-		if (code_seen('X') || code_seen('Y')) fts_hc_apply();
+		if (code_seen('X') || code_seen('Y') || code_seen('Z')) fts_hc_apply();
 #endif
 	#else //TMC2130
       #if defined(X_MS1_PIN) && X_MS1_PIN > -1
