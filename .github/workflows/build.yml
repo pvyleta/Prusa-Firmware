@@ -71,7 +71,8 @@ jobs:
         path: build/*.hex
 
     # A release carries one firmware: the MK3S PRO build (the owner's daily configuration: input shaping, tone
-    # cancelling, ADXL345; English only, as all languages do not fit; no MMU, no farm mode) and the PrusaSlicer bundle.
+    # cancelling, ADXL345; English only, as all languages do not fit; no MMU, no farm mode). No slicer profile: the
+    # printer is meant to be used with PrusaSlicer's stock MK3.5 profile (binary G-code off).
     # Same options as the "daily" build in sim-tests.yml, keep the two in sync.
     - name: Build the release firmware (tags only)
       if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')
@@ -85,7 +86,6 @@ jobs:
           test -n "$v"
           mkdir -p release_files
           cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "release_files/MK3S_PRO_FW_${v}_ENGLISH.hex"
-          cp slicer/*.ini release_files/
 
     - name: Upload release files (tags only)
       if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')
