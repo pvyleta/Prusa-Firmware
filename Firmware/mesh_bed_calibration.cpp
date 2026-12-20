@@ -179,7 +179,7 @@ static inline float point_weight_y(const uint8_t i, const float &y)
  * @param verbosity_level
  * @return BedSkewOffsetDetectionResultType
  */
-BedSkewOffsetDetectionResultType calculate_machine_skew_and_offset_LS(
+__attribute__((noinline)) BedSkewOffsetDetectionResultType calculate_machine_skew_and_offset_LS(
     const float  *measured_pts,
     uint8_t       npts,
     const float  *true_pts,
@@ -321,11 +321,16 @@ BedSkewOffsetDetectionResultType calculate_machine_skew_and_offset_LS(
 
         // Solve for h by a Gauss iteration method.
         float h[4] = { 0.f };
+        // Gauss-Seidel: h[r] = (b[r] - sum of A[r][c] * h[c] for c != r) / A[r][r], subtracting in the
+        // order c = 0..3 (as a loop instead of four written out rows: same float operations, less flash).
         for (uint8_t gauss_iter = 0; gauss_iter < 100; ++gauss_iter) {
-            h[0] = (b[0] - A[0][1] * h[1] - A[0][2] * h[2] - A[0][3] * h[3]) / A[0][0];
-            h[1] = (b[1] - A[1][0] * h[0] - A[1][2] * h[2] - A[1][3] * h[3]) / A[1][1];
-            h[2] = (b[2] - A[2][0] * h[0] - A[2][1] * h[1] - A[2][3] * h[3]) / A[2][2];
-            h[3] = (b[3] - A[3][0] * h[0] - A[3][1] * h[1] - A[3][2] * h[2]) / A[3][3];
+            for (uint8_t r = 0; r < 4; ++r) {
+                float s = b[r];
+                for (uint8_t c = 0; c < 4; ++c)
+                    if (c != r)
+                        s -= A[r][c] * h[c];
+                h[r] = s / A[r][r];
+            }
         }
 
         // and update the current position with h.

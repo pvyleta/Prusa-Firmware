@@ -710,7 +710,7 @@ uint8_t xyzcal_find_pattern_12x12_in_32x32(uint8_t* pixels, uint16_t* pattern, u
 const uint16_t xyzcal_point_pattern_10[12] PROGMEM = {0x000, 0x0f0, 0x1f8, 0x3fc, 0x7fe, 0x7fe, 0x7fe, 0x7fe, 0x3fc, 0x1f8, 0x0f0, 0x000};
 const uint16_t xyzcal_point_pattern_08[12] PROGMEM = {0x000, 0x000, 0x0f0, 0x1f8, 0x3fc, 0x3fc, 0x3fc, 0x3fc, 0x1f8, 0x0f0, 0x000, 0x000};
 
-bool xyzcal_searchZ(void) {
+__attribute__((noinline)) bool xyzcal_searchZ(void) {
 	//@size=118
 	DBG(_n("xyzcal_searchZ x=%ld y=%ld z=%ld\n"), count_position[X_AXIS], count_position[Y_AXIS], count_position[Z_AXIS]);
 	int16_t x0 = _X;
@@ -739,7 +739,7 @@ bool xyzcal_searchZ(void) {
 
 /// returns value of any location within data
 /// uses bilinear interpolation
-float get_value(uint8_t * matrix_32x32, float c, float r){
+static float __attribute__((noinline)) get_value(uint8_t * matrix_32x32, float c, float r){
 	if (c <= 0 || r <= 0 || c >= 31 || r >= 31)
 		return 0;
 

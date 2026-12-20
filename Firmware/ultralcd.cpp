@@ -7076,79 +7076,46 @@ static void lcd_selftest_error(TestError testError, const char *_error_1, const 
 	lcd_puts_at_P(0, 0, _T(MSG_SELFTEST_ERROR));
 	lcd_puts_at_P(0, 1, _T(MSG_SELFTEST_PLEASECHECK));
 
-	switch (testError)
-	{
-	case TestError::Heater:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_HEATERTHERMISTOR));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_NOTCONNECTED));
-		break;
-	case TestError::Bed:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_BEDHEATER));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_WIRINGERROR));
-		break;
-	case TestError::Endstops:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_ENDSTOPS));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_WIRINGERROR));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::Motor:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_MOTOR));
-		lcd_set_cursor(18, 2);
-		lcd_print(_error_1);
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_ENDSTOP));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_2);
-		break;
-	case TestError::Endstop:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_ENDSTOP_NOTHIT));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_MOTOR));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::PrintFan:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_PART_FAN));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_WIRINGERROR));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::ExtruderFan:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_HOTEND_FAN));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_WIRINGERROR));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::Pulley:
-		lcd_puts_at_P(0, 2, _T(MSG_LOOSE_PULLEY));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_MOTOR));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::Axis:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_AXIS_LENGTH));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_AXIS));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::SwappedFan:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_FANS));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_SWAPPED));
-		lcd_set_cursor(18, 3);
-		lcd_print(_error_1);
-		break;
-	case TestError::WiringFsensor:
-		lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_FILAMENT_SENSOR));
-		lcd_puts_at_P(0, 3, _T(MSG_SELFTEST_WIRINGERROR));
-		break;
-	case TestError::TriggeringFsensor:
-          lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_FILAMENT_SENSOR));
-          lcd_puts_at_P(0, 3, _T(MSG_FALSE_TRIGGERING));
-          break;
-	case TestError::FsensorLevel:
-          lcd_puts_at_P(0, 2, _T(MSG_SELFTEST_FILAMENT_SENSOR));
-          lcd_set_cursor(0, 3);
-          lcd_printf_P(_T(MSG_SELFTEST_FS_LEVEL),_error_1);
-          break;
+	// Rows 2 and 3 of the error screen, by TestError; the details (_error_1, _error_2) go to
+	// column 18 as the flags say. A table instead of a switch with a case per error: same screen,
+	// same order of LCD writes, less flash.
+	enum : uint8_t { E1_ROW3 = 1, E1_ROW2_E2_ROW3 = 2, FS_LEVEL = 3 };
+	static const struct { const char *row2, *row3; uint8_t details; } screens[] PROGMEM = {
+		{ MSG_SELFTEST_HEATERTHERMISTOR, MSG_SELFTEST_NOTCONNECTED, 0 },          // Heater
+		{ MSG_SELFTEST_BEDHEATER, MSG_SELFTEST_WIRINGERROR, 0 },                  // Bed
+		{ MSG_SELFTEST_ENDSTOPS, MSG_SELFTEST_WIRINGERROR, E1_ROW3 },             // Endstops
+		{ MSG_SELFTEST_MOTOR, MSG_SELFTEST_ENDSTOP, E1_ROW2_E2_ROW3 },            // Motor
+		{ MSG_SELFTEST_ENDSTOP_NOTHIT, MSG_SELFTEST_MOTOR, E1_ROW3 },             // Endstop
+		{ MSG_SELFTEST_PART_FAN, MSG_SELFTEST_WIRINGERROR, E1_ROW3 },             // PrintFan
+		{ MSG_SELFTEST_HOTEND_FAN, MSG_SELFTEST_WIRINGERROR, E1_ROW3 },           // ExtruderFan
+		{ MSG_LOOSE_PULLEY, MSG_SELFTEST_MOTOR, E1_ROW3 },                        // Pulley
+		{ MSG_SELFTEST_AXIS_LENGTH, MSG_SELFTEST_AXIS, E1_ROW3 },                 // Axis
+		{ MSG_SELFTEST_FANS, MSG_SELFTEST_SWAPPED, E1_ROW3 },                     // SwappedFan
+		{ MSG_SELFTEST_FILAMENT_SENSOR, MSG_SELFTEST_WIRINGERROR, 0 },            // WiringFsensor
+		{ MSG_SELFTEST_FILAMENT_SENSOR, MSG_FALSE_TRIGGERING, 0 },                // TriggeringFsensor
+		{ MSG_SELFTEST_FILAMENT_SENSOR, MSG_SELFTEST_FS_LEVEL, FS_LEVEL },        // FsensorLevel
+	};
+	static_assert(sizeof(screens) / sizeof(screens[0]) == (uint8_t)TestError::FsensorLevel + 1, "one row per TestError");
+	const uint8_t e = (uint8_t)testError;
+	if (e < sizeof(screens) / sizeof(screens[0])) {
+		const char *row3 = (const char *)pgm_read_ptr(&screens[e].row3);
+		const uint8_t details = pgm_read_byte(&screens[e].details);
+		lcd_puts_at_P(0, 2, _T((const char *)pgm_read_ptr(&screens[e].row2)));
+		if (details == E1_ROW2_E2_ROW3) {
+			lcd_set_cursor(18, 2);
+			lcd_print(_error_1);
+			_error_1 = _error_2;
+		}
+		if (details == FS_LEVEL) {
+			lcd_set_cursor(0, 3);
+			lcd_printf_P(_T(row3), _error_1);
+		} else {
+			lcd_puts_at_P(0, 3, _T(row3));
+			if (details) {
+				lcd_set_cursor(18, 3);
+				lcd_print(_error_1);
+			}
+		}
 	}
 
 	_delay(1000);
