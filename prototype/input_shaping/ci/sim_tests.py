@@ -326,6 +326,28 @@ def gcode_e_steps(path):
 def tool(name):
     return os.environ.get('AVR_PREFIX', 'avr-') + name
 
+# Issue 129: the stock stepper interrupt (also homing and probing on FTS builds) runs up to 10 kHz, and
+# every register its prologue saves costs 4 cycles a call. A step loop that kept the block, counters and
+# step counts in registers made it save all 32 (+40 cycles a call, 742 instead of 669 cycles on the
+# stock profile print); 26 with the plain loop.
+ISR_SAVES_MAX = 28
+
+def isr_saves(elf):
+    """(symbol, pushes in the prologue) of the stock stepper interrupt."""
+    nm = subprocess.run([tool('nm'), elf], capture_output=True, text=True).stdout
+    syms = {n: int(a, 16) for a, n in re.findall(r'^([0-9a-f]+) [Tt] (\w+)$', nm, re.M)}
+    sym = '__vector_fts_stock' if '__vector_fts_stock' in syms else '__vector_17'
+    a = syms[sym]
+    out = subprocess.run([tool('objdump'), '-d', '--start-address=0x%x' % a, '--stop-address=0x%x' % (a + 0x80), elf],
+                         capture_output=True, text=True).stdout
+    n = 0
+    for l in out.splitlines():
+        m = re.match(r'\s*[0-9a-f]+:\s+(?:[0-9a-f]{2} )+\s*(\w+)', l)
+        if not m: continue
+        if m.group(1) == 'push': n += 1
+        elif m.group(1) not in ('in', 'eor', 'clr', 'out'): break
+    return sym, n
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--fts')
@@ -363,6 +385,9 @@ def main():
         symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
+        sym, saves = isr_saves(e)
+        check('size', '%s: stock stepper interrupt saves <= %d registers' % (b, ISR_SAVES_MAX), saves <= ISR_SAVES_MAX,
+              '%s pushes %d' % (sym, saves))
 
     # --- simulator runs, in parallel ---
     if not a.check_only:
