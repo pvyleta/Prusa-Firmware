@@ -9,6 +9,9 @@ behaves like stock, and the LCD menus look like stock unless a feature adds an e
 with what has been run on a printer and what only in the simulator, which build to flash, going back to stock, build
 options and the G-code reference.
 
+**Download:** the latest MK3S PRO release (firmware hex and PrusaSlicer profile) is on
+[GitHub Releases](https://github.com/pvyleta/Prusa-Firmware/releases/latest).
+
 ## 0.9° steppers
 
 In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This builds on work from [Clixster](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support). More in [0.9° steppers and driver tuning](docs/steppers.md).
