@@ -2145,6 +2145,9 @@ void fts_shaper_print() {
 }
 
 static inline void gcode_M593() {
+    // Marlin 2 / Buddy syntax (M593 X F<Hz> D<damping>, the MK3.5 end G-code's M593 X T2 F0):
+    // another firmware's shaper settings, never applied here. Ours has no F and no D.
+    if (code_seen('F') || code_seen('D')) return;
     bool changed = false;
     if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
     // Values that could not be stored are refused
@@ -2401,7 +2404,15 @@ static void co_update() {
     co_skip = co_current >= 0 && co_cancelled_get(co_current);
 }
 
+// MK3.5 G-code state, see gcode_M555() below
+static int16_t mk35_print[4]; // M555 print area: x0, y0, x1, y1 in mm
+static int16_t mk35_mbl[4];   // union of the G29 P1 areas
+static uint8_t mk35_state;
+enum { MK35_PRINT = 1, MK35_MBL = 2, MK35_WHOLE_BED = 4 };
+
+// a new print (or its end): also forgets the MK3.5 print area
 void co_reset() {
+    mk35_state = 0;
     co_count = 0;
     co_current = -1;
     co_cancelled = 0;
@@ -2470,6 +2481,60 @@ static void gcode_M486() {
     if (code_seen('P')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, true); }
     if (code_seen('U')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, false); }
     co_update();
+}
+
+// G-code from Prusa's stock MK3.5 printer profile (Buddy firmware): M555 sets the print area,
+// G29 P1 asks for mesh bed leveling over the print area (and more areas with X Y W H),
+// G29 P3.x interpolates and G29 A activates. Here G29 A runs G80 over the union of the areas,
+// and a plain G28 after M555 does not level the whole bed first (G29 follows).
+static bool mk35_area(int16_t a[4]) {
+    float v[4];
+    for (uint8_t k = 0; k < 4; ++k) {
+        if (!code_seen("XYWH"[k])) return false;
+        v[k] = code_value();
+    }
+    // the rectangle only ever grows when rounded
+    a[0] = (int16_t)floor(v[0]);
+    a[1] = (int16_t)floor(v[1]);
+    a[2] = (int16_t)ceil(v[0] + v[2]);
+    a[3] = (int16_t)ceil(v[1] + v[3]);
+    return a[2] >= a[0] && a[3] >= a[1] && a[0] > -1000 && a[1] > -1000 && a[2] < 1000 && a[3] < 1000;
+}
+
+static void gcode_M555() {
+    if (mk35_area(mk35_print)) mk35_state |= MK35_PRINT;
+}
+
+static void mk35_mbl_add(const int16_t a[4]) {
+    if (!(mk35_state & MK35_MBL)) {
+        memcpy(mk35_mbl, a, sizeof(mk35_mbl));
+        mk35_state |= MK35_MBL;
+    } else {
+        for (uint8_t k = 0; k < 2; ++k) {
+            if (a[k] < mk35_mbl[k]) mk35_mbl[k] = a[k];
+            if (a[k + 2] > mk35_mbl[k + 2]) mk35_mbl[k + 2] = a[k + 2];
+        }
+    }
+}
+
+static void gcode_G29() {
+    if (code_seen('A')) {
+        char cmd[32];
+        if ((mk35_state & (MK35_MBL | MK35_WHOLE_BED)) == MK35_MBL)
+            sprintf_P(cmd, PSTR("G80 X%d Y%d W%d H%d"), mk35_mbl[0], mk35_mbl[1],
+                      mk35_mbl[2] - mk35_mbl[0], mk35_mbl[3] - mk35_mbl[1]);
+        else
+            strcpy_P(cmd, PSTR("G80"));
+        mk35_state &= ~(MK35_MBL | MK35_WHOLE_BED);
+        enquecommand_front(cmd);
+        return;
+    }
+    // P1: probe an area; P3.x (interpolate, extrapolate): G80 does it
+    if (!code_seen('P') || code_value_uint8() != 1) return;
+    int16_t a[4];
+    if (mk35_area(a)) mk35_mbl_add(a);
+    else if (mk35_state & MK35_PRINT) mk35_mbl_add(mk35_print);
+    else mk35_state |= MK35_WHOLE_BED | MK35_MBL;
 }
 #endif //FTS_STEPPER
 
@@ -4961,10 +5026,30 @@ void process_commands()
       gcode_G28(home_x, home_x_value, home_y, home_y_value, home_z, home_z_value, without_mbl);
 #endif //TMC2130
       if ((home_x || home_y || without_mbl || home_z) == false) {
+#ifdef FTS_STEPPER
+          // MK3.5 G-code: G29 levels the print area next
+          if (!(mk35_state & MK35_PRINT))
+#endif
           gcode_G80();
       }
       break;
     }
+
+#ifdef FTS_STEPPER
+    /*!
+    ### G29 - Mesh bed leveling, MK3.5 style
+    Build option FTS_STEPPER. For G-code sliced with Prusa's stock MK3.5 printer profile.
+    `G29 P1` collects an area to level: the `M555` print area, or the area given by `X Y W H`
+    (several `G29 P1` add up). `G29 A` runs `G80` over all of it (the whole bed without an area).
+    `G29 P3.x` (interpolation) is accepted and does nothing: `G80` does it.
+    #### Usage
+
+        G29 [ P1 [ X | Y | W | H | C ] | P3.x | A ]
+    */
+    case 29:
+      gcode_G29();
+      break;
+#endif //FTS_STEPPER
 
 #ifdef MESH_BED_LEVELING
 
@@ -6393,9 +6478,12 @@ void process_commands()
     case 18: //compatibility
     case 84: // M84
 #ifdef FTS_STEPPER
-        // Motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
-        // default) send it, also when the host cancels without telling the printer. Never sent mid-print.
-        co_reset();
+        // All motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
+        // default) send it, also when the host cancels without telling the printer. Not while paused
+        // (Disable steppers in the menu), and M84 S (idle timeout) or one axis off is no print end.
+        if (!code_seen('S') && !code_seen('X') && !code_seen('Y') && !code_seen('Z') && !code_seen('E')
+            && !printingIsPaused() && !saved_printing)
+            co_reset();
 #endif
       if(code_seen('S')){
         stepper_inactive_time = code_value() * 1000;
@@ -8360,6 +8448,23 @@ void process_commands()
     case 486:
         gcode_M486();
     break;
+
+    /*!
+    ### M555 - Print area
+    Build option FTS_STEPPER. Sent by Prusa's stock MK3.5 printer profile: the area `G29 P1` levels.
+    After it, a plain `G28` homes without leveling the whole bed (`G29` follows). Forgotten at the
+    start and end of a print.
+    #### Usage
+
+        M555 X Y W H
+
+    #### Parameters
+    - `X`, `Y` - front left corner, mm
+    - `W`, `H` - width and depth, mm
+    */
+    case 555:
+        gcode_M555();
+    break;
 #endif //FTS_STEPPER
 
 #ifdef FTS_STEPPER
@@ -8369,6 +8474,8 @@ void process_commands()
     #### Usage
 
         M593 [ S | T | X | Y ]
+
+    A line with `F` or `D` (Marlin 2 / Buddy syntax, the stock MK3.5 end G-code's `M593 X T2 F0`) is ignored.
 
     #### Parameters
     - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
