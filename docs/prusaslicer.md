@@ -26,6 +26,13 @@ fork's own printer profile adds what the new features need from the slicer:
   `FTS_STEPPER` builds, where input shaping should damp ringing at these accelerations (not yet checked
   in a print).
 
+- **Filament profiles *Generic PETG @MK3S PRO* and *Prusament PETG @MK3S PRO*** (0.4 mm nozzle, shown
+  only for this printer): Prusa's profiles with the flow limit raised from 8 to 12 mm³/s. Temperatures
+  and everything else stay stock (240 / 250 °C). A flow test on the owner's printer (stock V6, brass
+  nozzle, Prusament PETG at 240 °C, extruding into the air) clicked at 20 mm³/s and sounded strained at
+  16; 12 leaves room for the back pressure of a real print. Not yet checked in a print. The stock
+  profiles stay available next to them.
+
 Everything else is the stock MK3S profile from PrusaSlicer 2.9, so Prusa's print and filament profiles
 stay available for it. The profile has `PRINTER_FIRMWARE_MK3S_PRO` in its printer notes for print or
 filament profiles that should only show up with this firmware.
