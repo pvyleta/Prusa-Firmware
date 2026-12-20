@@ -8,7 +8,7 @@ and checks what can be checked without a printer:
   - FTS with MZV at the printer's 57 / 40.4 Hz ends at the same place (same net steps);
   - the ringing a fast single-axis move leaves on a 2nd order resonance is well below stock;
   - pressure advance (M900 K): with linear advance on, FTS makes the same net E steps as stock,
-    and its E leads by K times the E speed (averaged over 40 ms), as stock LA 1.5 roughly does;
+    and its E leads by K times the E speed (averaged with a 40 ms triangle), as stock LA 1.5 roughly does;
   - crash detection: a stalled X motor is detected, the printer recovers and keeps going;
   - power panic in an SD print at speed: the position saved to EEPROM is where the motors
     stopped (step trace), the print recovers on its own after the reset and ends where it should;
@@ -124,6 +124,8 @@ RUNS = {
     'stock_pa':    ('stock', 'print.gcode', ['M900 K%g' % PA_K]),
     # PrusaSlicer's MK3.5 filament profiles set pressure advance with M572 S and label objects with M486
     'fts_pa':      ('fts', 'print.gcode', ['M572 S%g' % PA_K, 'M486 S0', MZV]),
+    # M572 W (Buddy's smooth time): a 10 ms triangle instead of 40 ms
+    'fts_paw':     ('fts', 'print.gcode', ['M572 S%g W0.01' % PA_K, 'M572', MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
     'stock_pp':    ('stock', 'power_panic.txt', []),
@@ -492,7 +494,7 @@ def main():
                   'stock %.1f um, FTS MZV %.2f um' % (rs, rf))
 
     # --- pressure advance ---
-    def e_lead(ref, pa):
+    def e_lead(ref, pa, half=PA_HALF):
         # E of the run with advance minus E of the same run without, aligned on the time X
         # first reaches its largest position (X moves the same in both), and what that should be:
         # K times the E speed of the run without, averaged over the window.
@@ -520,8 +522,9 @@ def main():
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
         eonly = (v > 0) & ~xy
         v[~xy] = 0                                                   # E-only moves get no advance
-        n = int(round(2 * PA_HALF * 1e3))
-        want = PA_K * 1e3 * np.convolve(v, np.ones(n) / n, mode='same')
+        n = int(round(half * 1e3))
+        tri = n - np.abs(np.arange(-n + 1, n))                      # the firmware's triangle (Bartlett)
+        want = PA_K * 1e3 * np.convolve(v, tri / tri.sum(), mode='same')
         got = e1 - e0
         # Near an E-only move (retract, unretract) the model above does not hold: the shaper
         # starts X and Y up to its length earlier than E, so which ticks are advanced is not
@@ -582,6 +585,14 @@ def main():
         check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
               % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
+    if 'fts_print' in minsp and 'fts_paw' in minsp:
+        L = log('fts_paw')
+        got, want, far = e_lead('fts_print', 'fts_paw', 0.005)
+        err = np.abs(got - want)[far]
+        ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
+        check('pressure', 'M572 W0.01: E lead = K x speed averaged over a 10 ms triangle', ok and 'W=0.01' in L,
+              'lead max %.0f steps (expected %.0f), deviation max %.1f, rms %.1f steps, report W %s'
+              % (got.max(), want.max(), err.max(), np.sqrt(np.mean(err ** 2)), re.findall(r'W=[0-9.]+', L)[:1]))
 
     # --- stock PrusaSlicer profile, printed from the SD card with a blank EEPROM ---
     if 'stock_profile' in done:

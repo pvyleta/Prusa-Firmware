@@ -47,8 +47,8 @@ extern "C" {
 #endif
 #define FTS_MAX_RATE   100u   // max dominant-axis steps per tick (=100 kHz)
 // Pressure advance (the firmware's linear advance K, M900): E gets an extra offset of K times
-// its speed, averaged over a window of 2 * FTS_PA_HALF ticks (Klipper's smooth_time, 40 ms by
-// default) that is centred on the delay of E. fts_compute_taps() delays every axis by at least
+// its speed, averaged with a triangle 2 * FTS_PA_HALF ticks wide (Buddy's M572 W / Klipper's
+// smooth_time, 40 ms by default) that is centred on the delay of E. fts_compute_taps() delays every axis by at least
 // FTS_PA_HALF ticks so that the window fits.
 #ifndef FTS_PA_HALF
 #define FTS_PA_HALF    20u
@@ -160,6 +160,10 @@ void    fts_flush(void);
 // and the advance still returns to exactly zero when E stops. Call from the producer's context
 // or with interrupts disabled.
 void    fts_set_pa(uint16_t k);
+// Half width of the triangle the E speed is averaged with, in ticks, at most FTS_PA_HALF (more is
+// taken as FTS_PA_HALF; 0 = no averaging). Taken over once no advanced E is in the window.
+// Interrupts disabled.
+void    fts_set_pa_half(uint8_t half);
 
 #ifdef FTS_EXCITE
 // Resonance test (build option ACCEL_ADXL345, issue #88): a sine on one axis, added to the

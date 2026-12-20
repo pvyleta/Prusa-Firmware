@@ -98,7 +98,7 @@ for p in ringxy square circle; do
   FTS_PA_K=500 ./out/sim_$p 2 57 2 40.4 out/${p}_hostpa.csv 2> out/${p}_hostpa.err
   grep -q "step counts exact" out/${p}_hostpa.err || { echo "FAIL host $p pressure advance"; host=FAIL; fail=1; }
   lead=$(python3 host/pa_check.py out/${p}_host_2.csv out/${p}_hostpa.csv 500) || { echo "FAIL pressure advance net E $p"; fail=1; }
-  # the same with the taps fts_init() leaves (no shaper stored): still averaged over 40 ms
+  # the same with the taps fts_init() leaves (no shaper stored): still averaged with the 40 ms triangle
   ./out/sim_$p 0 0 0 0 out/${p}_boot.csv 2>/dev/null
   FTS_BOOT_TAPS=1 FTS_PA_K=500 ./out/sim_$p 0 0 0 0 out/${p}_bootpa.csv 2>/dev/null
   boot=$(python3 host/pa_check.py out/${p}_boot.csv out/${p}_bootpa.csv 500) || { echo "FAIL pressure advance net E $p, boot taps"; fail=1; }
@@ -106,7 +106,7 @@ for p in ringxy square circle; do
   bmax=$(echo "$boot" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
   python3 -c "import sys; sys.exit(0 if float('${bmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p, boot taps"; fail=1; }
   echo "== $p, pressure advance: $lead"
-  # limit: 4 steps from K x averaged speed (measured up to 2.75: whole steps, half a tick of window)
+  # limit: 4 steps from K x averaged speed (measured up to 1.25 with the triangle: whole steps)
   dmax=$(echo "$lead" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
   python3 -c "import sys; sys.exit(0 if float('${dmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p"; fail=1; }
   for opt in "" "-DFTS_FINE -Wno-maybe-uninitialized"; do

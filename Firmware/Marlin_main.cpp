@@ -2540,6 +2540,9 @@ static void gcode_G29() {
     *
     *  K<factor>                  Set advance K factor
     */
+#ifdef FTS_STEPPER
+static uint8_t pa_smooth_half = 20; // M572 W / 2 in ticks (FTS_PA_HALF, 0.04 s); RAM only
+#endif
 static void set_advance_K(float newK) {
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)
@@ -5023,10 +5026,12 @@ void process_commands()
 #endif //TMC2130
       if ((home_x || home_y || without_mbl || home_z) == false) {
 #ifdef FTS_STEPPER
-          // MK3.5 G-code: G29 levels the print area next. Once only: a host print's end leaves
-          // no trace here, and a later plain G28 (first layer calibration) must level again.
-          if (mk35_state & MK35_G28) mk35_state &= ~MK35_G28;
-          else
+          // MK3.5 G-code: G29 levels the print area next. Once only, and only in a print: a host
+          // print's end or cancel leaves no trace here, and a later plain G28 (first layer
+          // calibration) must level again.
+          const bool skip = (mk35_state & MK35_G28) && printJobOngoing();
+          mk35_state &= ~MK35_G28;
+          if (!skip)
 #endif
           gcode_G80();
       }
@@ -8417,11 +8422,24 @@ void process_commands()
         M572 S
 
     #### Parameters
-    - `S` - Pressure advance in seconds (0 turns it off). Without S, prints the current value.
+    - `S` - Pressure advance in seconds (0 turns it off).
+    - `W` - Smooth time in seconds: the full width of the triangle (Bartlett window) the E speed is
+      averaged with, as in Buddy. 0 to 0.04 (default 0.04; more is taken as 0.04, the delay line's
+      limit). RAM only.
+    Without S or W, prints the current values.
     */
     case 572:
+        if (code_seen('W')) {
+            const float w = code_value();
+            const uint8_t h = w <= 0 ? 0 : w >= 0.04f ? 20 : (uint8_t)(w * 500.f + 0.5f);
+            pa_smooth_half = h;
+            st_fts_set_pa_smooth(h);
+        }
         if (code_seen('S')) set_advance_K(code_value());
-        else { SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHOLN(extruder_advance_K); }
+        else if (!code_seen('W')) {
+            SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHO(extruder_advance_K);
+            SERIAL_ECHOPGM(" W="); SERIAL_ECHOLN(pa_smooth_half * 0.002f);
+        }
     break;
 #endif //FTS_STEPPER
 #endif //LIN_ADVANCE
