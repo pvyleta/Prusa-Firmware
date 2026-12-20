@@ -168,6 +168,9 @@ jobs:
             CLAUDE.md for its rules, and `git log` / `git show` on both sides to learn what each change meant. Do not
             change anything beyond the conflicts.
 
+            Change files only with the Edit tool. Run each git command as its own Bash call that starts with `git`,
+            with no `cd`, `&&`, `;`, pipe or redirection: any other Bash command is denied.
+
             Only if you are confident the resolution is right: `git add` the files, check that `git diff --check` and
             `git grep -nE '^(<<<<<<<|>>>>>>>) '` find nothing, commit with the message
             "Merge ${{ steps.pr.outputs.base }} into ${{ steps.pr.outputs.head }}" (git commit --no-edit is fine), and
