@@ -46,6 +46,10 @@ and checks what can be checked without a printer:
     passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on fineharm and
     daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
     event builds hold the 1 ms tick (no time line shift);
+  - unusual motion (issue 131): sharp corners, reversals, tiny and zero-length moves, circles of
+    r 2 to 50, an arc into a stop, a spiral of 0.2 mm moves, S-curves, slow then fast, retracts: FTS
+    with no shaper follows the stock XY path within one step, the daily build with MZV, tone cancelling
+    and PA ends where stock ends;
   - arcs at speed (issue 131): five r = 30 circles at 150 mm/s with E, as G2 cuts them into 1 mm moves,
     on the daily build with tone cancelling, without and with linear advance (M900 K0.05): each takes at most ARC_MAX seconds (the main loop plans
     the moves fast enough that the planner hardly stretches them) and the print ends where it should;
@@ -145,6 +149,9 @@ RUNS = {
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
     'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
+    'stock_extreme': ('stock', 'extreme_moves.gcode', []),
+    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M593 T0']),
+    'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
 }
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
@@ -172,7 +179,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -429,6 +436,17 @@ def main():
             bad, dist, dur = same_motion('stock_' + t, 'fts_' + t, False)
             check('trace', '%s: FTS MZV ends where stock ends' % t, not bad,
                   '; '.join(bad) or 'net steps equal, XY path up to %.1f steps off, duration %+.1f ms' % (dist, dur * 1e3))
+    # unusual motion (issue 131: the time-sliced stepper computes the trapezoid when it takes a block):
+    # with no shaper the XY path of stock within one step; the X step count may differ by a few
+    # (+1/-1 pairs, as before issue 131), net steps not. Shaped, tone cancelling and PA: ends where stock ends.
+    if all(n in minsp for n in ('stock_extreme', 'fts0_extreme')):
+        bad, dist, dur = same_motion('stock_extreme', 'fts0_extreme', False)
+        check('trace', 'extreme moves: FTS no shaper = stock', not bad and dist <= 1.0,
+              '; '.join(bad) or 'net steps equal, XY path within %.1f step, duration %+.1f ms' % (dist, dur * 1e3))
+    if all(n in minsp for n in ('stock_extreme', 'daily_extreme')):
+        bad, dist, dur = same_motion('stock_extreme', 'daily_extreme', False)
+        check('trace', 'extreme moves: daily MZV + M594 + PA ends where stock ends', not bad,
+              '; '.join(bad) or 'net steps equal, XY path up to %.1f steps off, duration %+.1f ms' % (dist, dur * 1e3))
     for ax, f0 in (('X', 57.0), ('Y', 40.4)):
         s, f = 'stock_ring' + ax.lower(), 'fts_ring' + ax.lower()
         if s in minsp and f in minsp:
