@@ -65,8 +65,9 @@ at 100 mm/s.
 
 ## Setting it up
 
-1. Measure the resonance frequency of X and Y. The firmware cannot read an accelerometer itself; one way
-   is to run Klipper's resonance test once with an accelerometer, or to read ringing tests by eye.
+1. Measure the resonance frequency of X and Y. With an ADXL345 on the Einsy board (builds with
+   `ACCEL_ADXL345`, like the release build): Settings > Input shaping > Calibrate, or `M957`. Without one,
+   run Klipper's resonance test once with an accelerometer, or read ringing tests by eye.
 2. Set them: Settings > Input shaping (Shaper on/off, Type, X Hz, Y Hz; stored right away), or
    `M593 T2 X57 Y40.4` and `M500` to store.
 3. `M593` without parameters reports the settings; `M593 S0` sends print moves back to the stock stepper,

@@ -13,7 +13,7 @@ fork's own printer profile adds what the new features need from the slicer:
   `M74 W0` in the start G-code. `M74` needs a build with `ACCEL_ADXL345` and `FTS_STEPPER`; other builds
   answer `Unknown command` on the serial line and print on. Without `M74` (stock profile) the weight is 0,
   and homing sets it back to 0.
-- **Machine limits** 4,000 mm/s² for X and 3,000 for Y (the heavier bed), 4,000 for extruding and
+- **Machine limits** 3,000 mm/s² for X and Y, and 3,000 for extruding and
   travel moves (stock profile: 1,000 and 1,250), 250 mm/s for X and Y (stock: 200) and 8 mm/s jerk as in
   stock. The firmware accepts more than 2,500 mm/s² and 200 mm/s only in `FTS_STEPPER` builds (up to
   4,000 and 300, see [Input shaping](input-shaping.md)); other builds cap X and Y at 2,500 and 200, as stock
@@ -23,9 +23,8 @@ fork's own printer profile adds what the new features need from the slicer:
   *Marlin (legacy)* G-code flavour PrusaSlicer does not write `M205 J`, so the firmware keeps its own value.
 
 - **Print profile *0.30mm FAST @MK3S PRO*** (0.4 mm nozzle, shown only for this printer): Prusa's
-  *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
-  2,000 for top surfaces, 1,000 for bridges and 800 for the first layer (the firmware limits each axis to
-  its machine limit, so Y moves stay at 3,000), travel at 250 mm/s, the outer wall at 100 mm/s, aligned seams, and a
+  *0.30mm DRAFT @MK3* with 3,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
+  2,000 for top surfaces, 1,000 for bridges and 800 for the first layer, travel at 250 mm/s, the outer wall at 100 mm/s, aligned seams, and a
   15 mm³/s flow limit (the filament profile's own limit still applies: stock Generic PETG is 8, the
   PETG @MK3S PRO profiles below 12). Meant for `FTS_STEPPER` builds, where input shaping should damp ringing at these accelerations (not yet checked
   in a print).
