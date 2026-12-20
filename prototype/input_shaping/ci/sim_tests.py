@@ -33,7 +33,7 @@ and checks what can be checked without a printer:
     angle as at 8 microsteps; a stepper type changed in Settings > HW Setup > Custom steppers
     builds the table again for the new microsteps;
   - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
-    Settings > Input shaping > Tone cancel toggle; blank EEPROM: off with the measured defaults,
+    Settings > Input shaping > Tone cancel toggle; blank EEPROM: on with the measured defaults,
     garbage: defaults for the bad values only;
   - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
     on the event builds M593 after each pass reports no time line shift and the latest boundary
@@ -742,14 +742,14 @@ def main():
         L = log(n)
         rep = re.findall(r'M594 (E\d [XY] A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
         dx, dy = 'X A0 B0 C99 D171 R0', 'Y A0 B0 C100 D8 R1'
-        want = [('E0 ' + dx, 'E0 ' + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
+        want = [('E1 ' + dx, 'E1 ' + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C60 D90 R0', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C400 D-360 R1', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy), ('E0 X A0 B0 C50 D90 R0', 'E0 ' + dy),
                 ('E1 X A0 B0 C99 D90 R0', 'E1 ' + dy)]
         want = [w for p in want for w in p]
         rep += [''] * (len(want) - len(rep))
-        for what, i in (('blank EEPROM: off, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
+        for what, i in (('blank EEPROM: on, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
                         ('C500 D-400 clamped to C400 D-360', [10, 11]), ('stored settings kept over a reset', [12, 13]),
                         ('Settings menu: Tone cancel off, stored', [14, 15, 16, 17]),
                         ('garbage EEPROM: defaults for the bad values only', [18, 19])):

@@ -38,7 +38,7 @@ M500                        ; store E, A, B, C, D and R (not F, S, H)
 ```
 
 It can also be switched on and off in Settings > Input shaping > Tone cancel, which stores the choice
-right away. On a blank EEPROM it is off, with the values measured on the author's printer as defaults
+right away. On a blank EEPROM (and after `M502`) it is on, with the values measured on the author's printer as defaults
 (`X C99 D171 R0`, `Y C100 D8 R1`, OMC 0.9° motors).
 
 Results on Y, 2nd harmonic only:
