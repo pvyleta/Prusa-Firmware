@@ -1868,8 +1868,8 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     fts_blk.steps[axis] = b->steps[axis].wide;
   fts_blk.step_event_count = b->step_event_count.wide;
   fts_blk.direction_bits = b->direction_bits;
-  fts_blk.accelerate_until = b->accelerate_until;
-  fts_blk.decelerate_after = b->decelerate_after;
+  // busy is set: the planner leaves the rates alone from here on (calculate_trapezoid_for_block()).
+  planner_fts_trapezoid(b, &fts_blk.accelerate_until, &fts_blk.decelerate_after);
   fts_blk.nominal_rate = b->nominal_rate;
   fts_blk.initial_rate = b->initial_rate;
   fts_blk.final_rate = b->final_rate;

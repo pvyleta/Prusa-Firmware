@@ -79,6 +79,7 @@ typedef struct {
   __uint24 acceleration_rate;
   unsigned char direction_bits;             // The direction bit set for this block (refers to *_DIRECTION_BIT in config.h)
   // accelerate_until and decelerate_after are set by calculate_trapezoid_for_block() and they need to be synchronized with the stepper interrupt controller.
+  // Not set for a block of the time-sliced stepper with nominal_rate < 2^16: see planner_fts_trapezoid().
   uint32_t accelerate_until;                // The index of the step event on which to stop acceleration
   uint32_t decelerate_after;                // The index of the step event on which to start decelerating
 
@@ -95,9 +96,9 @@ typedef struct {
   float entry_speed;
   // Maximum allowable junction entry speed in mm/sec. This value is also a maximum exit speed of the previous block.
   float max_entry_speed;
-  // acceleration [mm/sec^2] * total travel of this block [mm]. The planner passes need only this product
-  // (see max_allowable_entry_speed_block() in planner.cpp), so the two factors are not stored.
-  float acceleration_mm;
+  // 2 * acceleration [mm/sec^2] * total travel of this block [mm]. The planner passes need only this
+  // product (see max_allowable_entry_speed_block() in planner.cpp), so the two factors are not stored.
+  float acceleration_mm_x2;
 
   // Bit flags defined by the BlockFlag enum.
   uint8_t flag;
@@ -179,6 +180,9 @@ extern uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
 // mm/s^2, 0 = off. Set: moves without E use it instead of M204 T, and X and Y are not capped
 // by M201 (Z and E still are). Only for shaped travel (G80 between probe points).
 extern float plan_travel_accel_override;
+// The trapezoid of a block the time-sliced stepper takes (busy set): computed from the block's
+// initial and final rate, which the planner no longer changes, or read from the block.
+void planner_fts_trapezoid(const block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after);
 #endif
 
 extern long position[NUM_AXIS];
