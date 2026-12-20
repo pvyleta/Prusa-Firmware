@@ -177,10 +177,13 @@
 #ifdef FTS_STEPPER
 // Input shaping takes out the ringing that kept stock at 2500 (M201 X/Y cap; the M201 default stays 1000).
 #define NORMAL_MAX_ACCEL_XY     4000ul  // max acceleration in normal mode in mm/s^2
+// M203 X/Y cap for travel (the M203 default stays 200): 300 mm/s = 30 kHz steps at 100 steps/mm, well
+// inside the time-sliced stepper's 100 steps per tick. The motors set the real limit: see docs/input-shaping.md.
+#define NORMAL_MAX_FEEDRATE_XY   300  // max feedrate in mm/s
 #else
 #define NORMAL_MAX_ACCEL_XY     2500ul  // max acceleration in normal mode in mm/s^2
-#endif
 #define NORMAL_MAX_FEEDRATE_XY   200  // max feedrate in mm/s
+#endif
 
 //number of bytes from end of the file to start check
 #define END_FILE_SECTION 30720

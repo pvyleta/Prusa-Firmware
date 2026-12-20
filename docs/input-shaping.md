@@ -44,6 +44,25 @@ Stock stays at 2,500 because higher accelerations ring; the shaper takes that ou
 1,000 until the slicer or `M201` raises it. Whether the motors keep their steps at 4,000, and how crash
 detection behaves there, has not been tested on the printer yet. Silent mode stays at 960 mm/s².
 
+## Travel speed limit
+
+`FTS_STEPPER` builds accept up to 300 mm/s for X and Y in `M203` (stock: 200); the default stays 200,
+so only G-code that asks for more (the slicer's machine limits, `M203`) goes faster. Silent mode stays
+at 100 mm/s.
+
+- Step rate: 300 mm/s is 30 kHz at 100 steps/mm, on stock 1.8° motors (16 microsteps) and 0.9° motors
+  (8 microsteps) alike. In MK404 the daily build runs passes at 300 and 400 mm/s with the 1 ms tick on
+  time (latest tick boundary 51 and 70 us, as at 200 mm/s); at 500 mm/s it starts to strain (396 us) and
+  at 600 mm/s the time line shifts. `ci/sim_tests.py` checks 300 mm/s passes (`*_travel`).
+- Motor torque sets the real limit. A 0.9° motor runs at twice the electrical frequency of a stock motor
+  at the same speed, so at 24 V its current, and with it its force, falls off sooner. A rough model of the
+  OMC 17HM15-0904S (6 Ω, 12 mH, 0.36 Nm) at the 16 / 20 run currents gives about 22 / 27 N up to
+  200 mm/s, 17 N at 250 mm/s and 12.5 N at 300 mm/s, against about 5 N (X, 4,000 mm/s²) and 8 N
+  (Y bed with a print, 3,000 mm/s²) needed: 2.2x margin at 250 mm/s, 1.6x at 300. Stock 1.8° motors
+  keep more of their force at these speeds. This is an estimate, not a measurement.
+- Crash detection: when the current falls off at speed, the stallGuard reading falls too, so false
+  crash alarms are possible above about 200 mm/s. Not tested on the printer yet.
+
 ## Setting it up
 
 1. Measure the resonance frequency of X and Y. The firmware cannot read an accelerometer itself; one way
