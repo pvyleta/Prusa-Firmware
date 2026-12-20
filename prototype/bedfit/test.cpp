@@ -2,7 +2,7 @@
 // give the same result, matrix, offset and stored skew, bit for bit, as the fit before the flash
 // size work (ref_fit.h), for measured points around the MK3S reference points: offsets up to
 // +-3 mm, rotation up to +-0.2 degree, skews up to +-1 degree, noise up to +-1.5 mm (so all results, perfect to fitting failed,
-// occur). Prints one line per case group and DONE.
+// occur). Prints a line per differing case, a summary line and DONE.
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <stdio.h>
