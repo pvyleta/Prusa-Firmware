@@ -179,8 +179,13 @@ ARC_MAX = 1.36
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
-# that mask the temperature interrupts the most).
-WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)']
+# that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
+# these runs: MK404's hotend loses heat faster than the firmware's default model expects, so every
+# profile print (stock too) logs ~250 "TM: error" warnings, and whether they add up to "TM: error
+# triggered" (heaters off, print stopped) depends on the binary's timing: fineharm_profile tripped on
+# a version-number-only change. The thermal runaway and min/max temperature checks stay on; the
+# warmup runs keep the model on and count its warnings.
+WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
 for b in ('stock',) + VARIANTS:

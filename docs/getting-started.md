@@ -38,6 +38,8 @@ ninja -C build MK3S_ENGLISH
 
 ## After flashing
 
+Where each of these settings is on the LCD, with screenshots: [Menus and settings](menus.md).
+
 1. Pick your motors: Settings > HW Setup > Custom steppers. Selecting a stepper type sets its
    microsteps and chopper defaults and stores them; nothing else needs a rebuild.
 2. If you built with `FTS_STEPPER`: set your resonance frequencies in Settings > Input shaping, or
