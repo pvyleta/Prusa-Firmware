@@ -552,15 +552,17 @@ def main():
             return max(np.ptp(p[:, 0]) / V.SPM['X'], np.ptp(p[:, 1]) / V.SPM['Y']) if len(p) else 0.0
         s1, s2 = span(pts[:cut]), span(pts[cut:])
         line = 'G80 X-1 Y-5 W82 H76'
-        # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70, 1 mm margin;
-        # the whole bed spans ~180 mm in X and Y
+        # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70, 1 mm margin.
+        # G80 with an area still probes the 3x3 points (bed corners), so count points, not span:
+        # the area run first (MK404: 11 new points), then the whole bed (31 more). Had the plain G28
+        # leveled the whole bed first, its 40+ points would come first.
         check('gcode', 'MK3.5 G-code: one G80 over print + purge area, no prompt, shaper kept',
-              line in L and 'Unknown command' not in L and cut >= 4 and s1 < 150
+              line in L and 'Unknown command' not in L and 4 <= cut <= 20
               and 'X50.0 Y40.0' in ''.join(re.findall(r'Input shaping[^\n]*', L)[-1:]),
-              'G80 line %s, %d probe points over %.0f mm, unknown %s, last shaper report %s' % (
+              'G80 line %s, %d new probe points over %.0f mm, unknown %s, last shaper report %s' % (
                   line in L, cut, s1, 'Unknown command' in L, re.findall(r'Input shaping[^\n]*', L)[-1:]))
         check('gcode', 'MK3.5 G-code: a later plain G28 levels the whole bed',
-              s2 > 150 and L.count('Measured points:') == 2 and 'leveling not active' not in L,
+              len(pts) - cut > 20 and s2 > 150 and L.count('Measured points:') == 2 and 'leveling not active' not in L,
               'second G80 over %.0f mm (%d points), mesh reports %d' % (s2, len(pts) - cut, L.count('Measured points:')))
     if 'fts_pa' in done:
         L = log('fts_pa')
