@@ -1,3 +1,4 @@
 conflict e2e test list
 line 1
 line from base
+second line from base
