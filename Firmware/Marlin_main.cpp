@@ -2405,7 +2405,7 @@ static void co_update() {
 static int16_t mk35_print[4]; // M555 print area: x0, y0, x1, y1 in mm
 static int16_t mk35_mbl[4];   // union of the G29 P1 areas
 static uint8_t mk35_state;
-enum { MK35_PRINT = 1, MK35_MBL = 2, MK35_WHOLE_BED = 4 };
+enum { MK35_PRINT = 1, MK35_MBL = 2, MK35_WHOLE_BED = 4, MK35_G28 = 8 };
 
 // a new print (or its end): also forgets the MK3.5 print area
 void co_reset() {
@@ -2498,7 +2498,7 @@ static bool mk35_area(int16_t a[4]) {
 }
 
 static void gcode_M555() {
-    if (mk35_area(mk35_print)) mk35_state |= MK35_PRINT;
+    if (mk35_area(mk35_print)) mk35_state |= MK35_PRINT | MK35_G28;
 }
 
 static void mk35_mbl_add(const int16_t a[4]) {
@@ -2521,7 +2521,7 @@ static void gcode_G29() {
                       mk35_mbl[2] - mk35_mbl[0], mk35_mbl[3] - mk35_mbl[1]);
         else
             strcpy_P(cmd, PSTR("G80"));
-        mk35_state &= ~(MK35_MBL | MK35_WHOLE_BED);
+        mk35_state = 0; // done: a later plain G28 levels the whole bed again
         enquecommand_front(cmd);
         return;
     }
@@ -5023,8 +5023,10 @@ void process_commands()
 #endif //TMC2130
       if ((home_x || home_y || without_mbl || home_z) == false) {
 #ifdef FTS_STEPPER
-          // MK3.5 G-code: G29 levels the print area next
-          if (!(mk35_state & MK35_PRINT))
+          // MK3.5 G-code: G29 levels the print area next. Once only: a host print's end leaves
+          // no trace here, and a later plain G28 (first layer calibration) must level again.
+          if (mk35_state & MK35_G28) mk35_state &= ~MK35_G28;
+          else
 #endif
           gcode_G80();
       }
@@ -8448,8 +8450,8 @@ void process_commands()
     /*!
     ### M555 - Print area
     Build option FTS_STEPPER. Sent by Prusa's stock MK3.5 printer profile: the area `G29 P1` levels.
-    After it, a plain `G28` homes without leveling the whole bed (`G29` follows). Forgotten at the
-    start and end of a print.
+    After it, the next plain `G28` homes without leveling the whole bed (`G29` follows). Forgotten
+    after `G29 A` and at the start and end of a print.
     #### Usage
 
         M555 X Y W H

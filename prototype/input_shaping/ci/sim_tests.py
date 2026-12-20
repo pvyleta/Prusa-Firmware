@@ -213,7 +213,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 60}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -536,22 +536,32 @@ def main():
         check('gcode', 'M486: cancelled object skipped, the others print',
               abs(e - want) <= 2 and xmax < 65 and 'Unknown command' not in L,
               'E %d steps (want %d), X range %.1f mm (want 60; 140 with object 1)' % (e, want, xmax))
-    # --- stock MK3.5 profile G-code: G29 levels the print area once, shaper kept ---
+    # --- stock MK3.5 profile G-code: G29 levels the print area once, shaper kept, next G28 levels ---
     if 'fts_mk35' in done:
         r = vcd('fts_mk35'); L = log('fts_mk35')
         t = r['Z'][0]
         xy = np.stack([V.position(r, 'X', t), V.position(r, 'Y', t)], 1)
-        pts, cnt = np.unique(xy, axis=0, return_counts=True)
-        pts = pts[cnt >= 20]                       # where Z probes while X and Y stand
-        span = (np.ptp(pts[:, 0]) / V.SPM['X'], np.ptp(pts[:, 1]) / V.SPM['Y']) if len(pts) else (0, 0)
+        pts, inv, cnt = np.unique(xy, axis=0, return_inverse=True, return_counts=True)
+        first = np.array([t[inv.ravel() == i].min() for i in range(len(pts))])
+        keep = cnt >= 20                           # where Z probes while X and Y stand
+        pts, first = pts[keep], first[keep]
+        order = np.argsort(first); pts, first = pts[order], first[order]
+        # two G80 runs: G29 A's, then the plain G28's at the end; split at the longest pause between probes
+        cut = int(np.argmax(np.diff(first))) + 1 if len(first) > 1 else len(first)
+        def span(p):
+            return max(np.ptp(p[:, 0]) / V.SPM['X'], np.ptp(p[:, 1]) / V.SPM['Y']) if len(p) else 0.0
+        s1, s2 = span(pts[:cut]), span(pts[cut:])
+        line = 'G80 X-1 Y-5 W82 H76'
         # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70, 1 mm margin;
-        # the whole bed (also a G80 from the plain G28) spans ~180 mm in X and Y
+        # the whole bed spans ~180 mm in X and Y
         check('gcode', 'MK3.5 G-code: one G80 over print + purge area, no prompt, shaper kept',
-              'G80 X-1 Y-5 W82 H76' in L and 'Measured points:' in L and 'Unknown command' not in L
-              and 4 <= len(pts) and max(span) < 150 and 'X50.0 Y40.0' in ''.join(re.findall(r'Input shaping[^\n]*', L)[-1:]),
-              'G80 line %s, %d probe points over %.0f x %.0f mm, unknown %s, M960 after %s' % (
-                  'G80 X-1 Y-5 W82 H76' in L, len(pts), span[0], span[1], 'Unknown command' in L,
-                  re.findall(r'Input shaping[^\n]*', L)[-1:]))
+              line in L and 'Unknown command' not in L and cut >= 4 and s1 < 150
+              and 'X50.0 Y40.0' in ''.join(re.findall(r'Input shaping[^\n]*', L)[-1:]),
+              'G80 line %s, %d probe points over %.0f mm, unknown %s, last shaper report %s' % (
+                  line in L, cut, s1, 'Unknown command' in L, re.findall(r'Input shaping[^\n]*', L)[-1:]))
+        check('gcode', 'MK3.5 G-code: a later plain G28 levels the whole bed',
+              s2 > 150 and L.count('Measured points:') == 2 and 'leveling not active' not in L,
+              'second G80 over %.0f mm (%d points), mesh reports %d' % (s2, len(pts) - cut, L.count('Measured points:')))
     if 'fts_pa' in done:
         L = log('fts_pa')
         check('pressure', 'M572 S%g sets K, M486 is skipped quietly' % PA_K,

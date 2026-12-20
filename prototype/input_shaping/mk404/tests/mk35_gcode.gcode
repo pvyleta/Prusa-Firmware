@@ -1,8 +1,9 @@
 ; G-code from Prusa's stock MK3.5 printer profile (FTS_STEPPER builds), start and end G-code without
 ; heating. ci/sim_tests.py checks: no command unknown, no model / G-code level / firmware prompt
 ; (a prompt waits for the knob, so the run would not finish), plain G28 does not level the whole
-; bed, G29 A runs one G80 over the union of the M555 print area and the purge area, and the
-; Buddy-style M593 lines of the end G-code leave the shaper as set.
+; bed, G29 A runs one G80 over the union of the M555 print area and the purge area, the
+; Buddy-style M593 lines of the end G-code leave the shaper as set, and a later plain G28 (a host
+; print's end leaves no trace; first layer calibration sends one) levels the whole bed again.
 M960 T2 X50 Y40
 M17
 M862.1 P0.4 A0 F0
@@ -28,3 +29,5 @@ M593 X T2 F0
 M593 Y T2 F0
 M960
 M84 X Y E
+G28
+G81
