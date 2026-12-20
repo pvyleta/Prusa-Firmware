@@ -186,6 +186,31 @@ FORCE_INLINE float intersection_distance(float initial_rate, float final_rate, f
 #define MINIMAL_STEP_RATE 120
 
 // Calculates trapezoid parameters so that the entry- and exit-speed is compensated by the provided factors.
+// n / d, both unsigned: the same quotient as the integer division. A quotient below 2^16 (the
+// usual case here: steps of one block) takes 16 rounds of shift and subtract instead of the 32 of
+// __udivmodsi4.
+static inline uint32_t div_small_q(uint32_t n, uint32_t d)
+{
+    uint32_t r = n >> 16;
+    if (r >= d || (d & 0x80000000UL)) return n / d;
+    // Shift-subtract division; the quotient bits enter at the bottom of lo as the dividend bits
+    // leave at its top. A quotient below 256 needs only 8 steps.
+    uint16_t lo = (uint16_t)n;
+    uint8_t i = 16;
+    const bool small = (n >> 8) < d;
+    if (small) {
+        r = n >> 8;
+        lo <<= 8;
+        i = 8;
+    }
+    do {
+        r = (r << 1) | (lo >> 15);
+        lo <<= 1;
+        if (r >= d) { r -= d; lo |= 1; }
+    } while (--i);
+    return small ? (uint8_t)lo : lo;
+}
+
 void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit_speed)
 {
   // These two lines are the only floating point calculations performed in this routine.
@@ -205,6 +230,12 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
   if (final_rate > block->nominal_rate)
       final_rate = block->nominal_rate;
 
+  // Same entry and exit rates as the last time: the trapezoid (a pure function of these two and the
+  // block's fixed nominal rate, acceleration and step count) is already stored. Saves three 32-bit
+  // divisions per call; planner_recalculate() calls this for most queued blocks at every new one.
+  if ((block->flag & BLOCK_FLAG_TRAPEZOID_SET) && initial_rate == block->initial_rate && final_rate == block->final_rate)
+      return;
+
   uint32_t acceleration      = block->acceleration_steps_per_s2;
   if (acceleration == 0)
       // Don't allow zero acceleration.
@@ -217,9 +248,9 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
   uint32_t final_rate_sqr    = final_rate*final_rate;
   uint32_t acceleration_x2   = acceleration << 1;
   // ceil(estimate_acceleration_distance(initial_rate, block->nominal_rate, acceleration));
-  uint32_t accelerate_steps  = (nominal_rate_sqr - initial_rate_sqr + acceleration_x2 - 1) / acceleration_x2;
+  uint32_t accelerate_steps  = div_small_q(nominal_rate_sqr - initial_rate_sqr + acceleration_x2 - 1, acceleration_x2);
   // floor(estimate_acceleration_distance(block->nominal_rate, final_rate, -acceleration));
-  uint32_t decelerate_steps  = (nominal_rate_sqr - final_rate_sqr) / acceleration_x2;
+  uint32_t decelerate_steps  = div_small_q(nominal_rate_sqr - final_rate_sqr, acceleration_x2);
   uint32_t accel_decel_steps = accelerate_steps + decelerate_steps;
   // Size of Plateau of Nominal Rate.
   uint32_t plateau_steps     = 0;
@@ -254,7 +285,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
         accelerate_steps = final_rate_sqr - initial_rate_sqr + acceleration_x4 - 1;
         if (block->step_event_count.wide & 1)
             accelerate_steps += acceleration_x2;
-        accelerate_steps /= acceleration_x4;
+        accelerate_steps = div_small_q(accelerate_steps, acceleration_x4);
         accelerate_steps += (block->step_event_count.wide >> 1);
 #endif
         if (accelerate_steps > block->step_event_count.wide)
@@ -266,7 +297,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
         decelerate_steps = initial_rate_sqr - final_rate_sqr;
         if (block->step_event_count.wide & 1)
             decelerate_steps += acceleration_x2;
-        decelerate_steps /= acceleration_x4;
+        decelerate_steps = div_small_q(decelerate_steps, acceleration_x4);
         decelerate_steps += (block->step_event_count.wide >> 1);
 #endif
         if (decelerate_steps > block->step_event_count.wide)
@@ -299,6 +330,8 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
     // The stepper reads only 16 bits of the rates (it caps them at MAX_STEP_FREQUENCY): saturate instead of wrapping.
     block->initial_rate = (initial_rate > UINT16_MAX) ? UINT16_MAX : uint16_t(initial_rate);
     block->final_rate = (final_rate > UINT16_MAX) ? UINT16_MAX : uint16_t(final_rate);
+    // only when both fit 16 bits: a saturated rate would compare equal to a different one
+    if (initial_rate <= UINT16_MAX && final_rate <= UINT16_MAX) block->flag |= BLOCK_FLAG_TRAPEZOID_SET;
 #ifdef LIN_ADVANCE
     block->final_adv_steps = final_adv_steps;
     block->max_adv_steps = max_adv_steps;
