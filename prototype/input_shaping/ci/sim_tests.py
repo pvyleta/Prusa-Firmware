@@ -118,7 +118,8 @@ RUNS = {
     'stock_ringy': ('stock', 'ring_y.gcode', []),
     'fts_ringy':   ('fts', 'ring_y.gcode', [MZV]),
     'stock_pa':    ('stock', 'print.gcode', ['M900 K%g' % PA_K]),
-    'fts_pa':      ('fts', 'print.gcode', ['M900 K%g' % PA_K, MZV]),
+    # PrusaSlicer's MK3.5 filament profiles set pressure advance with M572 S and label objects with M486
+    'fts_pa':      ('fts', 'print.gcode', ['M572 S%g' % PA_K, 'M486 S0', MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
     'stock_pp':    ('stock', 'power_panic.txt', []),
@@ -509,6 +510,11 @@ def main():
         # visible in the trace. Compare only 60 ms or more away from them.
         near = np.convolve(eonly.astype(float), np.ones(121), mode='same') > 0
         return got, want, ~near
+    if 'fts_pa' in done:
+        L = log('fts_pa')
+        check('pressure', 'M572 S%g sets K, M486 is skipped quietly' % PA_K,
+              ('Advance K=%.2f' % PA_K) in L and 'Unknown command' not in L,
+              'K echo %s, unknown command %s' % (('Advance K=%.2f' % PA_K) in L, 'Unknown command' in L))
     if all(n in minsp for n in ('stock_print', 'stock_pa', 'fts_print', 'fts_pa')):
         rs, rp, fp = vcd('stock_print'), vcd('stock_pa'), vcd('fts_pa')
         # (stock LA 1.5 itself can end a step off: it is the reference for the lead only)

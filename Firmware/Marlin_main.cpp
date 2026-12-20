@@ -2388,8 +2388,7 @@ static inline void gcode_M594() {
     *
     *  K<factor>                  Set advance K factor
     */
-static inline void gcode_M900() {
-    float newK = code_seen('K') ? code_value() : -2;
+static void set_advance_K(float newK) {
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)
         extruder_advance_K = newK;
@@ -2414,6 +2413,10 @@ static inline void gcode_M900() {
     SERIAL_ECHO_START;
     SERIAL_ECHOPGM("Advance K=");
     SERIAL_ECHOLN(extruder_advance_K);
+}
+
+static inline void gcode_M900() {
+    set_advance_K(code_seen('K') ? code_value() : -2);
 }
 #endif // LIN_ADVANCE
 
@@ -8202,7 +8205,34 @@ void process_commands()
     case 900:
         gcode_M900();
     break;
-#endif
+
+#ifdef FTS_STEPPER
+    /*!
+    ### M572 - Pressure advance (Buddy / Klipper syntax)
+    Same as M900 K on the time-sliced stepper, whose K is Klipper-style pressure advance in seconds, so the
+    M572 S values in PrusaSlicer's MK3.5 filament profiles (same extruder and hotend) carry over unchanged.
+    #### Usage
+
+        M572 S
+
+    #### Parameters
+    - `S` - Pressure advance in seconds (0 turns it off). Without S, prints the current value.
+    */
+    case 572:
+        set_advance_K(code_seen('S') ? code_value() : -2);
+    break;
+#endif //FTS_STEPPER
+#endif //LIN_ADVANCE
+
+#ifdef FTS_STEPPER
+    /*!
+    ### M486 - Object labels (ignored)
+    PrusaSlicer's MK3.5 print profiles label objects with M486. This firmware has no object cancel, so it skips
+    M486 without an "Unknown command" message for every object on every layer.
+    */
+    case 486:
+    break;
+#endif //FTS_STEPPER
 
 #ifdef FTS_STEPPER
     /*!

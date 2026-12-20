@@ -12,6 +12,8 @@ extruder gets an extra offset of K times its speed, worked out in the generator.
 
 - Same unit and meaning of K as Linear Advance 1.5 (mm of filament per mm/s), so `M900 K` values from
   your slicer carry over. The Tune menu works as in stock.
+- `M572 S<k>` (the syntax of Klipper and Prusa's 32-bit printers) sets the same K, so the values in
+  PrusaSlicer's MK3.5 filament profiles (same extruder and hotend, e.g. PLA 0.035, PETG 0.052) carry over too.
 - It applies to the same moves as stock: extruding XY moves, not retracts or Z hops.
 - The speed is averaged over 40 ms (Klipper's default smooth time). So every axis is delayed by at least
   20 ms on the new stepper, also without a shaper.
