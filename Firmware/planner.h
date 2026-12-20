@@ -26,6 +26,12 @@
 
 #include "Marlin.h"
 
+#ifdef FTS_STEPPER
+// The planner keeps squared speeds ((mm/s)^2) in entry_speed / max_entry_speed and speed_factor squared
+// (see pv_of_speed() in planner.cpp): no square root per queued block. Stock builds keep speeds.
+#define PLANNER_SQUARED
+#endif
+
 enum BlockFlag {
     // Planner flag to recalculate trapezoids on entry junction.
     // This flag has an optimization purpose only.
@@ -79,7 +85,8 @@ typedef struct {
   __uint24 acceleration_rate;
   unsigned char direction_bits;             // The direction bit set for this block (refers to *_DIRECTION_BIT in config.h)
   // accelerate_until and decelerate_after are set by calculate_trapezoid_for_block() and they need to be synchronized with the stepper interrupt controller.
-  // Not set for a block of the time-sliced stepper with nominal_rate < 2^16: see planner_fts_trapezoid().
+  // Not set for a block of the time-sliced stepper with nominal_rate < 2^16: until the block is taken
+  // they hold its entry and exit planner speeds (float bits), see planner_fts_trapezoid().
   uint32_t accelerate_until;                // The index of the step event on which to stop acceleration
   uint32_t decelerate_after;                // The index of the step event on which to start decelerating
 
@@ -91,7 +98,8 @@ typedef struct {
 #ifdef AUTOTEMP
   float nominal_speed;
 #endif
-  // Entry speed at previous-current junction in mm/sec, respecting the acceleration and jerk limits.
+  // Entry speed at previous-current junction in mm/sec (squared with PLANNER_SQUARED, as max_entry_speed),
+  // respecting the acceleration and jerk limits.
   // The entry speed limit of the current block equals the exit speed of the preceding block.
   float entry_speed;
   // Maximum allowable junction entry speed in mm/sec. This value is also a maximum exit speed of the previous block.
@@ -115,7 +123,8 @@ typedef struct {
   volatile char busy;
 
 
-  // Pre-calculated division for the calculate_trapezoid_for_block() routine to run faster.
+  // Pre-calculated division for the calculate_trapezoid_for_block() routine to run faster: steps/mm along
+  // the path (rate = speed * speed_factor). Squared with PLANNER_SQUARED.
   float speed_factor;
 
 #ifdef LIN_ADVANCE
@@ -182,7 +191,7 @@ extern uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
 extern float plan_travel_accel_override;
 // The trapezoid of a block the time-sliced stepper takes (busy set): computed from the block's
 // initial and final rate, which the planner no longer changes, or read from the block.
-void planner_fts_trapezoid(const block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after);
+void planner_fts_trapezoid(block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after);
 #endif
 
 extern long position[NUM_AXIS];

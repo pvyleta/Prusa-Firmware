@@ -715,7 +715,13 @@ uint8_t fts_produce(void)
 // ------------------------------------------------------------------------------------------
 fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
+#ifdef FTS_EVENT
+// 32-byte aligned (no row crosses a 256-byte page): the step interrupts (fts_event_avr.h) address
+// an entry of a row with an ori
+int8_t  fts_hc_dd[FTS_HC_AXES][32] __attribute__((aligned(32)));
+#else
 int8_t  fts_hc_dd[FTS_HC_AXES][32];
+#endif
 uint8_t fts_hc_idx[FTS_HC_AXES];
 static int8_t   hc_shift[FTS_HC_AXES][32];    // the shifts themselves (fts_hc_dd is their difference)
 int8_t  fts_hc_gain[FTS_HC_AXES];             // share of the table in use: 0, 4, 8, 12, 16 (all of it)
@@ -965,7 +971,7 @@ static __attribute__((noinline)) void ev_times_wide(uint16_t m, uint16_t c, uint
 // The same values, written for an 8 bit CPU: the shift s goes into the factor k = 125 * 2^s
 // (which fits 16 bits from m = 64 on), so there is no shift by a variable count, and every
 // multiplication is 16 x 16 or 8 x 8 bits.
-static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+static inline __attribute__((always_inline)) void ev_times_body(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
 {
     if (m < 64) { ev_times_slow(m, c, t1, dt); return; }
     if (m >= 8192) { ev_times_wide(m, c, t1, dt); return; }
@@ -988,6 +994,19 @@ static inline void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
     const uint16_t lo = (uint16_t)(fts_mul16(zl, k) >> 16);
     *t1 = (uint32_t)lo + fts_mul8x16(zh, k);
 }
+// Called: everywhere but in the hot spots (E, and X / Y with the harmonic compensation), which
+// have the body inline (about 90 cycles less a call: no register saves, no stores through pointers)
+static __attribute__((noinline)) void ev_times(uint16_t m, uint16_t c, uint32_t *t1, uint32_t *dt)
+{
+    ev_times_body(m, c, t1, dt);
+}
+// The hot spots: the body inline (about 1.2 KB of flash), or the call where flash is short
+// (build option FTS_EV_INLINE off, e.g. with the MMU code in).
+#ifdef FTS_EV_INLINE
+#define ev_times_hot ev_times_body
+#else
+#define ev_times_hot ev_times
+#endif
 
 // An axis without the harmonic compensation, one tick at magnitude m from phase c (< 4096): the
 // new phase into fts_dda.cnt[a], the step times into o; returns the number of steps.
@@ -1001,7 +1020,10 @@ static inline __attribute__((always_inline)) uint8_t ev_plain_axis(uint8_t a, ui
     const uint8_t tl = (uint8_t)tot;
     fts_dda.cnt[a] = (uint16_t)((uint16_t)(uint8_t)(tl >> 4) << 8) | (uint8_t)((uint8_t)(tl << 4) | (cl & 15));
     const uint8_t n = (uint8_t)(tot >> 8);
-    if (n) ev_times(m, c, &o->t1[a], &o->dt[a]);
+    if (n) {
+        if (a == 3) ev_times_hot(m, c, &o->t1[a], &o->dt[a]); // E: almost every tick of a print
+        else ev_times(m, c, &o->t1[a], &o->dt[a]);
+    }
     return n;
 }
 
@@ -1065,7 +1087,8 @@ static inline __attribute__((always_inline)) uint8_t ev_hc_axis(uint8_t a, uint1
     // 4096 / m periods), past what the 24 bit time and the 16 bit compare in the step interrupt
     // can hold: it is limited to EV_HC_T1_MIN (only its order matters for a step already due).
     const int16_t c0 = (int16_t)c - FTS_HC_BIAS;
-    ev_times(m, (uint16_t)c0, &o->t1[a], &o->dt[a]);
+    if (a < 2) ev_times_hot(m, (uint16_t)c0, &o->t1[a], &o->dt[a]);
+    else ev_times(m, (uint16_t)c0, &o->t1[a], &o->dt[a]);
     if (c0 > 4096) {
         uint32_t x;
         ev_times(m, (uint16_t)(8192 - c0), &o->t1[a], &x);

@@ -56,6 +56,7 @@
 #include "stepper.h"
 #include "temperature.h"
 #include "fancheck.h"
+#include "fast_sqrt.h"
 #include "ultralcd.h"
 #include "lcd.h"
 #include "language.h"
@@ -394,6 +395,19 @@ static __attribute__((noinline)) trapezoid_t trapezoid_steps(const block_t *bloc
   return t;
 }
 
+// The time-sliced stepper runs this block (flag fixed when it is planned). It reads no linear
+// advance fields of the stock interrupt (adv_comp, advance_rate, advance_step_loops,
+// final_adv_steps, max_adv_steps): its pressure advance runs in its generator.
+static inline bool block_fts(const block_t *block)
+{
+#ifdef FTS_STEPPER
+  return block->flag & BLOCK_FLAG_FTS;
+#else
+  (void)block;
+  return false;
+#endif
+}
+
 #ifdef FTS_STEPPER
 // A block of the time-sliced stepper with all its rates below 2^16 gets only its entry and exit
 // rates from the planner: the step counts are a function of these two (trapezoid_steps()), and
@@ -405,9 +419,27 @@ static inline bool trapezoid_lazy(const block_t *block)
   return (block->flag & BLOCK_FLAG_FTS) && block->nominal_rate <= UINT16_MAX;
 }
 
-void planner_fts_trapezoid(const block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after)
+static uint32_t block_rate(const block_t *block, float pv);
+
+static inline float lazy_pv(uint32_t field)
+{
+  float pv;
+  memcpy(&pv, &field, 4);
+  return pv;
+}
+
+// Called by the FTS producer (compare B, interrupts on, ahead of the step queue) when it takes a
+// block: two block_rate() (float multiply, fast_sqrt, ceil) and trapezoid_steps(), about 1k cycles,
+// which the main loop no longer spends. Measured in MK404 (daily build, MZV, M594, E, PA K0.05),
+// longest compare B call vs MK3 adee4011d: extreme_moves 20,316 -> 21,926 cycles, tiny_moves (from SD,
+// up to 200 moves/s) 20,375 -> 22,333; worst 10 ms of compare B 64,488 -> 67,406 and 61,338 -> 61,667;
+// total compare B cycles 5-6 % lower. No late steps or time line shifts. (issue 131)
+void planner_fts_trapezoid(block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after)
 {
   if (trapezoid_lazy(block)) {
+    // busy is set: the main loop leaves the block alone. Both rates fit 16 bits (<= nominal_rate).
+    block->initial_rate = uint16_t(block_rate(block, lazy_pv(block->accelerate_until)));
+    block->final_rate = uint16_t(block_rate(block, lazy_pv(block->decelerate_after)));
     const trapezoid_t t = trapezoid_steps(block, block->initial_rate, block->final_rate);
     *accelerate_until = t.accelerate_steps;
     *decelerate_after = t.accelerate_steps + t.plateau_steps;
@@ -418,44 +450,57 @@ void planner_fts_trapezoid(const block_t *block, uint32_t *accelerate_until, uin
 }
 #endif
 
+// Step rate (steps/s) of a planner speed value (see pv_of_speed()), limited to MINIMAL_STEP_RATE ..
+// nominal_rate. Minimum stepper rate 120Hz, maximum 40kHz. If the stepper rate goes above 10kHz,
+// the stepper interrupt routine groups the pulses by 2 or 4 pulses per interrupt tick.
+static uint32_t block_rate(const block_t *block, float pv)
+{
+#ifdef PLANNER_SQUARED
+  uint32_t rate = ceil_u32(fast_sqrt(pv * block->speed_factor)); // speed_factor is squared too
+#else
+  uint32_t rate = ceil_u32(pv * block->speed_factor);
+#endif
+  // Limit minimal step rate (Otherwise the timer will overflow.)
+  if (rate < MINIMAL_STEP_RATE)
+      rate = MINIMAL_STEP_RATE;
+  if (rate > block->nominal_rate)
+      rate = block->nominal_rate;
+  return rate;
+}
+
 void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit_speed)
 {
-  // These two lines are the only floating point calculations performed in this routine.
-  // initial_rate, final_rate in Hz.
-  // Minimum stepper rate 120Hz, maximum 40kHz. If the stepper rate goes above 10kHz,
-  // the stepper interrupt routine groups the pulses by 2 or 4 pulses per interrupt tick.
-  uint32_t initial_rate = ceil_u32(entry_speed * block->speed_factor); // (step/min)
-  uint32_t final_rate   = ceil_u32(exit_speed  * block->speed_factor); // (step/min)
-
-  // Limit minimal step rate (Otherwise the timer will overflow.)
-  if (initial_rate < MINIMAL_STEP_RATE)
-      initial_rate = MINIMAL_STEP_RATE;
-  if (initial_rate > block->nominal_rate)
-      initial_rate = block->nominal_rate;
-  if (final_rate < MINIMAL_STEP_RATE)
-      final_rate = MINIMAL_STEP_RATE;
-  if (final_rate > block->nominal_rate)
-      final_rate = block->nominal_rate;
-
-  // Same entry and exit rates as the last time: the trapezoid (a pure function of these two and the
-  // block's fixed nominal rate, acceleration and step count) is already stored. Saves three 32-bit
-  // divisions per call; planner_recalculate() calls this for most queued blocks at every new one.
-  if ((block->flag & BLOCK_FLAG_TRAPEZOID_SET) && initial_rate == block->initial_rate && final_rate == block->final_rate)
-      return;
-
 #ifdef FTS_STEPPER
   if (trapezoid_lazy(block)) {
-    // Only the rates; both fit 16 bits (<= nominal_rate). See trapezoid_lazy().
+    // Only the two planner speeds, in the trapezoid's fields (unused until the block is taken):
+    // fts_hook_next_block() turns them into rates and the trapezoid (planner_fts_trapezoid()).
+    // Same speeds as the last time: nothing to store.
+    if ((block->flag & BLOCK_FLAG_TRAPEZOID_SET) && lazy_pv(block->accelerate_until) == entry_speed
+        && lazy_pv(block->decelerate_after) == exit_speed)
+      return;
+    uint32_t e, x;
+    memcpy(&e, &entry_speed, 4);
+    memcpy(&x, &exit_speed, 4);
     CRITICAL_SECTION_START;
     if (! block->busy) {
-      block->initial_rate = uint16_t(initial_rate);
-      block->final_rate = uint16_t(final_rate);
+      block->accelerate_until = e;
+      block->decelerate_after = x;
       block->flag |= BLOCK_FLAG_TRAPEZOID_SET;
     }
     CRITICAL_SECTION_END;
     return;
   }
 #endif
+
+  // initial_rate, final_rate in Hz.
+  uint32_t initial_rate = block_rate(block, entry_speed);
+  uint32_t final_rate   = block_rate(block, exit_speed);
+
+  // Same entry and exit rates as the last time: the trapezoid (a pure function of these two and the
+  // block's fixed nominal rate, acceleration and step count) is already stored. Saves three 32-bit
+  // divisions per call; planner_recalculate() calls this for most queued blocks at every new one.
+  if ((block->flag & BLOCK_FLAG_TRAPEZOID_SET) && initial_rate == block->initial_rate && final_rate == block->final_rate)
+      return;
 
   const trapezoid_t t = trapezoid_steps(block, initial_rate, final_rate);
   const uint32_t accelerate_steps = t.accelerate_steps;
@@ -464,7 +509,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
 #ifdef LIN_ADVANCE
   uint16_t final_adv_steps = 0;
   uint16_t max_adv_steps = 0;
-  if (block->use_advance_lead) {
+  if (block->use_advance_lead && !block_fts(block)) {
       final_adv_steps = final_rate * block->adv_comp;
       if (plateau_steps) {
           max_adv_steps = block->nominal_rate * block->adv_comp;
@@ -475,7 +520,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
       } else {
           uint32_t acceleration = block->acceleration_steps_per_s2;
           if (acceleration == 0) acceleration = 1;
-          float max_rate = sqrt((acceleration << 1) * accelerate_steps + initial_rate*initial_rate);
+          float max_rate = fast_sqrt((acceleration << 1) * accelerate_steps + initial_rate*initial_rate);
           max_adv_steps = max_rate * block->adv_comp;
       }
   }
@@ -508,7 +553,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
 FORCE_INLINE float max_allowable_entry_speed(float decceleration, float target_velocity, float distance)
 {
     // assert(decceleration < 0);
-    return  sqrt(target_velocity*target_velocity-2*decceleration*distance);
+    return  fast_sqrt(target_velocity*target_velocity-2*decceleration*distance);
 }
 
 // The same for a block, from its stored product 2 * acceleration * millimeters.
@@ -516,7 +561,30 @@ FORCE_INLINE float max_allowable_entry_speed(float decceleration, float target_v
 // 2*(-a)*mm rounds once, at a*mm (scaling by 2 and negating are exact), and v*v - (-x) == v*v + x.
 FORCE_INLINE float max_allowable_entry_speed_block(const block_t *block, float target_velocity)
 {
-    return  sqrt(target_velocity*target_velocity+block->acceleration_mm_x2);
+    return  fast_sqrt(target_velocity*target_velocity+block->acceleration_mm_x2);
+}
+
+// Planner speed values (pv): block_t::entry_speed and max_entry_speed, the exit speed handed to
+// calculate_trapezoid_for_block(). With PLANNER_SQUARED they are squared speeds ((mm/s)^2), as in Grbl:
+// the entry speed reachable from the next block's is then pv + 2*a*mm, an add instead of a multiply,
+// an add and a square root per queued block and new move. The comparisons and minima of the passes are
+// the same on squares (all speeds are >= 0). Without it they are speeds, bit for bit as before.
+FORCE_INLINE float pv_of_speed(float v)
+{
+#ifdef PLANNER_SQUARED
+    return v * v;
+#else
+    return v;
+#endif
+}
+
+FORCE_INLINE float pv_entry_from_exit(const block_t *block, float pv_exit)
+{
+#ifdef PLANNER_SQUARED
+    return pv_exit + block->acceleration_mm_x2;
+#else
+    return max_allowable_entry_speed_block(block, pv_exit);
+#endif
 }
 
 // Recalculates the motion plan according to the following algorithm:
@@ -604,7 +672,7 @@ void planner_recalculate(const float &safe_final_speed)
                 current->entry_speed = ((current->flag & BLOCK_FLAG_NOMINAL_LENGTH) || !flt_lt(next->entry_speed, current->max_entry_speed)) ?
                     current->max_entry_speed :
                     // min(current->max_entry_speed, sqrt(next->entry_speed*next->entry_speed+current->acceleration_mm_x2));
-                    flt_min(current->max_entry_speed, max_allowable_entry_speed_block(current,next->entry_speed));
+                    flt_min(current->max_entry_speed, pv_entry_from_exit(current,next->entry_speed));
                 current->flag |= BLOCK_FLAG_RECALCULATE;
             }
             next = current;
@@ -626,7 +694,7 @@ void planner_recalculate(const float &safe_final_speed)
             // speeds have already been reset, maximized, and reverse planned by reverse planner.
             // If nominal length is true, max junction speed is guaranteed to be reached. No need to recheck.
             if (! (prev->flag & BLOCK_FLAG_NOMINAL_LENGTH) && flt_lt(prev->entry_speed, current->entry_speed)) {
-                float entry_speed = flt_min(current->entry_speed, max_allowable_entry_speed_block(prev,prev->entry_speed));
+                float entry_speed = flt_min(current->entry_speed, pv_entry_from_exit(prev,prev->entry_speed));
                 // Check for junction speed change
                 if (flt_ne(current->entry_speed, entry_speed)) {
                     current->entry_speed = entry_speed;
@@ -1141,9 +1209,9 @@ Having the real displacement of the head, we can calculate the total movement le
   else
   {
     #ifndef COREXY
-      millimeters = sqrt(square(delta_mm[X_AXIS]) + square(delta_mm[Y_AXIS]) + square(delta_mm[Z_AXIS]));
+      millimeters = fast_sqrt(square(delta_mm[X_AXIS]) + square(delta_mm[Y_AXIS]) + square(delta_mm[Z_AXIS]));
 	#else
-	  millimeters = sqrt(square(delta_mm[X_HEAD]) + square(delta_mm[Y_HEAD]) + square(delta_mm[Z_AXIS]));
+	  millimeters = fast_sqrt(square(delta_mm[X_HEAD]) + square(delta_mm[Y_HEAD]) + square(delta_mm[Z_AXIS]));
     #endif
   }
   float inverse_millimeters = 1.0/millimeters;  // Inverse millimeters to remove multiple divides
@@ -1238,7 +1306,7 @@ Having the real displacement of the head, we can calculate the total movement le
         // M221/FLOW only adjusts for an incorrect source diameter
         float delta_e = (e - position_float[E_AXIS]);
 #endif
-        float delta_D = sqrt(sq(x - position_float[X_AXIS])
+        float delta_D = fast_sqrt(sq(x - position_float[X_AXIS])
                              + sq(y - position_float[Y_AXIS])
                              + sq(z - position_float[Z_AXIS]));
 
@@ -1420,11 +1488,16 @@ Having the real displacement of the head, we can calculate the total movement le
 #endif
 
   // Max entry speed of this block equals the max exit speed of the previous block.
-  block->max_entry_speed = vmax_junction;
+  block->max_entry_speed = pv_of_speed(vmax_junction);
 
   // Initialize block entry speed. Compute based on deceleration to safe_speed.
-  float v_allowable = max_allowable_entry_speed(-acceleration,safe_speed,millimeters);
-  block->entry_speed = flt_min_n(vmax_junction, v_allowable);
+  const float pv_safe_speed = pv_of_speed(safe_speed);
+#ifdef PLANNER_SQUARED
+  const float v_allowable = pv_entry_from_exit(block, pv_safe_speed);
+#else
+  const float v_allowable = max_allowable_entry_speed(-acceleration,safe_speed,millimeters);
+#endif
+  block->entry_speed = flt_min_n(block->max_entry_speed, v_allowable);
 
   // Initialize planner efficiency flags
   // Set flag if block will always reach maximum junction speed regardless of entry/exit speeds.
@@ -1435,7 +1508,7 @@ Having the real displacement of the head, we can calculate the total movement le
   // the reverse and forward planners, the corresponding block junction speed will always be at the
   // the maximum junction speed and may always be ignored for any speed reduction checks.
   // Always calculate trapezoid for new block
-  block->flag |= !flt_lt_n(v_allowable, nominal_speed) ? (BLOCK_FLAG_NOMINAL_LENGTH | BLOCK_FLAG_RECALCULATE) : BLOCK_FLAG_RECALCULATE;
+  block->flag |= !flt_lt_n(v_allowable, pv_of_speed(nominal_speed)) ? (BLOCK_FLAG_NOMINAL_LENGTH | BLOCK_FLAG_RECALCULATE) : BLOCK_FLAG_RECALCULATE;
 
   // Update previous path unit_vector and nominal speed
   memcpy(previous_speed, current_speed, sizeof(previous_speed)); // previous_speed[] = current_speed[]
@@ -1450,14 +1523,19 @@ Having the real displacement of the head, we can calculate the total movement le
 #endif
 
   // Precalculate the division, so when all the trapezoids in the planner queue get recalculated, the division is not repeated.
-  block->speed_factor = block->nominal_rate / nominal_speed;
+  const float steps_per_mm_path = block->nominal_rate / nominal_speed;
+#ifdef PLANNER_SQUARED
+  block->speed_factor = steps_per_mm_path * steps_per_mm_path; // rate^2 = pv * speed_factor
+#else
+  block->speed_factor = steps_per_mm_path;
+#endif
 
 #ifdef LIN_ADVANCE
-  if (block->use_advance_lead) {
+  if (block->use_advance_lead && !block_fts(block)) {
       // calculate the compression ratio for the segment (the required advance steps are computed
-      // during trapezoid planning)
+      // during trapezoid planning). Only the stock interrupt reads these fields.
       float adv_comp = K_e_D * cs.axis_steps_per_mm[E_AXIS]; // (step/(mm/s))
-      block->adv_comp = adv_comp / block->speed_factor; // step/(step/min)
+      block->adv_comp = adv_comp / steps_per_mm_path; // step/(step/min)
 
       float advance_speed;
       if (e_D_ratio > 0)
@@ -1498,7 +1576,7 @@ Having the real displacement of the head, we can calculate the total movement le
   }
 #endif
 
-  calculate_trapezoid_for_block(block, block->entry_speed, safe_speed);
+  calculate_trapezoid_for_block(block, block->entry_speed, pv_safe_speed);
 
   if (block->step_event_count.wide <= 32767)
     block->flag |= BLOCK_FLAG_DDA_LOWRES;
@@ -1524,7 +1602,7 @@ Having the real displacement of the head, we can calculate the total movement le
   // the machine limits (maximum acceleration and maximum jerk).
   // This runs asynchronously with the stepper interrupt controller, which may
   // interfere with the process.
-  planner_recalculate(safe_speed);
+  planner_recalculate(pv_safe_speed);
 
 //  SERIAL_ECHOPGM("Q");
 //  SERIAL_ECHO(int(moves_planned()));

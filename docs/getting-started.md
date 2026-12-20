@@ -12,8 +12,8 @@ title: Getting started
 |---|---|---|
 | Stock stepper | none | Only 0.9° motors and driver tuning. Closest to stock. |
 | Input shaping | `-DFTS_STEPPER=ON` | Input shaping and pressure advance. Pressure advance and power panic on the new stepper have only run in the simulator so far. |
-| Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON` | Adds step timing without the 62.5 µs grid. |
-| Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=1` | Adds `M594` tone cancelling. |
+| Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFW_SIZE_OPT=1` | Adds step timing without the 62.5 µs grid. |
+| Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=2` | Adds `M594` tone cancelling. |
 
 All of these are English-only: the builds with the new stepper do not fit with the language packs.
 Details and what does not combine: [Build options and combinations](build-options.md).
