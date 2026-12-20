@@ -42,6 +42,10 @@ and checks what can be checked without a printer:
   - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
     shaped and faster; the mesh and the X, Y steps where it probes are those of stock, and it
     finishes at least MBL_SAVE seconds sooner;
+  - fast travel (issue 126): M203 X/Y is capped at 300 mm/s on the FTS_STEPPER builds (200 on stock);
+    passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on fineharm and
+    daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
+    event builds hold the 1 ms tick (no time line shift);
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -132,6 +136,10 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'stock_travel': ('stock', 'travel_fast.gcode', []),
+    'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
+    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
+    'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R1']),
 }
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -156,7 +164,7 @@ for b in ('harm', 'eventharm'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -850,6 +858,34 @@ def main():
         if n in runs:
             got = tuple((int(x), int(y)) for x, y in re.findall(r'M201 X(\d+) Y(\d+)', log(n))[-2:])
             check('gcode', '%s: M201 X/Y cap, normal and stealth' % n, got == want, '%s (want %s)' % (got, want))
+
+    # --- fast travel (issue 126): M203 X300 Y300 kept on FTS (capped at 200 on stock), top speed in the trace,
+    # every pass reaches its end (X/Y extent and net steps of stock), no time line shift on the event builds ---
+    if 'stock_travel' in done:
+        ref = vcd('stock_travel')
+        def top_speed(r, ax):
+            # mm/s: most steps in any 10 ms window
+            t = np.asarray(r[ax][0])
+            if len(t) < 2: return 0.0
+            return (np.searchsorted(t, t + 0.010) - np.arange(len(t))).max() / 0.010 / V.SPM[ax]
+        def extent(r, ax):
+            p = np.cumsum(r[ax][1]); return int(p.max() - p.min()) if len(p) else 0
+        for n, cap in (('stock_travel', 200), ('fts_travel', 300), ('fineharm_travel', 300), ('daily_travel', 300)):
+            if n not in done: continue
+            r = vcd(n); L = log(n)
+            got = [tuple(map(int, m)) for m in re.findall(r'M203 X(\d+)(?:\.\d+)? Y(\d+)', L)][-2:-1]  # M503: normal, then silent mode
+            sp = {ax: top_speed(r, ax) for ax in 'XY'}
+            bad = ['M203 %s (want X%d Y%d)' % (got[-1:] or 'missing', cap, cap)] if got[-1:] != [(cap, cap)] else []
+            bad += ['%s top %.0f mm/s' % (ax, v) for ax, v in sp.items() if not cap - 5 <= v <= cap + 3]
+            bad += ['%s extent %d / net %d vs stock %d / %d' % (ax, extent(r, ax), r[ax][1].sum(), extent(ref, ax), ref[ax][1].sum())
+                    for ax in 'XY' if (extent(r, ax), r[ax][1].sum()) != (extent(ref, ax), ref[ax][1].sum()) or extent(r, ax) != 23000 - 4000 * (ax == 'Y')]
+            reps = [tuple(map(int, x)) for x in re.findall(r'Event stepping: late steps (\d+), shifts (\d+)', L)]
+            # late steps (over 20 us) are reported, not checked, as in the tick test
+            if n == 'daily_travel' and (len(reps) < 2 or reps[-1][1]):
+                bad.append('M593 event reports %s (want the last one with no time line shift)' % reps)
+            check('travel', '%s: M203 cap %d, passes at %d mm/s end where stock ends' % (n, cap, cap), not bad,
+                  '; '.join(bad) or 'top X %.0f / Y %.0f mm/s, extent X %d Y %d steps, net as stock%s'
+                  % (sp['X'], sp['Y'], extent(r, 'X'), extent(r, 'Y'), ', after the passes %d late steps, %d time line shifts' % reps[-1] if reps else ''))
 
     # M957 (Calibrate in the Input shaper menu) clears the menu it was started from before it homes: "Please wait"
     # shows before the first "Sensor on extruder" prompt (the menu's first line used to stay on screen while homing)
