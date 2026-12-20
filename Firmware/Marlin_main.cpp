@@ -8473,7 +8473,7 @@ void process_commands()
 
         M960 [ S | T | X | Y ]
 
-    Was M593 before 3.15 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
+    Was M593 up to and including 3.15.0 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
 
     #### Parameters
     - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
