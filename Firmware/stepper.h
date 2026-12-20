@@ -58,8 +58,11 @@ struct block_resume_t { // the members of block_t from gcode_start_position on
   uint16_t segment_idx;
   uint16_t gcode_feedrate;
   uint16_t sdlen;
+  int8_t co_obj;
 };
 const block_resume_t *st_fts_resume_block();
+// - co_rewind(): the M486 object of the block a resume starts from, -2 with no such block
+int8_t st_fts_resume_obj();
 // - planner_add_sd_length() with the planner empty: the length goes to the last block taken
 void st_fts_add_sd_length(uint16_t sdlen);
 // Switch the time-sliced path on or off for the blocks planned from now on.

@@ -1012,6 +1012,9 @@ void CardReader::printingHasFinished()
     else
     {
       sdprinting = false;
+#ifdef FTS_STEPPER
+      co_reset(); // the next print must not skip objects of this one
+#endif
       SetPrinterState(PrinterState::SDPrintingFinished); //set printer state to show LCD menu after finished SD print
       if(SD_FINISHED_STEPPERRELEASE)
       {

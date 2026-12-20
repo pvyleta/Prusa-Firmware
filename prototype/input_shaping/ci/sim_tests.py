@@ -166,6 +166,7 @@ RUNS = {
     'stock_extreme': ('stock', 'extreme_moves.gcode', []),
     'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M593 T0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
+    'fts_cancel':  ('fts', 'cancel_object.gcode', []),
     'stock_jd':    ('stock', 'jd_curves.gcode', []),
     'daily_jd':    ('daily', 'jd_curves.gcode', [MZV]),
     'stock_arcerr': ('stock', 'arc_error.gcode', []),
@@ -525,6 +526,14 @@ def main():
         # visible in the trace. Compare only 60 ms or more away from them.
         near = np.convolve(eonly.astype(float), np.ones(121), mode='same') > 0
         return got, want, ~near
+    # --- M486 object cancel: object 1 cancelled, objects 0 and 2 print (cancel_object.gcode) ---
+    if 'fts_cancel' in done:
+        r = vcd('fts_cancel'); L = log('fts_cancel')
+        e = abs(int(r['E'][1].sum())); want = int(round(3.6 * V.SPM['E']))  # the E motor turns the other way
+        px = np.cumsum(r['X'][1]); xmax = (px.max() - px.min()) / V.SPM['X'] if len(px) else 0.0
+        check('gcode', 'M486: cancelled object skipped, the others print',
+              abs(e - want) <= 2 and xmax < 65 and 'Unknown command' not in L,
+              'E %d steps (want %d), X range %.1f mm (want 60; 140 with object 1)' % (e, want, xmax))
     if 'fts_pa' in done:
         L = log('fts_pa')
         check('pressure', 'M572 S%g sets K, M486 is skipped quietly' % PA_K,

@@ -1029,6 +1029,9 @@ void plan_buffer_line(float x, float y, float z, const float &e, float feed_rate
 
   // Set sdlen for calculating sd position
   block->sdlen = 0;
+#ifdef FTS_STEPPER
+  block->co_obj = co_current;
+#endif
 
   // Save original start position of the move
   if (gcode_start_position)

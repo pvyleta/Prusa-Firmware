@@ -141,6 +141,9 @@ typedef struct {
   uint16_t segment_idx;             // The index of the for loop that generates segments
   uint16_t gcode_feedrate;          // Default and/or move feedrate
   uint16_t sdlen;                   // Length of the Gcode instruction
+#ifdef FTS_STEPPER
+  int8_t co_obj;                    // M486 object the move belongs to (-1: none)
+#endif
 } block_t;
 
 #ifdef LIN_ADVANCE

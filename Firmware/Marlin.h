@@ -83,6 +83,16 @@ void fts_shaper_apply();
 void fts_shaper_store();
 void fts_shaper_load();
 void fts_shaper_print();
+// Object cancel (M486, PrusaSlicer's "firmware" object labels): up to CO_MAX objects
+#define CO_MAX 32
+extern uint8_t co_count;   // objects announced or seen in this print
+extern bool co_skip;       // the current object is cancelled: G0-G3 moves are skipped
+extern int8_t co_current;  // object of the commands being read (M486 S), -1 none
+void co_reset();
+// Pause / crash: the file is read again from the oldest planned move, so the object goes back to that move's
+void co_rewind();
+bool co_cancelled_get(uint8_t obj);
+void co_cancelled_set(uint8_t obj, bool cancelled);
 #ifdef FTS_EXCITE
 // Bed carriage mass for the Y frequency on a loaded bed (M74), grams
 #define FTS_CARRIAGE_G_DEF 1200 // the owner's estimate of the moving bed

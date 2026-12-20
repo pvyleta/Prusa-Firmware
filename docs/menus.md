@@ -154,6 +154,12 @@ The correction values work as in stock (0 = off). More in [0.9° steppers and dr
 <img src="img/menus/lin-correction-1.png" width="320" alt="Lin. correction: Algorithm">
 <img src="img/menus/lin-correction-2.png" width="320" alt="Lin. correction: X to E">
 
+## Tune > Cancel object (new, during a print)
+
+Shown when the G-code labels its objects (`M486`, PrusaSlicer's Label objects: Firmware-specific, which
+the MK3.5 print profiles use). One line per object, *Object [3 Print]*; a click switches it to *Skip*
+(cancelled: its moves are left out from then on) and back. `FTS_STEPPER` builds.
+
 ## Tune > Custom steppers (new, during a print)
 
 During a print, Tune > Custom steppers offers only **sync**, **iRun** and **iHold** per axis. They are

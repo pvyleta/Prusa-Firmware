@@ -2389,6 +2389,90 @@ static inline void gcode_M594() {
 #endif //FTS_HARMONICS
 #endif //FTS_STEPPER
 
+#ifdef FTS_STEPPER
+// M486 object cancel, as in Prusa's Buddy firmware: moves of a cancelled object are skipped whole
+// (only F is kept), so the next object starts from where the last printed move ended.
+uint8_t co_count;
+bool co_skip;
+int8_t co_current = -1;
+static uint32_t co_cancelled;
+
+static void co_update() {
+    co_skip = co_current >= 0 && co_cancelled_get(co_current);
+}
+
+void co_reset() {
+    co_count = 0;
+    co_current = -1;
+    co_cancelled = 0;
+    co_skip = false;
+}
+
+void co_rewind() {
+    // the oldest move not yet stepped: in the shaper's done queue, then the planner
+    const int8_t o = st_fts_resume_obj();
+    if (o != -2) co_current = o;
+    else if (blocks_queued()) co_current = block_buffer[block_buffer_tail].co_obj;
+    co_update();
+}
+
+bool co_cancelled_get(uint8_t obj) {
+    return obj < CO_MAX && ((co_cancelled >> obj) & 1);
+}
+
+void co_cancelled_set(uint8_t obj, bool cancelled) {
+    if (obj >= CO_MAX) return;
+    if (cancelled) co_cancelled |= 1UL << obj;
+    else co_cancelled &= ~(1UL << obj);
+    co_update();
+}
+
+// A move of a cancelled object: not made. With absolute E the extruder position still follows the
+// G-code, so the next object does not extrude the skipped length at once.
+static void co_skip_move() {
+    if (!(axis_relative_modes & E_AXIS_MASK) && destination[E_AXIS] != current_position[E_AXIS]) {
+        current_position[E_AXIS] = destination[E_AXIS];
+        plan_set_e_position(current_position[E_AXIS]);
+    }
+}
+
+static int8_t co_value() {
+    // a negative or out-of-range index never matches an object
+    const long v = code_value_long();
+    return (v >= 0 && v < CO_MAX) ? (int8_t)v : -1;
+}
+
+static void gcode_M486() {
+    // M486 A<name> / N<name>: names are not kept. Must return before C is looked for: a C in the
+    // name would cancel the current object.
+    const char *p = strstr_P(CMDBUFFER_CURRENT_STRING, PSTR("486"));
+    if (p) {
+        p += 3;
+        while (*p == ' ') ++p;
+        if (*p == 'A' || *p == 'N') {
+            // PrusaSlicer starts every file with the object list, object 0 first (M486 S0, M486 A<name>);
+            // names come only there. So a name for object 0 starts a new print: forget the old one's
+            // cancelled objects (a USB print has no other start that is safe to tell from a pause).
+            if (co_current == 0) { co_reset(); co_current = 0; co_count = 1; }
+            return;
+        }
+    }
+    if (code_seen('T')) {
+        co_reset();
+        const long n = code_value_long();
+        co_count = n < 0 ? 0 : n > CO_MAX ? CO_MAX : n;
+    }
+    if (code_seen('S')) {
+        co_current = co_value();
+        if (co_current >= (int8_t)co_count) co_count = co_current + 1;
+    }
+    if (code_seen('C') && co_current >= 0) co_cancelled_set(co_current, true);
+    if (code_seen('P')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, true); }
+    if (code_seen('U')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, false); }
+    co_update();
+}
+#endif //FTS_STEPPER
+
 #ifdef LIN_ADVANCE
    /**
     * M900: Set and/or Get advance K factor
@@ -4701,6 +4785,9 @@ void process_commands()
         {
         uint16_t start_segment_idx = restore_interrupted_gcode();
         get_coordinates(); // For X Y Z E F
+#ifdef FTS_STEPPER
+        if (co_skip && !saved_printing) { co_skip_move(); break; } // not the firmware's own pause moves
+#endif
 
 		if (total_filament_used > ((current_position[E_AXIS] - destination[E_AXIS]) * 100)) { //protection against total_filament_used overflow
 			total_filament_used = total_filament_used + ((destination[E_AXIS] - current_position[E_AXIS]) * 100);
@@ -4757,6 +4844,9 @@ void process_commands()
         get_coordinates(); // For X Y Z E F
 #ifdef SF_ARC_FIX
         relative_mode=relative_mode_backup;
+#endif
+#ifdef FTS_STEPPER
+        if (co_skip && !saved_printing) { co_skip_move(); break; } // not the firmware's own pause moves
 #endif
 
         offset[0] = code_seen('I') ? code_value() : 0.f;
@@ -5494,6 +5584,9 @@ void process_commands()
               // A new print has started from scratch, reset stats
               failstats_reset_print();
               sdpos_atomic = 0;
+#ifdef FTS_STEPPER
+              co_reset();
+#endif
 #ifndef LA_NOCOMPAT
         la10c_reset();
 #endif
@@ -6299,6 +6392,11 @@ void process_commands()
     */
     case 18: //compatibility
     case 84: // M84
+#ifdef FTS_STEPPER
+        // Motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
+        // default) send it, also when the host cancels without telling the printer. Never sent mid-print.
+        co_reset();
+#endif
       if(code_seen('S')){
         stepper_inactive_time = code_value() * 1000;
       }
@@ -8244,11 +8342,23 @@ void process_commands()
 
 #ifdef FTS_STEPPER
     /*!
-    ### M486 - Object labels (ignored)
-    PrusaSlicer's MK3.5 print profiles label objects with M486. This firmware has no object cancel, so it skips
-    M486 without an "Unknown command" message for every object on every layer.
+    ### M486 - Cancel object <a href="https://reprap.org/wiki/G-code#M486:_Cancel_Object">M486: Cancel Object</a>
+    As in Prusa's Buddy firmware. PrusaSlicer writes the labels with "Label objects: Firmware-specific" (its MK3.5
+    print profiles do). G0-G3 moves of a cancelled object are skipped. Tune > Cancel object on the LCD.
+    #### Usage
+
+        M486 [ T | S | P | U | C | A ]
+
+    #### Parameters
+    - `T` - Reset, number of objects in the print
+    - `S` - Index of the object printed next, -1 for something that is not an object (always printed)
+    - `P` - Cancel the object with this index
+    - `U` - Un-cancel the object with this index
+    - `C` - Cancel the current object
+    - `A` - Object name (ignored; must be the only parameter)
     */
     case 486:
+        gcode_M486();
     break;
 #endif //FTS_STEPPER
 
@@ -10790,6 +10900,9 @@ void save_print_file_state() {
     uint8_t nlines;
     uint16_t sdlen_cmdqueue;
     uint16_t sdlen_planner;
+#ifdef FTS_STEPPER
+    co_rewind(); // before the planner is cleared: the file is read again from its oldest move
+#endif
 
     if (card.sdprinting) {
         saved_sdpos = sdpos_atomic; //atomic sd position of last command added in queue
