@@ -7,7 +7,8 @@ title: Menus and settings
 [Home](index.md)
 
 Where every MK3S PRO setting is on the printer's LCD, what it does and how it is stored. The screens are
-from the MK404 simulator running the 3.15.0 release build (English, MMU off) with a fresh EEPROM. Only the
+from the MK404 simulator running the 3.15.0 release build, which is the daily build in
+[Build options](build-options.md) (`FTS_STEPPER`, `FTS_EVENT`, `FTS_HARMONICS`, `ACCEL_ADXL345`, English, MMU off), with a fresh EEPROM. Only the
 shaper frequencies were set first (`M593 T2 X52.4 Y41.8`, example values), so the pictures show a set-up
 printer. On the printer the menus look the same, but your values will differ.
 
@@ -49,12 +50,12 @@ Settings
 ├── Fans check                   [On / Off]
 ├── Mode                         [Normal / Stealth]
 ├── Crash det.                   [On / Off]      (Normal mode only)
-├── Input shaping              ← new
+├── Input shaping              ← new  (FTS_STEPPER builds)
 │   ├── Shaper                   [On / Off]
-│   ├── Type                     [None / ZV / MZV / ZVD / EI / 2HUMP / 3HUMP]
+│   ├── Type                     [ZV / MZV / ZVD / EI / 2HUMP / 3HUMP]  (None only by M593 T0 or M502)
 │   ├── X Hz                     0.0 - 200.0
 │   ├── Y Hz                     0.0 - 200.0
-│   ├── Tone cancel              [On / Off]
+│   ├── Tone cancel              [On / Off]  (FTS_HARMONICS builds)
 │   ├── Calibrate                (ADXL345, not while printing)
 │   ├── Calibrate X
 │   └── Calibrate Y
@@ -101,9 +102,9 @@ in the EEPROM, no `M500` needed. More in [Input shaping](input-shaping.md).
 | Item | What it does | Values | Same as G-code |
 |---|---|---|---|
 | Shaper | On: print moves run on the new stepper (shaper, pressure advance). Off: stock stepper and stock Linear Advance | On (default) / Off | `M593 S1` / `S0` |
-| Type | The shaper. A click moves to the next one | None (default on a fresh EEPROM), ZV, MZV, ZVD, EI, 2HUMP, 3HUMP | `M593 T0`…`T6` |
+| Type | The shaper. A click moves to the next one, from 3HUMP back to ZV | ZV, MZV, ZVD, EI, 2HUMP, 3HUMP. None (the default on a fresh EEPROM) only with `M593 T0` or `M502` | `M593 T1`…`T6` |
 | X Hz, Y Hz | Resonance frequency per axis. 0 = no shaping on that axis; 0.1 to 4.9 is raised to 5 | 0.0 - 200.0 Hz, default 0 | `M593 X… Y…` |
-| Tone cancel | Cancels the motors' hum at the speeds where it is loudest | Off (default) / On | `M594 E1` / `E0` |
+| Tone cancel | Cancels the motors' hum at the speeds where it is loudest. Only in builds with `FTS_HARMONICS` | Off (default) / On | `M594 E1` / `E0` |
 | Calibrate | ADXL345 wizard: homes, lifts to 50 mm, measures X (sensor on the extruder), then Y (sensor on the bed), shows the MZV frequencies and stores them if you confirm. About 3 minutes | | `M957` |
 | Calibrate X, Calibrate Y | The same for one axis; the other keeps its frequency | | `M957 X`, `M957 Y` |
 
