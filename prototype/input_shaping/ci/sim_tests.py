@@ -64,6 +64,10 @@ and checks what can be checked without a printer:
     most ARCERR_GAIN of the time they take with M214 E0 (stock rules: 1 mm pieces, more than the main loop plans) on
     the daily build with tone cancelling and PA; r = 2.5 circles stay within ARCERR_DEV of a circle on stock (stock
     rules: 0.79 mm pieces, 0.031 mm); both end where they should;
+  - pressure advance and acceleration: two 100 mm moves with e/D 0.5 take as long with M900 K0.05 as with K0
+    (within PACAP_SAME) on the daily build, where the shaped stepper's smoothed pressure advance needs no E jerk cap;
+    on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
+    makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
@@ -168,8 +172,9 @@ RUNS = {
     # M214 E0: the stock 1 mm arc pieces, 150 a second, as a load test of the main loop
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M214 E0']),
     'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05', 'M214 E0']),
-    'stock_extreme': ('stock', 'extreme_moves.gcode', []),
-    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M960 T0']),
+    # M214 E0: stock and FTS builds cut arcs at different rates (ARC_SEGMENTS_PER_SEC_MAX); the same pieces here
+    'stock_extreme': ('stock', 'extreme_moves.gcode', ['M214 E0']),
+    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M960 T0', 'M214 E0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
     'fts_cancel':  ('fts', 'cancel_object.gcode', []),
     # G-code sliced with Prusa's stock MK3.5 printer profile (M862.3 MK3.5, M555, G29 P1/A, Buddy M593)
@@ -178,7 +183,11 @@ RUNS = {
     'daily_jd':    ('daily', 'jd_curves.gcode', [MZV]),
     'stock_arcerr': ('stock', 'arc_error.gcode', []),
     'daily_arcerr': ('daily', 'arc_error.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
+    'stock_pacap': ('stock', 'pa_accel.gcode', []),
+    'daily_pacap': ('daily', 'pa_accel.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
 }
+PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
+PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
@@ -218,7 +227,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1166,6 +1175,28 @@ def main():
         check('jd', '%s: junction deviation on by default, curve of 3.3 degree joints at 200 mm/s' % n, not bad, '; '.join(bad) or
               's per r60 circle with JD %.3f (%.0f mm/s), with M205 J0 %.3f (%.0f mm/s), ends at X95 Y105'
               % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1]))
+
+    # --- pressure advance and acceleration: groups of steps split by the G4 pauses: K0, K0.05, K0.05 with M572 W0 ---
+    for n in ('stock_pacap', 'daily_pacap'):
+        if n not in done: continue
+        r = vcd(n); L = log(n)
+        t = np.sort(r['X'][0])
+        g = np.where(np.diff(t) > 0.15)[0]
+        blocks = [t[b] - t[a] for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))] if len(t) else []
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        bad = [] if end == [('20.00', '105.00')] else ['ends at %s (want X20 Y105)' % end]
+        if len(blocks) != 3:
+            bad.append('%d groups of steps in the trace (want 3)' % len(blocks)); q = w = 0.0
+        else:
+            q, w = blocks[1] / blocks[0], blocks[2] / blocks[0]
+            if n == 'daily_pacap' and not q <= PACAP_SAME:
+                bad.append('K0.05 takes %.3fx the time of K0 (want <= %.2f, no E jerk cap)' % (q, PACAP_SAME))
+            if n == 'stock_pacap' and not q >= PACAP_STOCK:
+                bad.append('K0.05 takes %.3fx the time of K0 (want >= %.2f, stock E jerk cap)' % (q, PACAP_STOCK))
+            if not w >= PACAP_STOCK:
+                bad.append('K0.05 with M572 W0 takes %.3fx the time of K0 (want >= %.2f, E jerk cap)' % (w, PACAP_STOCK))
+        check('pacap', '%s: moves with pressure advance (K0.05, e/D 0.5) vs K0' % n, not bad, '; '.join(bad) or
+              'K0.05 %.3fx, with M572 W0 %.3fx the time of K0, ends at X20 Y105' % (q, w))
 
     # --- arc pieces from a chord error (issue 152): groups of steps split by the G4 pauses: r60 circles with M214
     # E0.01 and E0 (time), r2.5 circles with E0.01 and E0 (distance from a circle fitted to the path) ---

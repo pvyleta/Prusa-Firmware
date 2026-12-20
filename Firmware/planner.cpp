@@ -86,6 +86,11 @@ float* max_feedrate = cs.max_feedrate_normal;
 uint32_t* max_acceleration_mm_per_s2 = cs.max_acceleration_mm_per_s2_normal;
 uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
 #ifdef FTS_STEPPER
+// 1 / cs.axis_steps_per_mm, kept by reset_acceleration_rates(): plan_buffer_line() multiplies instead of
+// dividing (four float divides per move, ~1.3k cycles). Can differ from the quotient in the last bit.
+static float mm_per_step[NUM_AXIS];
+#endif
+#ifdef FTS_STEPPER
 float plan_travel_accel_override;
 #endif
 
@@ -977,14 +982,14 @@ static float __attribute__((noinline)) junction_factor(const float *current_spee
     // Grbl's sin(theta/2), theta the angle between the reversed previous direction and the new one; 0 on a reversal.
     float sin2_d2 = 0.5f * (1.f + cos_turn);
     if (sin2_d2 < 0.f) sin2_d2 = 0.f;
-    const float sin_d2 = sqrt(sin2_d2);
+    const float sin_d2 = fast_sqrt(sin2_d2);
     float v2 = min(acceleration, previous_acceleration) * planner_junction_deviation * sin_d2 / (1.f - sin_d2);
     // Short moves along a curve (Klipper, Marlin's JD_HANDLE_SMALL_SEGMENTS): the moves are chords of an arc of
     // radius r = L / (2 tan(turn / 2)); cap at the centripetal limit v^2 = a * r, tan(turn / 2) = cos_d2 / sin_d2.
     // The shorter move gives the smaller radius.
-    const float v2_arc = 0.25f * min(a_mm_x2, previous_acceleration_mm_x2) * sin_d2 / sqrt(1.f - sin2_d2);
+    const float v2_arc = 0.25f * min(a_mm_x2, previous_acceleration_mm_x2) * sin_d2 / fast_sqrt(1.f - sin2_d2);
     if (v2_arc < v2) v2 = v2_arc;
-    return (v2 < v_junction * v_junction) ? sqrt(v2) / v_junction : 1.f;
+    return (v2 < v_junction * v_junction) ? fast_sqrt(v2) / v_junction : 1.f;
 }
 #endif // JUNCTION_DEVIATION
 
@@ -1183,7 +1188,11 @@ and B_AXIS) cannot be used for X and Y length, because A=X+Y and B=X-Y.
 So we need to create other 2 "AXIS", named X_HEAD and Y_HEAD, meaning the real displacement of the Head.
 Having the real displacement of the head, we can calculate the total movement length and apply the desired speed.
 */
-  #ifndef COREXY
+  #if defined(FTS_STEPPER) && !defined(COREXY)
+    float delta_mm[4];
+    delta_mm[X_AXIS] = dx * mm_per_step[X_AXIS];
+    delta_mm[Y_AXIS] = dy * mm_per_step[Y_AXIS];
+  #elif !defined(COREXY)
     float delta_mm[4];
     delta_mm[X_AXIS] = dx / cs.axis_steps_per_mm[X_AXIS];
     delta_mm[Y_AXIS] = dy / cs.axis_steps_per_mm[Y_AXIS];
@@ -1194,8 +1203,13 @@ Having the real displacement of the head, we can calculate the total movement le
     delta_mm[X_AXIS] = (dx + dy) / cs.axis_steps_per_mm[X_AXIS];
     delta_mm[Y_AXIS] = (dx - dy) / cs.axis_steps_per_mm[Y_AXIS];
   #endif
+#ifdef FTS_STEPPER
+  delta_mm[Z_AXIS] = dz * mm_per_step[Z_AXIS];
+  delta_mm[E_AXIS] = de * mm_per_step[E_AXIS];
+#else
   delta_mm[Z_AXIS] = dz / cs.axis_steps_per_mm[Z_AXIS];
   delta_mm[E_AXIS] = de / cs.axis_steps_per_mm[E_AXIS];
+#endif
   // The total travel of this block in mm. Only plan_buffer_line() needs it on its own; the block keeps
   // the product 2 * acceleration * millimeters (see block_t::acceleration_mm_x2).
   float millimeters;
@@ -1272,7 +1286,11 @@ Having the real displacement of the head, we can calculate the total movement le
   // Compute and limit the acceleration rate for the trapezoid generator.
   // block->step_event_count ... event count of the fastest axis
   // millimeters ... Euclidian length of the XYZ movement or the E length, if no XYZ movement.
+#ifdef FTS_STEPPER
+  float steps_per_mm = block->step_event_count.wide * inverse_millimeters;
+#else
   float steps_per_mm = block->step_event_count.wide/millimeters;
+#endif
   uint32_t accel;
   if(block->steps[X_AXIS].wide == 0 && block->steps[Y_AXIS].wide == 0 && block->steps[Z_AXIS].wide == 0)
   {
@@ -1302,6 +1320,13 @@ Having the real displacement of the head, we can calculate the total movement le
                               && delta_mm[E_AXIS] >= 0
                               && fabs(delta_mm[Z_AXIS]) < 0.5;
     if (block->use_advance_lead) {
+        // all extrusion moves with LA require a compression which is proportional to the
+        // extrusion_length to distance ratio (e/D)
+#if defined(FTS_STEPPER) && !defined(LA_FLOWADJ)
+        // The same ratio from this move's E and XYZ lengths in machine space (equal up to rounding and the
+        // skew/mesh correction): a multiply instead of a square root, three squares and a divide.
+        e_D_ratio = delta_mm[E_AXIS] * inverse_millimeters;
+#else
 #ifdef LA_FLOWADJ
         // M221/FLOW should change uniformly the extrusion thickness
         float delta_e = (e - position_float[E_AXIS]) / extruder_multiplier[extruder];
@@ -1312,10 +1337,8 @@ Having the real displacement of the head, we can calculate the total movement le
         float delta_D = fast_sqrt(sq(x - position_float[X_AXIS])
                              + sq(y - position_float[Y_AXIS])
                              + sq(z - position_float[Z_AXIS]));
-
-        // all extrusion moves with LA require a compression which is proportional to the
-        // extrusion_length to distance ratio (e/D)
         e_D_ratio = delta_e / delta_D;
+#endif
         K_e_D = extruder_advance_K * e_D_ratio;
 
         // Check for unusual high e_D ratio to detect if a retract move was combined with the last
@@ -1324,7 +1347,14 @@ Having the real displacement of the head, we can calculate the total movement le
         // 100mm wide lines using 3mm filament or 35mm wide lines using 1.75mm filament.
         if (e_D_ratio > 3.0)
             block->use_advance_lead = false;
+#ifdef FTS_STEPPER
+        // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance smooths the
+        // E speed over M572 W (40 ms by default), so E does not see the jump stock LA makes; as Klipper and
+        // Buddy, which have no such cap. With M572 W0 (no smoothing) the cap stays.
+        else if (e_D_ratio > 0 && !(st_fts_block_allowed() && st_fts_pa_smoothed())) {
+#else
         else if (e_D_ratio > 0) {
+#endif
             const uint32_t max_accel_steps_per_s2 = ceil_u32(cs.max_jerk[E_AXIS] / K_e_D * steps_per_mm);
             if (accel > max_accel_steps_per_s2) {
                 accel = max_accel_steps_per_s2;
@@ -1344,8 +1374,15 @@ Having the real displacement of the head, we can calculate the total movement le
 #endif
       if(block->steps[axis].wide && max_acceleration_steps_per_s2[axis] < accel)
       {
+#ifdef FTS_STEPPER
+        // divide only when this axis limits: max * events / steps < accel
+        const float max_events = float(max_acceleration_steps_per_s2[axis]) * float(block->step_event_count.wide);
+        if (max_events < float(accel) * float(block->steps[axis].wide))
+          accel = max_events / float(block->steps[axis].wide);
+#else
         const float max_possible = float(max_acceleration_steps_per_s2[axis]) * float(block->step_event_count.wide) / float(block->steps[axis].wide);
         if (max_possible < accel) accel = max_possible;
+#endif
       }
     }
   }
@@ -1682,7 +1719,12 @@ void set_extrude_min_temp(int temp)
 void reset_acceleration_rates()
 {
 	for(int8_t i=0; i < NUM_AXIS; i++)
+    {
         max_acceleration_steps_per_s2[i] = max_acceleration_mm_per_s2[i] * cs.axis_steps_per_mm[i];
+#ifdef FTS_STEPPER
+        mm_per_step[i] = 1.f / cs.axis_steps_per_mm[i];
+#endif
+    }
 }
 
 #ifdef TMC2130
