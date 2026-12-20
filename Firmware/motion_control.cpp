@@ -28,7 +28,8 @@
 #ifdef ARC_CHORD_ERROR
 float arc_chord_error = ARC_CHORD_ERROR_MM;
 
-// Piece length for an arc of this radius at this feed rate (mm/s) (M214 E > 0).
+// Piece length for an arc of this radius at this feed rate (mm/s) (M214 E > 0). The G-code feed rate, without the M220
+// factor: that can change while an arc is queued, and power panic must cut a resumed arc into the same pieces.
 static inline float arc_segment_length(float radius, float feed_rate)
 {
     // A chord c of a circle of radius r is at most e = c^2 / (8 r) from it in the middle.
@@ -38,8 +39,8 @@ static inline float arc_segment_length(float radius, float feed_rate)
     // longer than needed). Where that would make more than ARC_SEGMENTS_PER_SEC_MAX pieces per second,
     // longer pieces, so that the main loop keeps up, but not further from the arc than ARC_CHORD_ERROR_CPU_MM: on
     // longer pieces the junction deviation would slow down at the joints more than the main loop does. Depends
-    // only on the G-code and on settings that power panic restores, so that a resumed arc is cut the same way
-    // (start_segment_idx). Squared: one sqrt.
+    // only on the G-code and on M204, which power panic restores, so that a resumed arc is cut the same way
+    // (start_segment_idx). Above M220 S100 the pieces per second go up by the same factor. Squared: one sqrt.
     float v2 = cs.acceleration * radius;
     if (feed_rate * feed_rate < v2) v2 = feed_rate * feed_rate;
     v2 *= 1.f / (ARC_SEGMENTS_PER_SEC_MAX * ARC_SEGMENTS_PER_SEC_MAX);
@@ -77,7 +78,7 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
 #ifdef ARC_CHORD_ERROR
     if (arc_chord_error > 0.f)
     {
-        mm_per_arc_segment = arc_segment_length(radius, feed_rate);
+        mm_per_arc_segment = arc_segment_length(radius, feedrate * (1.f / 60.f)); // without M220, see there
     }
     else
     {
