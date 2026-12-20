@@ -363,7 +363,8 @@ void dcode_5()
 	uint8_t data[16];
 	if (code_seen('X')) // Data
 	{
-		count = parse_hex(strchr_pointer + 1, data, 16);
+		const int parsed = parse_hex(strchr_pointer + 1, data, 16);
+		count = parsed > 0 ? parsed : 0; // a bad hex digit gives -(bytes parsed): copy nothing
 		if (count > 0) bCopy = true;
 	}
 	if (bErase || bCopy)
