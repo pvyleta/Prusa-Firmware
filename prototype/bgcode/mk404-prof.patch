@@ -1,0 +1,34 @@
+--- a/parts/Board.cpp
++++ b/parts/Board.cpp
+@@ -545,7 +545,13 @@
+ 				avr_reset(m_pAVR);
+ 				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
+ 			}
++			const uint64_t profC0 = m_pAVR->cycle;
+ 			state = avr_run(m_pAVR);
++			if (m_pAVR->data[0x3E]) { // cycle profile tagged by the firmware through GPIOR0
++				const uint64_t d = m_pAVR->cycle - profC0;
++				m_prof[m_pAVR->interrupts.running_ptr > 0 ? 8 : (m_pAVR->data[0x3E] & 7)] += d;
++				m_prof[9] += d;
++			}
+ 			{ // stack low-water mark (CI): SPL/SPH live at data 0x5D/0x5E
+ 				uint16_t sp = m_pAVR->data[0x5D] | (m_pAVR->data[0x5E] << 8);
+ 				// not between the two halves of an SP write (gcc: out SPH, [out SREG,] out SPL), where SP
+@@ -555,6 +561,7 @@
+ 				if (sp > 0x200 && sp < m_uiMinSP && !(pc >= 2 && outSPH(pc - 2)) && !(pc >= 4 && outSPH(pc - 4))) m_uiMinSP = sp;
+ 			}
+ 		}
++		for (int i = 0; i < 10; ++i) if (m_prof[i]) std::cout << "PROF " << i << ' ' << m_prof[i] << '\n';
+ 		std::cout << "STACK_MIN_SP 0x" << std::hex << m_uiMinSP << std::dec << '\n';
+ 		std::cout << m_wiring.GetMCUName() << "finished (" << state << ").\n";
+ 		avr_terminate(m_pAVR);
+--- a/parts/Board.h
++++ b/parts/Board.h
+@@ -189,6 +189,7 @@
+ 
+ 			bool m_bLostTimeLogged = false;
+ 			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
++			uint64_t m_prof[10] = {}; // cycles per GPIOR0 tag, [8] in interrupts, [9] total
+ 
+ 			enum class StateReset {
+ 				IDLE,

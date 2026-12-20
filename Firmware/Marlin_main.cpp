@@ -5655,6 +5655,20 @@ void process_commands()
       //card,saving = false;
       break;
 
+#ifdef BGCODE
+    /*!
+    ### M1100 - Convert binary G-code (BGCODE builds, proof of concept)
+    Converts a PrusaSlicer binary G-code file in the current SD folder to plain G-code next to it
+    (same 8.3 name, extension GCO). Only while idle; reports the time and card accesses on the serial line.
+    #### Usage
+
+        M1100 NAME.BGC
+    */
+    case 1100:
+        card.bgcode_convert(strchr_pointer + 5);
+    break;
+#endif
+
     /*!
     ### M30 - Delete file <a href="https://reprap.org/wiki/G-code#M30:_Delete_a_file_on_the_SD_card">M30: Delete a file on the SD card</a>
     #### Usage

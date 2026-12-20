@@ -171,6 +171,9 @@ class Sd2Card {
    */
   bool init(uint8_t sckRateID = SPI_FULL_SPEED);
   bool readBlock(uint32_t block, uint8_t* dst);
+#ifdef BGCODE
+  bool readPartial(uint32_t block, uint16_t offset, uint8_t count, uint8_t* dst);
+#endif
   /**
    * Read a card's CID register. The CID contains card identification
    * information such as Manufacturer ID, Product name, Product serial

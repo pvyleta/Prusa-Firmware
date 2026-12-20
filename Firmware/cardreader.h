@@ -87,6 +87,11 @@ public:
   //Reprint
   bool FileExists(const char* filename);
 
+#ifdef BGCODE
+  //! Convert a binary G-code file (8.3 name in the current folder) to plain G-code next to it (bgcode_sd.cpp).
+  void bgcode_convert(const char* name);
+#endif
+
 public:
   bool saving;
   bool logging;
