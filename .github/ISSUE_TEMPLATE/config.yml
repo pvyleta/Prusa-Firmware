@@ -1,4 +1,7 @@
 contact_links:
+  - name: Ask a question
+    url: https://github.com/pvyleta/Prusa-Firmware/discussions/categories/q-a
+    about: Questions about MK3.5ish go to Discussions.
   - name: Do you need Support?
     url: https://help.prusa3d.com/article/customer-support_2287
     about: If you are not sure whether what you are reporting is a bug, please contact our support team first. We are providing full 24/7 customer support.

@@ -13,6 +13,8 @@ options and the G-code reference.
 [GitHub Releases](https://github.com/pvyleta/Prusa-Firmware/releases/latest). Slice with PrusaSlicer's stock *Original Prusa MK3.5*
 printer and binary G-code turned off.
 
+**Questions:** ask in [Discussions](https://github.com/pvyleta/Prusa-Firmware/discussions).
+
 ## 0.9° steppers
 
 In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This builds on work from [Clixster](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support). More in [0.9° steppers and driver tuning](docs/steppers.md).
