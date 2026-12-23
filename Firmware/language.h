@@ -174,7 +174,7 @@ extern const char* lang_get_translation(const char* s);
 /** @brief Addresses of the English texts that are only in the catalogs (PROGMEM_I1) start here. All data
  *  in the internal flash lies below (checked by lang/lang-map.py). Every text starts at a multiple of
  *  LANG_EXT_ALIGN; the catalogs have an index to find its id (lang_ext_index_t in language.c). Same
- *  values in lang/lib/io.py. */
+ *  values in lang/lib/io.py, also of LANG_XVP_BASE. */
 #define LANG_EXT_BASE 0x8000u
 #define LANG_EXT_ALIGN 16
 

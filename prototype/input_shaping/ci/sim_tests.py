@@ -77,6 +77,8 @@ and checks what can be checked without a printer:
     in the electrical period the motor stalls at the end stop, home is the same place; a touch one period off, or a
     stall in the middle of the axis, is touched again; a motor phase that changed for good is learned; touches that
     never agree end the homing with a message; a good home still takes one slow touch;
+  - PINDA temperature calibration: G75 prints the same Z shifts as before with the factory table (M861 !), and
+    the interpolation, which G80 runs at every probed point, stays within TCAL_STACK_MAX bytes of stack;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -186,6 +188,7 @@ RUNS = {
     'dailylang_stale_pp': ('dailylang', 'lang_stale_pp.txt', []),
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
     'dailylang_none': ('dailylang', 'lang_none.txt', []),
+    'dailylang_kill': ('dailylang', 'lang_kill.txt', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
@@ -196,6 +199,9 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    # PINDA temperature calibration: G75 prints what G80 computes at every probed point
+    'stock_tcal':  ('stock', 'pinda_cal.gcode', []),
+    'daily_tcal':  ('daily', 'pinda_cal.gcode', []),
     'daily_fanff': ('daily', 'fan_ff.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
@@ -227,7 +233,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -239,6 +245,12 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # triggered" (heaters off, print stopped) depends on the binary's timing: fineharm_profile tripped on
 # a version-number-only change. The thermal runaway and min/max temperature checks stay on; the
 # warmup runs keep the model on and count its warnings.
+# G75 after M861 !: Z shift in steps at 40, 41, ... C (the log keeps the first 200 characters of a line).
+# The interpolation took 675 B of stack for its arrays (852 B deep on stock, 922 B on the daily build, which has
+# 1.3 KB in all), now 331 B (548 B and 578 B).
+TCAL_STEPS = [8.0, 10.47, 13.33, 16.55, 20.11, 24.0, 28.19, 32.69, 37.49, 42.59, 48.0, 53.71, 59.75, 66.13, 72.87,
+              80.0, 87.51, 95.35, 103.43, 111.68]
+TCAL_STACK_MAX = 700
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
@@ -265,7 +277,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -547,6 +559,9 @@ def main():
         m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
         heap[b] = int(m.group(1), 16) & 0xFFFF if m else 0x200 + ram
         symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
+        m = re.search(r'^([0-9a-f]+) \w MSG_BED_LEVELING_FAILED_POINT_LOW$', nm, re.M)
+        if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
+            symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
         sym, saves = isr_saves(e)
@@ -779,6 +794,20 @@ def main():
         ts, tf = g80_time(rs), g80_time(o)
         check('mbl', 'G80 with the shaper >= %g s faster than stock' % MBL_SAVE, ts - tf >= MBL_SAVE,
               'stock %.1f s, FTS %.1f s' % (ts, tf))
+
+    # --- PINDA temperature calibration: same values, in little stack ---
+    for n in ('stock_tcal', 'daily_tcal'):
+        if n not in done: continue
+        line = ([l for l in log(n).splitlines() if l.startswith('40  ')] or [''])[0]
+        got, pos = [], 0
+        while len(got) < len(TCAL_STEPS):
+            m = re.compile(r'%d  (-?\d+\.\d\d)' % (40 + len(got))).match(line, pos)
+            if not m: break
+            got.append(float(m.group(1))); pos = m.end()
+        check('tcal', '%s: G75 prints the Z shifts of the factory table' % n, got == TCAL_STEPS,
+              '%d of %d values as expected' % (sum(x == y for x, y in zip(got, TCAL_STEPS)), len(TCAL_STEPS)))
+        used = RAMEND - minsp[n]
+        check('tcal', '%s: G75 uses at most %d B of stack' % (n, TCAL_STACK_MAX), used <= TCAL_STACK_MAX, '%d B' % used)
 
     # --- heat-up from cold (the profile prints start warm) ---
     for b in ('stock', 'fineharm', 'eventharm'):
@@ -1428,6 +1457,7 @@ def main():
                     ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; the language menu only leads back'),
                     ('dailylang_stale_pp', 'the same with a print to recover: no note at the start, the note with Yes/No instead of the recovery question'),
                     ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
+                    ('dailylang_kill', 'start after a kill(): its message is shown, not the note about the texts'),
                     ('dailylang_none', 'no language data: note, then the printer works')):
         if n in runs:
             t = log(n)

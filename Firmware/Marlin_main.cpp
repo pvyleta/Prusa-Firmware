@@ -1338,6 +1338,9 @@ void setup()
     if (!xflash_success)
         xflash_err_msg();
 
+    // Before anything shows a translated text (kill message, sorting of the SD card) and after factory_reset()
+    bool lang_ok = lang_init();
+
     // report kill() events
     fw_kill_init();
 
@@ -1363,9 +1366,12 @@ void setup()
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
 
+<<<<<<< HEAD
 	// Before the SD card is mounted: sorting its files shows texts.
 	bool lang_ok = lang_init();
 
+=======
+>>>>>>> e25add877df7bee673d57e5e2f849a81e7bd861b
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
 	card.mount();
@@ -10983,12 +10989,14 @@ float temp_comp_interpolation(float inp_temperature) {
 
 	//cubic spline interpolation
 
-	int n, i, j;
-	float h[10], a, b, c, d, sum, s[10] = { 0 }, x[10], F[10], f[10], m[10][10] = { 0 }, temp;
-	int shift[10];
-	int temp_C[10];
+	// The arrays hold just the n points: with 10 of each (stock) this function took 675 B of stack, at
+	// every probed point of G80, of the 1.3 KB an FTS build has in all.
+	constexpr int n = 6; //number of measured points
+	int i, j;
+	float h[n], a, b, c, d, sum, s[n] = { 0 }, x[n], F[n], f[n], m[n][n] = { 0 }, temp;
+	int shift[n];
+	int temp_C[n];
 
-	n = 6; //number of measured points
 
 	shift[0] = 0;
 	for (i = 0; i < n; i++) {

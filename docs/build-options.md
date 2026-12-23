@@ -28,14 +28,17 @@ title: Build options and combinations
 Measured with avr-gcc 15.3 on 23 December 2026, after stock Linear Advance was removed from the
 `FTS_STEPPER` builds (#200, about 2.9 KB); the application area is 248 KB.
 
-| Build | Flash free (English MK3S) |
-|---|---|
-| none | about 19.9 KB |
-| `FTS_STEPPER` | about 7.0 KB |
-| `FTS_STEPPER` + `FTS_EVENT` + `FW_SIZE_OPT=1` (1.6 KB without it) | about 8.5 KB |
-| `FTS_STEPPER` + `FTS_FINE` + `FTS_HARMONICS` + `FW_SIZE_OPT=1` (0.2 KB without it) | about 7.1 KB |
-| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `FW_SIZE_OPT=2` (1.4 KB with 1) | about 1.9 KB |
-| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE` + `HOTEND_FAN_FF`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | about 12.8 KB |
+| Build | Flash free, English MK3S | All languages |
+|---|---|---|
+| none | about 21.6 KB | 31.4 KB |
+| `FTS_STEPPER` | about 8.7 KB | 18.5 KB |
+| `FTS_STEPPER` + `FTS_EVENT` + `FW_SIZE_OPT=1` | about 10.0 KB | 20.0 KB |
+| `FTS_STEPPER` + `FTS_FINE` + `FTS_HARMONICS` + `FW_SIZE_OPT=1` | about 8.5 KB | 18.6 KB |
+| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `FW_SIZE_OPT=2` | about 3.4 KB | 13.4 KB |
+| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE` + `HOTEND_FAN_FF`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | about 12.3 KB | 18.1 KB |
+| the daily build with `MMU_SUPPORT=ON` | does not fit | 4.1 KB |
+
+A build with all languages is smaller than the English one: its texts are only in the external flash (2026-12, avr-gcc 15.3).
 
 ## Combinations that do not
 
@@ -43,9 +46,6 @@ Measured with avr-gcc 15.3 on 23 December 2026, after stock Linear Advance was r
 - `FTS_HARMONICS` without `FTS_EVENT` or `FTS_FINE`: the 62.5 µs grid mixes with the step shifts and
   makes new tones at low speed. Only usable inside a speed band (`M594 … F S H`).
 - Any `FTS_` option without `FTS_STEPPER`.
-- All languages (`MK3S_MULTILANG`) with `FTS_STEPPER`, `FTS_EVENT`, `FTS_HARMONICS` and the MMU: 0.5 KB too big (`FW_SIZE_OPT=2`).
-  A multi-language build is 2.2 to 2.6 KB bigger than the English one. Free in the other builds (2026-12): stock stepper 17.4 KB,
-  `FTS_STEPPER` 4.4 KB, with `FTS_EVENT` 6.2 KB, with `FTS_FINE` and `FTS_HARMONICS` 4.8 KB, daily build 11.1 KB.
 
 ## Runtime rules
 
