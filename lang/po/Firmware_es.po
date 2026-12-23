@@ -360,11 +360,6 @@ msgstr "Cont."
 msgid "Cooldown"
 msgstr "Enfriar"
 
-#. MSG_COPY_SEL_LANG c=20 r=3
-#: ../../Firmware/messages.cpp:304
-msgid "Copy selected language?"
-msgstr "¿Copiar idioma seleccionado?"
-
 #. MSG_CRASH c=7
 #: ../../Firmware/messages.cpp:38 ../../Firmware/ultralcd.cpp:1248
 #: ../../Firmware/ultralcd.cpp:1277

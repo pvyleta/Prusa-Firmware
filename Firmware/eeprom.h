@@ -436,7 +436,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0BF5 3061 | uint16  | EEPROM_FTS_CARRIAGE_G                 | 12ch - 1388h | ff ffh (= default)    | Bed carriage mass in g for M74 (M74 M, M957 W)    | M500         | D3 Ax0bf5 C2
 | 0x0BF4 3060 | uint8   | EEPROM_FTS_HC_REV_Z                   | 00h - 01h    | ffh 255 (= R0)        | Tone cancelling R flag of Z (M594 Z R)            | M500         | D3 Ax0bf4 C1
 | 0x0BEC 3052 | int16   | EEPROM_FTS_HC_PAR_Z                   | see M594     | ff ffh (= default)    | Tone cancelling Z A B C D, sign flipped           | M500         | D3 Ax0bec C8
-| 0x0BEA 3050 | uint16  | EEPROM_LANG_CODE                      | see language.h | ff ffh (= none)     | Language set, copied again after a firmware update| LCD menu     | D3 Ax0bea C2
+| 0x0BEA 3050 | uint16  | EEPROM_LANG_CODE                      | see language.h | ff ffh (= none)     | Language set, kept after a firmware update        | LCD menu     | D3 Ax0bea C2
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code

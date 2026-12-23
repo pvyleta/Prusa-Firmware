@@ -614,7 +614,7 @@ void lcdui_print_status_line(void) {
             break;
         case CustomMsg::TempCal: // PINDA temp calibration in progress
             lcd_set_cursor(0, 3);
-            lcd_printf_P(PSTR("%-12.12S%-d/6"), _T(MSG_PINDA_CALIBRATION), custom_message_state);
+            lcd_printf_P(PSTR("%-12.12s%-d/6"), _TR(MSG_PINDA_CALIBRATION), custom_message_state);
             break;
         case CustomMsg::TempCompPreheat:              // temp compensation preheat
             lcd_puts_at_P(0, 3, _T(MSG_PINDA_PREHEAT));
@@ -1090,7 +1090,7 @@ static void lcd_cooldown()
 static void pgmtext_with_colon(const char *ipgmLabel, char *dst, uint8_t dstSize){
     uint8_t i = 0;
     for(; i < dstSize - 2; ++i){ // 2 byte less than buffer, we'd be adding a ':' to the end
-        uint8_t b = pgm_read_byte(ipgmLabel + i);
+        uint8_t b = ipgmLabel[i];
         if( ! b )
             break;
         dst[i] = b;
@@ -1117,7 +1117,7 @@ void lcd_menu_extruder_info()                     // NOT static due to using ins
 
     lcd_timeoutToStatus.stop(); //infinite timeout
     lcd_home();
-	lcd_printf_P(PSTR("%-15.15S%-5d\n" "%-15.15S%-5d\n"), _T(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _T(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
+	lcd_printf_P(PSTR("%-15.15s%-5d\n" "%-15.15s%-5d\n"), _TR(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _TR(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
     menu_back_if_clicked();
 }
 
@@ -1146,7 +1146,7 @@ static void lcd_menu_fails_stats_mmu()
 }
 
 static void mmu_fails_line(const char *text, uint16_t count) {
-    lcd_printf_P(PSTR("\n %-16.16S%-3d"), text, clamp999(count));
+    lcd_printf_P(PSTR("\n %-16.16s%-3d"), _TR(text), clamp999(count));
 }
 
 static void mmu_fails_stats(const char *title, uint16_t fails, uint16_t loadFails) {
@@ -1218,7 +1218,7 @@ static void lcd_menu_toolchange_stats_mmu_total()
 }
 
 #if defined(TMC2130) && defined(FILAMENT_SENSOR)
-static const char failStatsFmt[] PROGMEM = "%S\n" " %-16.16S%-3d\n" " %-16.16S%-3d\n" " %-7.7SX %-3d  Y %-3d";
+static const char failStatsFmt[] PROGMEM = "%s\n" " %-16.16s%-3d\n" " %-16.16s%-3d\n" " %-7.7sX %-3d  Y %-3d";
 
 //! @brief Show Total Failures Statistics MMU
 //!
@@ -1235,10 +1235,10 @@ static void lcd_menu_fails_stats_total()
 	lcd_timeoutToStatus.stop(); //infinite timeout
 	lcd_home();
     lcd_printf_P(failStatsFmt,
-        _T(MSG_TOTAL_FAILURES),
-        _T(MSG_POWER_FAILURES), clamp999( eeprom_read_word((uint16_t*)EEPROM_POWER_COUNT_TOT) ),
-        _T(MSG_FIL_RUNOUTS), clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) ),
-        _T(MSG_CRASH),
+        _TR(MSG_TOTAL_FAILURES),
+        _TR(MSG_POWER_FAILURES), clamp999( eeprom_read_word((uint16_t*)EEPROM_POWER_COUNT_TOT) ),
+        _TR(MSG_FIL_RUNOUTS), clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) ),
+        _TR(MSG_CRASH),
             clamp999( eeprom_read_word((uint16_t*)EEPROM_CRASH_COUNT_X_TOT) ),
             clamp999( eeprom_read_word((uint16_t*)EEPROM_CRASH_COUNT_Y_TOT) ));
     menu_back_if_clicked();
@@ -1264,10 +1264,10 @@ static void lcd_menu_fails_stats_print()
     uint8_t crashY = eeprom_read_byte((uint8_t*)EEPROM_CRASH_COUNT_Y);
     lcd_home();
     lcd_printf_P(failStatsFmt,
-        _T(MSG_LAST_PRINT_FAILURES),
-        _T(MSG_POWER_FAILURES), power,
-        _T(MSG_FIL_RUNOUTS), filam,
-        _T(MSG_CRASH), crashX, crashY);
+        _TR(MSG_LAST_PRINT_FAILURES),
+        _TR(MSG_POWER_FAILURES), power,
+        _TR(MSG_FIL_RUNOUTS), filam,
+        _TR(MSG_CRASH), crashX, crashY);
     menu_back_if_clicked();
 }
 
@@ -1296,7 +1296,7 @@ static void lcd_menu_fails_stats()
 }
 
 #elif defined(FILAMENT_SENSOR)
-static const char failStatsFmt[] PROGMEM = "%S\n" " %-16.16S%-3d\n" "%S\n" " %-16.16S%-3d\n";
+static const char failStatsFmt[] PROGMEM = "%s\n" " %-16.16s%-3d\n" "%s\n" " %-16.16s%-3d\n";
 //!
 //! @brief Print last print and total filament run outs
 //!
@@ -1319,10 +1319,10 @@ static void lcd_menu_fails_stats()
     uint16_t filamentTotal = clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) );
 	lcd_home();
 	lcd_printf_P(failStatsFmt,
-        _T(MSG_LAST_PRINT_FAILURES),
-        _T(MSG_FIL_RUNOUTS), filamentLast,
-        _T(MSG_TOTAL_FAILURES),
-        _T(MSG_FIL_RUNOUTS), filamentTotal);
+        _TR(MSG_LAST_PRINT_FAILURES),
+        _TR(MSG_FIL_RUNOUTS), filamentLast,
+        _TR(MSG_TOTAL_FAILURES),
+        _TR(MSG_FIL_RUNOUTS), filamentTotal);
 
 	menu_back_if_clicked();
 }
@@ -1375,7 +1375,7 @@ static void lcd_menu_debug()
 static void lcd_menu_temperatures_line(const char *ipgmLabel, int value){
     static const size_t maxChars = 15;
     char tmp[maxChars];
-    pgmtext_with_colon(ipgmLabel, tmp, maxChars);
+    pgmtext_with_colon(txt_ram(ipgmLabel), tmp, maxChars);
     lcd_printf_P(PSTR(" %s%3d" LCD_STR_DEGREE " \n"), tmp, value); // no need to add -14.14 to string alignment
 }
 
@@ -1448,7 +1448,7 @@ static void lcd_menu_voltages()
 static void lcd_menu_belt_status()
 {
 	lcd_home();
-    lcd_printf_P(PSTR("%S\n" " X %d\n" " Y %d"), _T(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
+    lcd_printf_P(PSTR("%s\n" " X %d\n" " Y %d"), _TR(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
     menu_back_if_clicked();
 }
 #endif //TMC2130
@@ -2290,11 +2290,11 @@ void lcd_load_filament_color_check()
     // 01234567890123456789
     // >Igen >Nem   >Kiadás
 
-    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), txt_len(_T(MSG_YES))+2);
     while (clean == LCD_MIDDLE_BUTTON_CHOICE) {
         load_filament_final_feed();
         st_synchronize();
-        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), txt_len(_T(MSG_YES))+2);
     }
     if (clean == LCD_RIGHT_BUTTON_CHOICE) {
         unload_filament(FILAMENTCHANGE_FINALRETRACT);
@@ -2374,13 +2374,13 @@ void lcd_menu_statistics()
 
         lcd_home();
 		lcd_printf_P(_N(
-			"%S:\n"
+			"%s:\n"
 			"%18.2fm \n"
-			"%S:\n"
+			"%s:\n"
 			"%10ldh %02dm %02ds"
 		    ),
-            _T(MSG_FILAMENT_USED), _met,
-            _T(MSG_PRINT_TIME), _h, _m, _s);
+            _TR(MSG_FILAMENT_USED), _met,
+            _TR(MSG_PRINT_TIME), _h, _m, _s);
 		menu_back_if_clicked();
 	}
 	else
@@ -2396,13 +2396,13 @@ void lcd_menu_statistics()
 
 		lcd_home();
 		lcd_printf_P(_N(
-			"%S:\n"
+			"%s:\n"
 			"%18.2fm \n"
-			"%S:\n"
+			"%s:\n"
 			"%10ldd %02dh %02dm"
             ),
-            _T(MSG_TOTAL_FILAMENT), _filament_m,
-            _T(MSG_TOTAL_PRINT_TIME), _days, _hours, _minutes);
+            _TR(MSG_TOTAL_FILAMENT), _filament_m,
+            _TR(MSG_TOTAL_PRINT_TIME), _days, _hours, _minutes);
         menu_back_if_clicked();
 	}
 }
@@ -2503,15 +2503,15 @@ static void lcd_menu_xyz_y_min()
     count_xyz_details(distanceMin);
 	lcd_home();
 	lcd_printf_P(_N(
+	  "%s\n"
 	  "%S\n"
-	  "%S\n"
-	  "%S:\n"
-	  "%S:"
+	  "%s:\n"
+	  "%s:"
 	 ),
-	 _T(MSG_Y_DIST_FROM_MIN),
+	 _TR(MSG_Y_DIST_FROM_MIN),
 	 STR_SEPARATOR,
-	 _T(MSG_LEFT),
-	 _T(MSG_RIGHT)
+	 _TR(MSG_LEFT),
+	 _TR(MSG_RIGHT)
 	);
 	for (uint8_t i = 0; i < 2; i++)
 	{
@@ -2546,15 +2546,15 @@ static void lcd_menu_xyz_skew()
     float angleDiff = eeprom_read_float((float*)(EEPROM_XYZ_CAL_SKEW));
 	lcd_home();
 	lcd_printf_P(_N(
-	  "%-14.14S:\n"
+	  "%-14.14s:\n"
 	  "%S\n"
-	  "%-14.14S:%3.2f" LCD_STR_DEGREE "\n"
-	  "%-14.14S:%3.2f" LCD_STR_DEGREE
+	  "%-14.14s:%3.2f" LCD_STR_DEGREE "\n"
+	  "%-14.14s:%3.2f" LCD_STR_DEGREE
 	 ),
-	 _T(MSG_MEASURED_SKEW),
+	 _TR(MSG_MEASURED_SKEW),
 	 STR_SEPARATOR,
-	 _T(MSG_SLIGHT_SKEW), _deg(bed_skew_angle_mild),
-	 _T(MSG_SEVERE_SKEW), _deg(bed_skew_angle_extreme)
+	 _TR(MSG_SLIGHT_SKEW), _deg(bed_skew_angle_mild),
+	 _TR(MSG_SEVERE_SKEW), _deg(bed_skew_angle_extreme)
 	);
 	lcd_set_cursor(15, 0);
 	if (angleDiff < 100){
@@ -3132,26 +3132,15 @@ canceled:
 
 #endif // TMC2130
 
-// Full-screen messages come from the internal flash, or from the external flash for translations
-// read through _TX() (language.h).
-static char msg_rd(const char *c_addr)
-{
-#if (LANG_MODE != 0) && defined(XFLASH)
-    if ((uint16_t)c_addr >= LANG_XVP_BASE)
-        return lang_xfl_rd(c_addr);
-#endif
-    return pgm_read_byte(c_addr);
-}
-
 static inline bool pgm_is_whitespace(const char *c_addr)
 {
-    const char c = msg_rd(c_addr);
+    const char c = txt_rd(c_addr);
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
 static inline bool pgm_is_interpunction(const char *c_addr)
 {
-    const char c = msg_rd(c_addr);
+    const char c = txt_rd(c_addr);
     return c == '.' || c == ',' || c == ':'|| c == ';' || c == '?' || c == '!' || c == '/';
 }
 
@@ -3164,6 +3153,7 @@ static inline bool pgm_is_interpunction(const char *c_addr)
  */
 static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
 {
+    msg = txt_open_full(msg);
     const char *msgend = msg;
     bool multi_screen = false;
     lcd_frame_start();
@@ -3179,18 +3169,18 @@ static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
         }
 
         uint8_t linelen = 0;
-        while (linelen < LCD_WIDTH && msg_rd(msg + linelen) != 0)
+        while (linelen < LCD_WIDTH && txt_rd(msg + linelen) != 0)
             ++linelen;
         const char *msgend2 = msg + linelen;
         msgend = msgend2;
         if (row == 3 && linelen == LCD_WIDTH) {
             // Last line of the display, full line shall be displayed.
             // Find out, whether this message will be split into multiple screens.
-            multi_screen = msg_rd(msgend) != 0;
+            multi_screen = txt_rd(msgend) != 0;
             if (multi_screen)
                 msgend = (msgend2 -= 2);
         }
-        if (msg_rd(msgend) != 0 && ! pgm_is_whitespace(msgend) && ! pgm_is_interpunction(msgend)) {
+        if (txt_rd(msgend) != 0 && ! pgm_is_whitespace(msgend) && ! pgm_is_interpunction(msgend)) {
             // Splitting a word. Find the start of the current word.
             while (msgend > msg && ! pgm_is_whitespace(msgend - 1))
                  -- msgend;
@@ -3199,7 +3189,7 @@ static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
                 msgend = msgend2;
         }
         for (; msg < msgend; ++ msg) {
-            char c = msg_rd(msg);
+            char c = txt_rd(msg);
             if (c == '\n') {
                 // Abort early if '\n' is encontered.
                 // This character is used to force the following words to be printed on the next line.
@@ -3327,8 +3317,8 @@ void lcd_show_choices_prompt_P(uint8_t selected, const char *first_choice, const
     lcd_puts_P(second_choice);
     if (third_choice) {
         ////get size of third_choice, offset to the left. Make sure it doesn't overlap second_choice.
-        size_t third_choice_len = strlen_P(third_choice);
-        uint8_t second_col_end = second_col + strlen_P(second_choice) + 2;
+        size_t third_choice_len = txt_len(third_choice);
+        uint8_t second_col_end = second_col + txt_len(second_choice) + 2;
         uint8_t third_col;
         if (uint8_t pos = 19 - third_choice_len; pos > second_col_end) {third_col = pos;} else {third_col = second_col_end;}
         if (third_col > 18) {third_col = 18;} //backwards compatability - make sure at least one character of the third selection is shown
@@ -3649,7 +3639,7 @@ static void lcd_sort_type_set() {
 static void lcd_crash_mode_info_P(const char *msg)
 {
     lcd_home();
-    for (char c; (c = msg_rd(msg)) != 0; msg++) lcd_putc(c); // lcd_puts_P for _TX()
+    lcd_puts_P(msg);
     menu_back_if_clicked();
 }
 
@@ -3729,19 +3719,8 @@ static void menu_setlang(uint8_t lang)
 	if (!lang_select(lang))
 	{
 #ifdef XFLASH
-		if (!lang_xfl_check(lang))
-		{
-			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
-			if (!lang_is_loaded()) // nothing to select from: do not hold the printer in the menu
-			{
-				lcd_return_to_status();
-				return;
-			}
-		}
-		else
+		lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
 #endif //XFLASH
-		if (lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_COPY_SEL_LANG), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE)
-			lang_boot_update_start(lang);
 		lcd_update_enable(true);
 		menu_goto(lcd_language_menu, 0, true, true);
 		lcd_timeoutToStatus.stop(); //infinite timeout
@@ -3751,38 +3730,19 @@ static void menu_setlang(uint8_t lang)
 static void lcd_language_menu()
 {
 	MENU_BEGIN();
-#if (LANG_MODE != 0) && defined(XFLASH)
-	if (lang_is_selected() || !lang_xfl_match()) // no match: a way out that keeps the language setting
+#ifdef XFLASH
+	if (lang_is_selected() || !lang_is_loaded()) // no texts, no languages: a way out that keeps the language setting
 #else
 	if (lang_is_selected())
 #endif
 		MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
 	uint8_t cnt = lang_get_count();
-#ifdef XFLASH
-	if (cnt == 2) //clear xflash: only the language in the internal flash
-	{
-		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(1))))
+	for (uint8_t i = 0; i < cnt; i++) // English first
+		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(i))))
 		{
-			// the loaded language, LANG_ID_PRI if it is English: lang_select() refuses the other id
-			menu_setlang((lang_get_code(LANG_ID_SEC) == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC);
+			menu_setlang(i);
 			return;
 		}
-	}
-	else
-		for (uint8_t i = 2; i < cnt; i++) //all languages in the xflash, English first; the secondary one is skipped, lang_select() solves it
-#else //XFLASH
-	if (menu_item_text_P(lang_get_name_by_code(lang_get_code(0)))) //primary language
-	{
-		menu_setlang(0);
-		return;
-	}
-		for (uint8_t i = 1; i < cnt; i++) //all seconday languages (MK2/25)
-#endif //XFLASH
-			if (menu_item_text_P(lang_get_name_by_code(lang_get_code(i))))
-			{
-				menu_setlang(i);
-				return;
-			}
 
 	MENU_END();
 }
@@ -3876,7 +3836,7 @@ void lcd_first_layer_calibration_reset()
     eeprom_read_block(sheet_name, &EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].name, sizeof(Sheet::name));
     lcd_home();
     float offset = static_cast<int16_t>(eeprom_read_word(reinterpret_cast<uint16_t*>(&EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].z_offset)))/cs.axis_steps_per_mm[Z_AXIS];
-    lcd_printf_P(_T(MSG_SHEET_OFFSET),
+    lcd_printf_T(_T(MSG_SHEET_OFFSET),
             sheet_name, offset, menuData->reset ? ' ' : '>', menuData->reset ? '>' : ' ');// \n denotes line break, %.7s is replaced by 7 character long sheet name, %+1.3f is replaced by 6 character long floating point number, %c is replaced by > or white space (one character) based on whether first or second option is selected. % denoted place holders can not be reordered.
 
 }
@@ -4961,7 +4921,7 @@ uint8_t choose_menu_P(const char *header, const char *item, const char *last_ite
 {
 	//following code should handle 3 to 127 number of items well
 	const uint8_t last_first = (last_item ? 2 : 1) + (MMU2::mmu2.Enabled() ? 1 : 0); // first item shown on the last page
-	const uint8_t item_len = strlen_P(item);
+	const uint8_t item_len = txt_len(item);
 	uint8_t first = 0;
 	uint8_t cursor_pos = 1;
 
@@ -5746,14 +5706,14 @@ static void lcd_colorprint_change() {
 #ifdef LA_LIVE_K
 // @wavexx: looks like there's no generic float editing function in menu.cpp so we
 //          redefine our custom handling functions to mimick other tunables
-const char menu_fmt_float13off[] PROGMEM = "%c%-13.13S%6.6S";
+const char menu_fmt_float13off[] PROGMEM = "%c%-13.13s%6.6s";
 
 static void lcd_advance_draw_K(char chr, float val)
 {
     if (val <= 0)
-        lcd_printf_P(menu_fmt_float13off, chr, MSG_ADVANCE_K, _T(MSG_OFF));
+        lcd_printf_P(menu_fmt_float13off, chr, txt_ram(MSG_ADVANCE_K), _TR(MSG_OFF));
     else
-        lcd_printf_P(menu_fmt_float13, chr, MSG_ADVANCE_K, val);
+        lcd_printf_P(menu_fmt_float13, chr, txt_ram(MSG_ADVANCE_K), val);
 }
 
 static void lcd_advance_edit_K(void)
@@ -5809,7 +5769,7 @@ static void lcd_cancel_object_menu() {
     MENU_BEGIN();
     MENU_ITEM_BACK_P(_T(MSG_BACK));
     for (uint8_t i = 0; i < co_count; i++) {
-        sprintf_P(label, PSTR("%u %.7S"), i + 1, _T(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
+        sprintf_P(label, PSTR("%u %.7s"), i + 1, _TR(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
         menu_item_toggle_P(_T(MSG_OBJECT), label, lcd_cancel_object_toggle, 0x00);
     }
     MENU_END();
@@ -6332,7 +6292,7 @@ void lcd_belttest()
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_IR_ANALOG)
 // called also from marlin_main.cpp
 void printf_IRSensorAnalogBoardChange(){
-    printf_P(PSTR("Filament sensor board change detected: revision%S\n"), fsensor.getIRVersionText());
+    printf_P(PSTR("Filament sensor board change detected: revision%s\n"), txt_ram(fsensor.getIRVersionText()));
 }
 
 static bool lcd_selftest_IRsensor(bool bStandalone)
@@ -7077,7 +7037,7 @@ static void lcd_selftest_error(TestError testError, const char *_error_1, const 
 		}
 		if (details == FS_LEVEL) {
 			lcd_set_cursor(0, 3);
-			lcd_printf_P(_T(row3), _error_1);
+			lcd_printf_T(_T(row3), _error_1);
 		} else {
 			lcd_puts_at_P(0, 3, _T(row3));
 			if (details) {
@@ -7525,7 +7485,7 @@ static bool lcd_message_check(uint8_t priority)
 static void lcd_updatestatus(const char *message, bool progmem = false)
 {
     if (progmem)
-        strncpy_P(lcd_status_message, message, LCD_WIDTH);
+        txt_cpy(lcd_status_message, message, LCD_WIDTH);
     else
         strncpy(lcd_status_message, message, LCD_WIDTH);
 
@@ -7583,7 +7543,7 @@ void lcd_setalertstatus_(const char* message, uint8_t severity, bool progmem)
 {
     if (lcd_message_check(severity)) {
         bool same = !(progmem?
-            strcmp_P(lcd_status_message, message):
+            strcmp(lcd_status_message, txt_ram(message)):
             strcmp(lcd_status_message, message));
         lcd_status_message_timeout.start();
         lcd_status_message_level = severity;

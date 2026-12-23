@@ -18,8 +18,6 @@
 #define BOOT_APP_FLG_COPY  0x02
 #define BOOT_APP_FLG_FLASH 0x04
 
-#define BOOT_APP_FLG_USER0 0x80
-
 #define BOOT_APP_MAGIC 0x55aa55aaUL
 
 
@@ -28,10 +26,6 @@ extern "C" {
 #endif //defined(__cplusplus)
 
 extern void bootapp_print_vars(void);
-
-extern void bootapp_ram2flash(uint16_t rptr, uint16_t fptr, uint16_t size);
-
-extern void bootapp_reboot_user0(uint8_t reserved);
 
 #if defined(__cplusplus)
 }

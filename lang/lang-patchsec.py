@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 import argparse
 import elftools.elf.elffile
-import struct
 
 from lib.io import fatal
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--xflash', action='store_true', help='Catalog built with lang-build.py --xflash')
     ap.add_argument('elf', help='Firmware ELF file')
     ap.add_argument('cat', help='Binary language catalog file')
     ap.add_argument('bin', help='Firmware BIN file')
@@ -23,10 +21,6 @@ def main():
 
     # read the binary catalog
     cat = open(args.cat, "rb").read()
-    if args.xflash:
-        # only the part that is copied to the internal flash (lang-build.py --xflash)
-        count = struct.unpack_from('<H', cat, 6)[0]
-        cat = cat[:struct.unpack_from('<H', cat, 16 + 2 * count)[0]]
     if len(cat) > lang_table_size:
         fatal("language catalog too large")
 

@@ -178,8 +178,7 @@ RUNS = {
     'stock_namepro': ('stock', 'name_pro.txt', []),
     'stock_namestock': ('stock', 'name_stock.txt', []),
     # the daily build with all languages (--dailylang: its MK3S_lang_base, next to the released MULTILANG hex):
-    # every language, English too, is copied from the external flash to the internal flash, long messages
-    # are read from the external flash (_TX, lang-build.py --xflash). LANG_HEX: with damaged catalogs
+    # all texts are read from the external flash. LANG_HEX: with damaged catalogs
     'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
     'dailylang_update': ('dailylang', 'lang_update.txt', []),
     'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
@@ -436,8 +435,6 @@ def run1(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         cmd = ['timeout', '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
-        if name in ('dailylang_switch', 'dailylang_update'):  # the bootloader (next to MK404) writes the language to the internal flash
-            cmd += ['--bootloader-file', os.path.join(os.path.dirname(os.path.abspath(mk404)), 'stk500boot_v2_mega2560.hex')]
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
             cmd += ['-t', 'Power Panic_Power Panic']
@@ -1421,15 +1418,15 @@ def main():
                   'Script FINISHED' in t and 'TIMED OUT' not in t,
                   'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
-    # All languages in the daily build: menus from the copied part of the catalog, full-screen messages
-    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before
+    # All languages in the daily build: menus, screens printed with a format and full-screen messages
+    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE), all from the external flash
     for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
                     ('dailylang_sd_many', 'over 100 files on the SD card at the start: the sorting warning, not the one about the texts'),
-                    ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
-                    ('dailylang_update', 'after flashing with Czech set: Czech is copied again without asking'),
-                    ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, English menu'),
-                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept, also when leaving the language menu; English can be selected'),
-                    ('dailylang_stale_pp', 'the same with a print to recover: no note, the recovery question is shown'),
+                    ('dailylang_switch', 'unknown language set: menu asks, switch to Czech and back to English without a restart; Czech statistics screen'),
+                    ('dailylang_update', 'after flashing with Czech set: starts in Czech without asking'),
+                    ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, "Text missing" in the menu'),
+                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; the language menu only leads back'),
+                    ('dailylang_stale_pp', 'the same with a print to recover: no note at the start, the note with Yes/No instead of the recovery question'),
                     ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
                     ('dailylang_none', 'no language data: note, then the printer works')):
         if n in runs:

@@ -237,8 +237,6 @@ private:
     bool Elapsed(uint16_t timeout) const;
     void RecordUARTActivity();
     void RecordReceivedByte(uint8_t c);
-    void FormatLastReceivedBytes(char *dst);
-    void FormatLastResponseMsgAndClearLRB(char *dst);
     void LogRequestMsg(const uint8_t *txbuff, uint8_t size);
     void LogError(const char *reason_P);
     void LogResponse();

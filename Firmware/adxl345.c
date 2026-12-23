@@ -24,8 +24,8 @@ static inline void line_low(uint8_t bit) { ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { D
 static inline void line_release(uint8_t bit) { ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { DDRH &= (uint8_t)~bit; } }
 
 // 40 cycles (2.5 us) per half clock; with the code around it SCL is high and low for at least
-// 3.8 us (measured in simavr, prototype/adxl345: ~130 kHz). The high level comes through 4.7 k
-// pull-ups to 3.3 V and up to ~1 m of cable (~100 pF): 0.5 us time constant, so 3.8 us leaves
+// 3.75 us (measured in simavr, prototype/adxl345: ~130 kHz). The high level comes through 4.7 k
+// pull-ups to 3.3 V and up to ~1 m of cable (~100 pF): 0.5 us time constant, so 3.75 us leaves
 // margin to reach the AVR's input high level. The simavr test fails below 3.0 us.
 static inline void half(void) { __builtin_avr_delay_cycles(40); }
 

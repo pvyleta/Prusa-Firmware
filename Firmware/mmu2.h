@@ -144,7 +144,6 @@ public:
 
     /// Issue a Cut command into the MMU
     /// Requires unloaded filament from the printer (obviously)
-    /// @returns false if the operation cannot be performed (Stopped)
     void cut_filament(uint8_t slot, bool enableFullScreenMsg = true);
 
     /// Issue a planned request for statistics data from MMU

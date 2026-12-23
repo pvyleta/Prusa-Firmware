@@ -71,7 +71,7 @@ jobs:
         path: build/*.hex
 
     # A release carries one firmware: the MK3.5ish build (the owner's daily configuration: input shaping, tone
-    # cancelling, ADXL345; all languages, the full-screen texts read from the external flash; no MMU, no farm
+    # cancelling, ADXL345; all languages, read from the external flash; no MMU, no farm
     # mode). No slicer profile: the
     # printer is meant to be used with PrusaSlicer's stock MK3.5 profile (binary G-code off).
     # Same options as the "daily" build in sim-tests.yml and pr-size.yml, keep them in sync.
