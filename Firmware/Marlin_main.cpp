@@ -1397,6 +1397,9 @@ void setup()
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
 
+	// Before the SD card is mounted: sorting its files shows texts.
+	bool lang_ok = lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG));
+
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
 	card.mount();
@@ -1465,7 +1468,6 @@ void setup()
 #endif //DEBUG_XFLASH
 
 //	lang_reset();
-	bool lang_ok = lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG));
 #ifdef XFLASH
 	if (!lang_xfl_match())
 	{
