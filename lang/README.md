@@ -34,10 +34,19 @@ Lower-level tools:
 * ``lang-check.py``: Checks a single po file for screen formatting issues.
 * ``lang-extract.py``: Extract internationalized strings from source files.
 * ``lang-map.py``: Extract and patch the translation symbol map in the firmware.
-* ``lang-build.py``: Build a binary language catalog for a single po file.
+* ``lang-build.py``: Build a binary language catalog for a single po file, or the English one.
 * ``lang-patchsec.py``: Embed a single secondary language catalog in the firmware.
 * ``lib/charset.py``: Tool for converting unicode strings to the lcd font and back.
 * ``lib/FontGen.py``: Tool for generating the font table used by the firmware.
+
+### Printers with external flash (MK3/MK3S)
+
+All languages, English included, are catalogs in the external flash. The selected one is copied to a reserved area of the internal flash; long texts that only full-screen messages use stay in the external flash and are read from there (``_TX()``). The English texts are not part of the firmware image:
+
+* ``PROGMEM_I1``: the text is only in the catalogs. ``lang-build.py`` takes the English text from the firmware's ELF file, for the English catalog and wherever a language has no translation.
+* ``PROGMEM_IB``: the English text is also built into the firmware. Use it for messages that must be readable without a catalog (language selection, errors) and for texts printed to the serial line in English (``_O()``).
+
+These printers need the CMake build (``ninja MK3S_MULTILANG``); ``fw-build.sh`` only supports printers without external flash. The hex file comes with English in the reserved area, so it works right after flashing.
 
 ### Building an internationalized firmware
 

@@ -3659,18 +3659,21 @@ static void lcd_sort_type_set() {
 #endif //SDCARD_SORT_ALPHA
 
 #ifdef TMC2130
-static void lcd_crash_mode_info()
+static void lcd_crash_mode_info_P(const char *msg)
 {
     lcd_home();
-    lcd_puts_P(_T(MSG_CRASH_DET_ONLY_IN_NORMAL));
+    for (char c; (c = msg_rd(msg)) != 0; msg++) lcd_putc(c); // lcd_puts_P for _TX()
     menu_back_if_clicked();
+}
+
+static void lcd_crash_mode_info()
+{
+    lcd_crash_mode_info_P(_TX(MSG_CRASH_DET_ONLY_IN_NORMAL));
 }
 
 static void lcd_crash_mode_info2()
 {
-    lcd_home();
-    lcd_puts_P(_T(MSG_CRASH_DET_STEALTH_FORCE_OFF));
-    menu_back_if_clicked();
+    lcd_crash_mode_info_P(_TX(MSG_CRASH_DET_STEALTH_FORCE_OFF));
 }
 #endif //TMC2130
 
@@ -3738,6 +3741,18 @@ static void menu_setlang(uint8_t lang)
 {
 	if (!lang_select(lang))
 	{
+#ifdef XFLASH
+		if (!lang_xfl_check(lang))
+		{
+			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
+			if (!lang_is_loaded()) // nothing to select from: do not hold the printer in the menu
+			{
+				lcd_return_to_status();
+				return;
+			}
+		}
+		else
+#endif //XFLASH
 		if (lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_COPY_SEL_LANG), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE)
 			lang_boot_update_start(lang);
 		lcd_update_enable(true);
@@ -3753,7 +3768,7 @@ static void lcd_community_language_menu()
 	MENU_BEGIN();
 	uint8_t cnt = lang_get_count();
 	MENU_ITEM_BACK_P(_T(MSG_SELECT_LANGUAGE)); //Back to previous Menu
-	for (uint8_t i = 8; i < cnt; i++) //all community languages
+	for (uint8_t i = 9; i < cnt; i++) //all community languages
 		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(i))))
 		{
 			menu_setlang(i);
@@ -3768,14 +3783,9 @@ static void lcd_language_menu()
 {
 	MENU_BEGIN();
 	if (lang_is_selected()) MENU_ITEM_BACK_P(_T(MSG_SETTINGS)); //
-	if (menu_item_text_P(lang_get_name_by_code(lang_get_code(0)))) //primary language
-	{
-		menu_setlang(0);
-		return;
-	}
 	uint8_t cnt = lang_get_count();
 #ifdef XFLASH
-	if (cnt == 2) //display secondary language in case of clear xflash
+	if (cnt == 2) //clear xflash: only the language in the internal flash
 	{
 		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(1))))
 		{
@@ -3784,8 +3794,13 @@ static void lcd_language_menu()
 		}
 	}
 	else
-		for (uint8_t i = 2; i < 8; i++) //skip seconday language - solved in lang_select (MK3) 'i < 8'  for 7 official languages
+		for (uint8_t i = 2; i < 9; i++) //skip seconday language - solved in lang_select (MK3) 'i < 9'  for 7 official languages, English first
 #else //XFLASH
+	if (menu_item_text_P(lang_get_name_by_code(lang_get_code(0)))) //primary language
+	{
+		menu_setlang(0);
+		return;
+	}
 		for (uint8_t i = 1; i < cnt; i++) //all seconday languages (MK2/25)
 #endif //XFLASH
 			if (menu_item_text_P(lang_get_name_by_code(lang_get_code(i))))
@@ -3960,6 +3975,14 @@ void lcd_wizard() {
 void lcd_language()
 {
 	lcd_update_enable(true);
+#ifdef XFLASH
+	if (!lang_is_loaded() && (lang_get_count() <= 2))
+	{
+		// no catalog in either flash (only the MULTILANG hex has them)
+		lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
+		return;
+	}
+#endif //XFLASH
 	menu_goto(lcd_language_menu, 0, true, true);
 	lcd_timeoutToStatus.stop(); //infinite timeout
 	while ((menu_menu != lcd_status_screen) && (!lang_is_selected()))

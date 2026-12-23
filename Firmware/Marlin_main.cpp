@@ -900,7 +900,8 @@ void update_sec_lang_from_external_flash()
 		uint8_t state = boot_reserved & 0x07;
 		lang_table_header_t header;
 		uint32_t src_addr;
-		if (lang_get_header(lang, &header, &src_addr))
+		// the texts in use are only replaced by a catalog that is complete and belongs to this firmware
+		if (lang_get_header(lang, &header, &src_addr) && (state || lang_xfl_check(lang)))
 		{
 			// only the part before the external flash messages is copied (lang-build.py --xflash)
 			const uint16_t copy_size = lang_xfl_copy_size(src_addr, &header);
@@ -909,26 +910,18 @@ void update_sec_lang_from_external_flash()
 				lcd_print('.');
 			_delay(100);
 			boot_reserved = (boot_reserved & 0xF8) | ((state + 1) & 0x07);
-			if (copy_size > sizeof(_SEC_LANG))
-			{
-				// does not fit the reserved area (catalog of another build): keep the language unchanged
-			}
-			else if ((state * LANGBOOT_BLOCKSIZE) < copy_size)
+			if ((state * LANGBOOT_BLOCKSIZE) < copy_size)
 			{
 				cli();
 				uint16_t size = copy_size - state * LANGBOOT_BLOCKSIZE;
 				if (size > LANGBOOT_BLOCKSIZE) size = LANGBOOT_BLOCKSIZE;
 				xflash_rd_data(src_addr + state * LANGBOOT_BLOCKSIZE, (uint8_t*)LANGBOOT_RAMBUFFER, size);
-				if (state == 0)
-				{
-					//TODO - check header integrity
-				}
 				bootapp_ram2flash(LANGBOOT_RAMBUFFER, _SEC_LANG_TABLE + state * LANGBOOT_BLOCKSIZE, size);
 			}
 			else
 			{
-				//TODO - check sec lang data integrity
-				eeprom_update_byte_notify((unsigned char *)EEPROM_LANG, LANG_ID_SEC);
+				// lang_select() checks the data
+				eeprom_update_byte_notify((unsigned char *)EEPROM_LANG, (header.code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC);
 			}
 		}
 	}
@@ -4275,7 +4268,7 @@ static void gcode_M861_print_pinda_cal_eeprom() {
             mm = ((float)usteps) / cs.axis_steps_per_mm[Z_AXIS];
             SERIAL_PROTOCOL(i - 1);
         } else {
-          SERIAL_PROTOCOLRPGM(MSG_NA);
+          SERIAL_PROTOCOLRPGM(_O(MSG_NA));
         }
         SERIAL_PROTOCOLRPGM(comma_sep);
         SERIAL_PROTOCOL(35 + (i * 5));
