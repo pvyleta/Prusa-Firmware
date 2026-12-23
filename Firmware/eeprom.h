@@ -265,12 +265,14 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | ^           | ^       | ^                                     | 19h 25       | ^                     | Nozzle diameter is: __25 or 0.25mm__              | ^            | ^
 | ^           | ^       | ^                                     | 14h 20       | ^                     | Nozzle diameter is: __20 or 0.20mm__              | ^            | ^
 | ^           | ^       | ^                                     | 1eh 30       | ^                     | Nozzle diameter is: __30 or 0.30mm__              | ^            | ^
+| ^           | ^       | ^                                     | 32h 50       | ^                     | Nozzle diameter is: __50 or 0.50mm__              | ^            | ^
 | 0x0DA5 3493 | uint16  | EEPROM_NOZZLE_DIAMETER_uM             | 9001h        | ff ffh 65535          | Nozzle diameter is: __400um__                     | LCD menu     | D3 Ax0da5 C2
 | ^           | ^       | ^                                     | 5802h        | ^                     | Nozzle diameter is: __600um__                     | ^            | ^
 | ^           | ^       | ^                                     | 2003h        | ^                     | Nozzle diameter is: __800um__                     | ^            | ^
 | ^           | ^       | ^                                     | fa00h        | ^                     | Nozzle diameter is: __250um__                     | ^            | ^
 | ^           | ^       | ^                                     | c800h        | ^                     | Nozzle diameter is: __200um__                     | ^            | ^
 | ^           | ^       | ^                                     | 2c01h        | ^                     | Nozzle diameter is: __300um__                     | ^            | ^
+| ^           | ^       | ^                                     | f401h        | ^                     | Nozzle diameter is: __500um__                     | ^            | ^
 | 0x0DA4 3492 | uint8   | EEPROM_CHECK_MODEL                    | 01h 1        | ffh 255               | Check mode for printer model is: __warn__         | LCD menu     | D3 Ax0da4 C1
 | ^           | ^       | ^                                     | 02h 2        | ^                     | Check mode for printer model is: __strict__       | ^            | ^
 | ^           | ^       | ^                                     | 00h 0        | ^                     | Check mode for printer model is: __none__         | ^            | ^

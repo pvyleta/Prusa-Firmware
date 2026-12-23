@@ -8315,7 +8315,7 @@ void process_commands()
     ### M862 - Print checking <a href="https://reprap.org/wiki/G-code#M862:_Print_checking">M862: Print checking</a>
     Checks the parameters of the printer and gcode and performs compatibility check
 
-      - M862.1 { P<nozzle_diameter> | Q } 0.20/0.25/0.30/0.40/0.60/0.80
+      - M862.1 { P<nozzle_diameter> | Q } 0.20/0.25/0.30/0.40/0.50/0.60/0.80
       - M862.2 { P<model_code> | Q }
       - M862.3 { P"<model_name>" | Q }
       - M862.4 { P<fw_version> | Q }
