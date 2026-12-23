@@ -12,7 +12,7 @@ void MMU2Serial::close() {
 }
 
 int MMU2Serial::read() {
-    return fgetc(uart2io);
+    return uart2_getchar();
 }
 
 void MMU2Serial::flush() {
@@ -21,7 +21,7 @@ void MMU2Serial::flush() {
 
 void MMU2Serial::write(const uint8_t *buffer, size_t size) {
     while(size--){
-        fputc(*buffer, uart2io);
+        uart2_putchar(*buffer);
         ++buffer;
     }
 }

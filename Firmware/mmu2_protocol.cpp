@@ -1,5 +1,8 @@
 /// @file mmu2_protocol.cpp
 #include "mmu2_protocol.h"
+#include <stddef.h>
+#include <string.h>
+#include <avr/pgmspace.h>
 
 // protocol definition
 // command: Q0
@@ -13,6 +16,21 @@
 
 namespace modules {
 namespace protocol {
+
+static uint8_t __attribute__((noinline)) UpdateCRC(uint8_t crc, const void *data, uint8_t size) {
+    for (const uint8_t *p = (const uint8_t *)data; size; --size) {
+        crc = modules::crc::CRC8::CCITT_update(crc, *p++);
+    }
+    return crc;
+}
+
+uint8_t RequestMsg::ComputeCRC8() const {
+    return UpdateCRC(0, this, offsetof(RequestMsg, crc8));
+}
+
+uint8_t ResponseMsg::ComputeCRC8() const {
+    return UpdateCRC(request.ComputeCRC8(), &paramCode, sizeof(paramCode) + sizeof(paramValue));
+}
 
 // decoding automaton
 // states:  input -> transition into state
@@ -128,135 +146,73 @@ DecodeStatus Protocol::DecodeRequest(uint8_t c) {
 
 uint8_t Protocol::EncodeRequest(const RequestMsg &msg, uint8_t *txbuff) {
     txbuff[0] = (uint8_t)msg.code;
-    uint8_t i = 1 + UInt8ToHex(msg.value, txbuff + 1);
-
-    i += AppendCRC(msg.CRC(), txbuff + i);
-
-    txbuff[i] = '\n';
-    ++i;
-    return i;
-    static_assert(7 <= MaxRequestSize(), "Request message length exceeded the maximum size, increase the magic constant in MaxRequestSize()");
-}
-
-uint8_t Protocol::EncodeWriteRequest(uint8_t address, uint16_t value, uint8_t *txbuff) {
-    const RequestMsg msg(RequestMsgCodes::Write, address, value);
-    uint8_t i = BeginEncodeRequest(msg, txbuff);
-    // dump the value
-    i += UInt16ToHex(value, txbuff + i);
-
-    i += AppendCRC(msg.CRC(), txbuff + i);
-
-    txbuff[i] = '\n';
-    ++i;
+    uint8_t i = 1 + UInt16ToHex(msg.value, txbuff + 1);
+    if (msg.code == RequestMsgCodes::Write) {
+        txbuff[i++] = ' ';
+        i += UInt16ToHex(msg.value2, txbuff + i);
+    }
+    txbuff[i++] = '*';
+    i += UInt16ToHex(msg.CRC(), txbuff + i);
+    txbuff[i++] = '\n';
     return i;
 }
 
 DecodeStatus Protocol::DecodeResponse(uint8_t c) {
+    const bool newLine = IsNewLine(c);
+    if (rspState != ResponseStates::RequestCode && rspState != ResponseStates::ParamCode && rspState != ResponseStates::Error && IsHexDigit(c)) {
+        rspNumber = (rspNumber << 4U) | Char2Nibble(c);
+        return DecodeStatus::NeedMoreData;
+    }
     switch (rspState) {
     case ResponseStates::RequestCode:
-        switch (c) {
-        case 'Q':
-        case 'T':
-        case 'L':
-        case 'M':
-        case 'U':
-        case 'X':
-        case 'P':
-        case 'S':
-        case 'B':
-        case 'E':
-        case 'W':
-        case 'K':
-        case 'F':
-        case 'f':
-        case 'H':
-        case 'R':
+        if (newLine) { // skip leading whitespace if any (makes integration with other SW easier/tolerant)
+            return DecodeStatus::NeedMoreData;
+        }
+        if (c && strchr_P(PSTR("QTLMUXPSBEWKFfHR"), c)) {
             responseMsg.request.code = (RequestMsgCodes)c;
-            responseMsg.request.value = 0;
             responseMsg.request.value2 = 0;
-            responseMsg.request.crc8 = 0;
-            rspState = ResponseStates::RequestValue;
-            return DecodeStatus::NeedMoreData;
-        case 0x0a:
-        case 0x0d:
-            // skip leading whitespace if any (makes integration with other SW easier/tolerant)
-            return DecodeStatus::NeedMoreData;
-        default:
-            rspState = ResponseStates::Error;
-            return DecodeStatus::Error;
+            goto next;
         }
+        break;
     case ResponseStates::RequestValue:
-        if (IsHexDigit(c)) {
-            responseMsg.request.value <<= 4U;
-            responseMsg.request.value += Char2Nibble(c);
-            return DecodeStatus::NeedMoreData;
-        } else if (c == ' ') {
-            rspState = ResponseStates::ParamCode;
-            return DecodeStatus::NeedMoreData;
-        } else {
-            rspState = ResponseStates::Error;
-            return DecodeStatus::Error;
+        if (c == ' ') {
+            responseMsg.request.value = rspNumber;
+            goto next;
         }
+        break;
     case ResponseStates::ParamCode:
-        switch (c) {
-        case 'P':
-        case 'E':
-        case 'F':
-        case 'A':
-        case 'R':
-        case 'B':
-            rspState = ResponseStates::ParamValue;
+        if (c && strchr_P(PSTR("PEFARB"), c)) {
             responseMsg.paramCode = (ResponseMsgParamCodes)c;
-            responseMsg.paramValue = 0;
-            return DecodeStatus::NeedMoreData;
-        default:
-            responseMsg.paramCode = ResponseMsgParamCodes::unknown;
-            rspState = ResponseStates::Error;
-            return DecodeStatus::Error;
+            goto next;
         }
+        break;
     case ResponseStates::ParamValue:
-        if (IsHexDigit(c)) {
-            responseMsg.paramValue <<= 4U;
-            responseMsg.paramValue += Char2Nibble(c);
-            return DecodeStatus::NeedMoreData;
-        } else if (IsCRCSeparator(c)) {
-            rspState = ResponseStates::CRC;
-            return DecodeStatus::NeedMoreData;
-        } else {
-            responseMsg.paramCode = ResponseMsgParamCodes::unknown;
-            rspState = ResponseStates::Error;
-            return DecodeStatus::Error;
+        if (IsCRCSeparator(c)) {
+            responseMsg.paramValue = rspNumber;
+            goto next;
         }
+        break;
     case ResponseStates::CRC:
-        if (IsHexDigit(c)) {
-            responseMsg.request.crc8 <<= 4U;
-            responseMsg.request.crc8 += Char2Nibble(c);
-            return DecodeStatus::NeedMoreData;
-        } else if (IsNewLine(c)) {
-            // check CRC at this spot
-            if (responseMsg.request.crc8 != responseMsg.ComputeCRC8()) {
-                // CRC mismatch
-                responseMsg.paramCode = ResponseMsgParamCodes::unknown;
-                rspState = ResponseStates::Error;
-                return DecodeStatus::Error;
-            } else {
-                rspState = ResponseStates::RequestCode;
-                return DecodeStatus::MessageCompleted;
-            }
-        } else {
-            responseMsg.paramCode = ResponseMsgParamCodes::unknown;
-            rspState = ResponseStates::Error;
-            return DecodeStatus::Error;
+        if (newLine && (uint8_t)rspNumber == responseMsg.ComputeCRC8()) {
+            goto complete;
         }
+        break;
     default: //case error:
-        if (IsNewLine(c)) {
-            rspState = ResponseStates::RequestCode;
-            return DecodeStatus::MessageCompleted;
-        } else {
-            responseMsg.paramCode = ResponseMsgParamCodes::unknown;
-            return DecodeStatus::Error;
+        if (newLine) {
+            goto complete;
         }
+        break;
     }
+    responseMsg.paramCode = ResponseMsgParamCodes::unknown;
+    rspState = ResponseStates::Error;
+    return DecodeStatus::Error;
+next:
+    rspNumber = 0;
+    rspState = (ResponseStates)((uint8_t)rspState + 1);
+    return DecodeStatus::NeedMoreData;
+complete:
+    rspState = ResponseStates::RequestCode;
+    return DecodeStatus::MessageCompleted;
 }
 
 uint8_t Protocol::EncodeResponseCmdAR(const RequestMsg &msg, ResponseMsgParamCodes ar, uint8_t *txbuff) {

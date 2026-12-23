@@ -328,21 +328,39 @@ bool __attribute__((noinline)) menu_item_leave(){
     return ((menu_item == menu_line) && menu_clicked && (lcd_encoder == menu_item)) || menu_leaving;
 }
 
-void menu_item_function_P(const char* str, menu_func_t func)
+//! Draws a menu item, true when it was clicked: call the function and then menu_item_done()
+static bool __attribute__((noinline)) menu_item_clicked(const char* str, char number)
 {
 	if (menu_item == menu_line)
 	{
-		if (lcd_draw_update) menu_draw_item_puts_P(' ', str);
+		if (lcd_draw_update)
+		{
+			if (number) menu_draw_item_puts_P(' ', str, number);
+			else menu_draw_item_puts_P(' ', str);
+		}
 		if (menu_clicked && (lcd_encoder == menu_item))
 		{
 			lcd_update_enabled = 0;
-			if (func) func();
-			lcd_update_enabled = 1;
-			menu_item_ret();
-			return;
+			return true;
 		}
 	}
 	menu_item++;
+	return false;
+}
+
+static void menu_item_done()
+{
+	lcd_update_enabled = 1;
+	menu_item_ret();
+}
+
+void menu_item_function_P(const char* str, menu_func_t func)
+{
+	if (menu_item_clicked(str, 0))
+	{
+		if (func) func();
+		menu_item_done();
+	}
 }
 
 //! @brief Menu item function taking single parameter
@@ -356,19 +374,11 @@ void menu_item_function_P(const char* str, menu_func_t func)
 //! @retval 1 Item was clicked
 void menu_item_function_P(const char* str, char number, void (*func)(uint8_t), uint8_t fn_par)
 {
-    if (menu_item == menu_line)
-    {
-        if (lcd_draw_update) menu_draw_item_puts_P(' ', str, number);
-        if (menu_clicked && (lcd_encoder == menu_item))
-        {
-            lcd_update_enabled = 0;
-            if (func) func(fn_par);
-            lcd_update_enabled = 1;
-            menu_item_ret();
-            return;
-        }
-    }
-    menu_item++;
+	if (menu_item_clicked(str, number))
+	{
+		if (func) func(fn_par);
+		menu_item_done();
+	}
 }
 
 void menu_item_toggle_P(const char* str, const char* toggle, menu_func_t func, const uint8_t settings)

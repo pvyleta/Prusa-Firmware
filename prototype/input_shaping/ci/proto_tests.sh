@@ -321,5 +321,12 @@ bf=$(echo "$bf" | grep -v Loaded)
 echo "== bed calibration fit"; echo "$bf"
 echo "" >> "$sum"; echo "Bed calibration fit: $(echo "$bf" | grep '^bed fit:' | head -1)" >> "$sum"
 
+# 16. MMU protocol (Firmware/mmu2_protocol*.cpp) on the PC against a simulated MMU: on a clean line
+#     the same requests, states and log as firmware 3.14, on a disturbed line no memory error, a
+#     damaged reply isn't taken as "accepted" (prototype/mmu2/run.sh).
+mm=$(../mmu2/run.sh 2>&1) || fail=1
+echo "== MMU protocol"; echo "$mm"
+echo "" >> "$sum"; echo "MMU protocol: $(echo "$mm" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

@@ -3,11 +3,9 @@
 #define _UART2_H
 
 #include <inttypes.h>
-#include <stdio.h>
-
-extern FILE _uart2io;
-#define uart2io (&_uart2io)
 
 void uart2_init(uint32_t baudRate);
+void uart2_putchar(uint8_t c);
+int uart2_getchar(); // -1 when nothing has been received
 
 #endif //_UART2_H
