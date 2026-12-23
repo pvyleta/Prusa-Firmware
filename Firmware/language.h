@@ -48,7 +48,11 @@
 #define _I(s) (__extension__({static const char __c[] PROGMEM_I1 = "\xff\xff" s; &__c[0];}))
 #define ISTR(s) "\xff\xff" s
 #define _i(s) lang_get_translation(_I(s))
+#ifdef EXP_XT
+#define _T(s) (s) // looked up when it is printed
+#else
 #define _T(s) lang_get_translation(s)
+#endif
 // Translated string for the full-screen message functions only (lcd_display_message_fullscreen_P
 // and the lcd_show_*_message_*_P functions): on a printer with external flash the result can be a
 // pointer at or above LANG_XVP_BASE, which only lang_xfl_rd() can read. Messages read only through
@@ -185,6 +189,7 @@ extern char lang_xfl_rd(const char* p);
 #ifdef EXP_XT
 #define txt_rd lang_xfl_rd
 extern uint8_t txt_len(const char* p);
+extern uint8_t txt_get(char* d, const char* s, uint8_t n);
 extern void txt_cpy(char* d, const char* s, uint8_t n);
 extern const char* txt_ram(const char* s);
 #endif
@@ -241,10 +246,12 @@ extern void lang_boot_update_start(uint8_t lang);
 #ifdef EXP_XT
 #define TLEN txt_len
 #define TCPY txt_cpy
+#define TCMP(b, s) strcmp(b, txt_ram(s))
 #define _TR(s) txt_ram(_T(s))
 #else
 #define TLEN strlen_P
 #define TCPY strncpy_P
+#define TCMP strcmp_P
 #define _TR(s) _T(s)
 #endif
 #endif //LANGUAGE_H

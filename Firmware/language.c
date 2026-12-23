@@ -4,6 +4,8 @@
 #include <avr/io.h>
 #include <avr/eeprom.h>
 #include "bootapp.h"
+#include <string.h>
+#include <stdbool.h>
 
 #include "Configuration.h"
 #include "pins.h"
@@ -66,7 +68,7 @@ static uint32_t xt_addr; static uint16_t xt_count;
 static uint16_t xt_w(uint16_t off) { uint16_t w; XFLASH_SPI_ENTER(); xflash_rd_data(xt_addr + off, (uint8_t*)&w, 2); return w; }
 static uint16_t lang_get_offset(const char* s)
 {
-	if (!xt_addr) return 0;
+	if (!xt_count) return 0;
 	uint16_t id;
 	if ((uint16_t)s < LANG_EXT_BASE) id = pgm_read_word((const uint16_t*)s);
 	else {
@@ -81,25 +83,42 @@ static uint16_t lang_get_offset(const char* s)
 	}
 	return xt_w(16 + 2 * id);
 }
+extern const char __loc_pri_start[], __loc_pri_end[];
+// where the text of s is: an address in the external flash (>= LANG_XVP_BASE) or in the internal flash
 const char* lang_get_translation(const char* s)
 {
+	if ((uint16_t)s >= LANG_XVP_BASE) return s; // done before
+	const bool ib = (s >= __loc_pri_start) && (s < __loc_pri_end);
+	if (!ib && (uint16_t)s < LANG_EXT_BASE) return s; // not a translated text
 	uint16_t ui = lang_get_offset(s);
 	if (ui) return (const char*)(LANG_XVP_BASE + ui);
-	if ((uint16_t)s < LANG_EXT_BASE) return s + 2;
-	return MSG_TEXT_MISSING;
+	return ib ? s + 2 : MSG_TEXT_MISSING;
 }
 const char* lang_get_translation_x(const char* s)
 {
 	const char* t = lang_get_translation(s);
 	return (t == MSG_TEXT_MISSING) ? MSG_LANG_MISMATCH : t;
 }
-uint8_t txt_len(const char* p) { uint8_t n = 0; while (txt_rd(p++)) n++; return n; }
-void txt_cpy(char* d, const char* s, uint8_t n) { while (n-- && (*d++ = txt_rd(s++))) {} }
+// The first n characters of text s to d, always terminated (d has n + 1 bytes). Returns their number.
+uint8_t txt_get(char* d, const char* s, uint8_t n)
+{
+	s = lang_get_translation(s);
+	d[n] = 0;
+	if ((uint16_t)s >= LANG_XVP_BASE)
+	{
+		XFLASH_SPI_ENTER();
+		xflash_rd_data(xt_addr + ((uint16_t)s - LANG_XVP_BASE), (uint8_t*)d, n);
+	}
+	else strncpy_P(d, s, n);
+	return strlen(d);
+}
+uint8_t txt_len(const char* p) { char b[21]; return txt_get(b, p, 20); }
+void txt_cpy(char* d, const char* s, uint8_t n) { char b[21]; txt_get(b, s, 20); strncpy(d, b, n); }
 const char* txt_ram(const char* s)
 {
-	static char buf[3][21]; static uint8_t k;
-	if (++k > 2) k = 0;
-	txt_cpy(buf[k], s, 20);
+	static char buf[4][21]; static uint8_t k;
+	k = (k + 1) & 3;
+	txt_get(buf[k], s, 20);
 	return buf[k];
 }
 #else
@@ -200,12 +219,12 @@ static uint8_t lang_find(uint16_t code)
 		if (h.code == code) { xt_addr = addr; xt_count = h.count; return 1; }
 	return 0;
 }
-uint8_t lang_is_loaded(void) { return xt_addr != 0; }
+uint8_t lang_is_loaded(void) { return xt_count != 0; }
 uint8_t lang_xfl_check(uint8_t lang) { return lang >= 2; }
-uint8_t lang_xfl_match(void) { return xt_addr || (lang_get_count() > 2); }
+uint8_t lang_xfl_match(void) { return xt_count || (lang_get_count() > 2); }
 uint8_t lang_select(uint8_t lang)
 {
-	const uint16_t code = (lang < 2) ? eeprom_read_word((uint16_t*)EEPROM_LANG_CODE) : lang_get_code(lang);
+	const uint16_t code = (lang == LANG_ID_PRI) ? LANG_CODE_EN : (lang == LANG_ID_SEC) ? eeprom_read_word((uint16_t*)EEPROM_LANG_CODE) : lang_get_code(lang);
 	if (!lang_find(code)) { lang_find(LANG_CODE_EN); return 0; }
 	lang_selected = (code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC;
 	eeprom_update_byte((unsigned char*)EEPROM_LANG, lang_selected);

@@ -5,6 +5,9 @@
 
 #include "temperature.h"
 #include "ultralcd.h"
+#ifdef EXP_BENCH
+uint32_t bench_idle, bench_draw; uint16_t bench_ms;
+#endif
 #include "Marlin.h"
 #include "language.h"
 #include "cardreader.h"
@@ -614,7 +617,7 @@ void lcdui_print_status_line(void) {
             break;
         case CustomMsg::TempCal: // PINDA temp calibration in progress
             lcd_set_cursor(0, 3);
-            lcd_printf_P(PSTR("%-12.12S%-d/6"), _TR(MSG_PINDA_CALIBRATION), custom_message_state);
+            lcd_printf_P(PSTR("%-12.12s%-d/6"), _TR(MSG_PINDA_CALIBRATION), custom_message_state);
             break;
         case CustomMsg::TempCompPreheat:              // temp compensation preheat
             lcd_puts_at_P(0, 3, _T(MSG_PINDA_PREHEAT));
@@ -1117,7 +1120,7 @@ void lcd_menu_extruder_info()                     // NOT static due to using ins
 
     lcd_timeoutToStatus.stop(); //infinite timeout
     lcd_home();
-	lcd_printf_P(PSTR("%-15.15S%-5d\n" "%-15.15S%-5d\n"), _TR(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _TR(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
+	lcd_printf_P(PSTR("%-15.15s%-5d\n" "%-15.15s%-5d\n"), _TR(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _TR(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
     menu_back_if_clicked();
 }
 
@@ -1159,9 +1162,9 @@ static void lcd_menu_fails_stats_mmu_print() {
     lcd_timeoutToStatus.stop(); //infinite timeout
     lcd_home();
     lcd_printf_P(
-        PSTR("%S\n"
-             " %-16.16S%-3d\n"
-             " %-16.16S%-3d"
+        PSTR("%s\n"
+             " %-16.16s%-3d\n"
+             " %-16.16s%-3d"
         ),
         _TR(MSG_LAST_PRINT_FAILURES),
         _TR(MSG_MMU_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_FAIL) ),
@@ -1183,10 +1186,10 @@ static void lcd_menu_fails_stats_mmu_total() {
     lcd_timeoutToStatus.stop(); //infinite timeout
     lcd_home();
     lcd_printf_P(
-        PSTR("%S\n"
-             " %-16.16S%-3d\n"
-             " %-16.16S%-3d\n"
-             " %-16.16S%-3d"
+        PSTR("%s\n"
+             " %-16.16s%-3d\n"
+             " %-16.16s%-3d\n"
+             " %-16.16s%-3d"
         ),
         _TR(MSG_TOTAL_FAILURES),
         _TR(MSG_MMU_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_FAIL_TOT) ),
@@ -1225,7 +1228,7 @@ static void lcd_menu_toolchange_stats_mmu_total()
 }
 
 #if defined(TMC2130) && defined(FILAMENT_SENSOR)
-static const char failStatsFmt[] PROGMEM = "%S\n" " %-16.16S%-3d\n" " %-16.16S%-3d\n" " %-7.7SX %-3d  Y %-3d";
+static const char failStatsFmt[] PROGMEM = "%s\n" " %-16.16s%-3d\n" " %-16.16s%-3d\n" " %-7.7sX %-3d  Y %-3d";
 
 //! @brief Show Total Failures Statistics MMU
 //!
@@ -1303,7 +1306,7 @@ static void lcd_menu_fails_stats()
 }
 
 #elif defined(FILAMENT_SENSOR)
-static const char failStatsFmt[] PROGMEM = "%S\n" " %-16.16S%-3d\n" "%S\n" " %-16.16S%-3d\n";
+static const char failStatsFmt[] PROGMEM = "%s\n" " %-16.16s%-3d\n" "%s\n" " %-16.16s%-3d\n";
 //!
 //! @brief Print last print and total filament run outs
 //!
@@ -1455,7 +1458,7 @@ static void lcd_menu_voltages()
 static void lcd_menu_belt_status()
 {
 	lcd_home();
-    lcd_printf_P(PSTR("%S\n" " X %d\n" " Y %d"), _TR(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
+    lcd_printf_P(PSTR("%s\n" " X %d\n" " Y %d"), _TR(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
     menu_back_if_clicked();
 }
 #endif //TMC2130
@@ -2381,9 +2384,9 @@ void lcd_menu_statistics()
 
         lcd_home();
 		lcd_printf_P(_N(
-			"%S:\n"
+			"%s:\n"
 			"%18.2fm \n"
-			"%S:\n"
+			"%s:\n"
 			"%10ldh %02dm %02ds"
 		    ),
             _TR(MSG_FILAMENT_USED), _met,
@@ -2403,9 +2406,9 @@ void lcd_menu_statistics()
 
 		lcd_home();
 		lcd_printf_P(_N(
-			"%S:\n"
+			"%s:\n"
 			"%18.2fm \n"
-			"%S:\n"
+			"%s:\n"
 			"%10ldd %02dh %02dm"
             ),
             _TR(MSG_TOTAL_FILAMENT), _filament_m,
@@ -2510,10 +2513,10 @@ static void lcd_menu_xyz_y_min()
     count_xyz_details(distanceMin);
 	lcd_home();
 	lcd_printf_P(_N(
-	  "%S\n"
-	  "%S\n"
-	  "%S:\n"
-	  "%S:"
+	  "%s\n"
+	  "%s\n"
+	  "%s:\n"
+	  "%s:"
 	 ),
 	 _TR(MSG_Y_DIST_FROM_MIN),
 	 STR_SEPARATOR,
@@ -2553,10 +2556,10 @@ static void lcd_menu_xyz_skew()
     float angleDiff = eeprom_read_float((float*)(EEPROM_XYZ_CAL_SKEW));
 	lcd_home();
 	lcd_printf_P(_N(
-	  "%-14.14S:\n"
-	  "%S\n"
-	  "%-14.14S:%3.2f" LCD_STR_DEGREE "\n"
-	  "%-14.14S:%3.2f" LCD_STR_DEGREE
+	  "%-14.14s:\n"
+	  "%s\n"
+	  "%-14.14s:%3.2f" LCD_STR_DEGREE "\n"
+	  "%-14.14s:%3.2f" LCD_STR_DEGREE
 	 ),
 	 _TR(MSG_MEASURED_SKEW),
 	 STR_SEPARATOR,
@@ -3171,6 +3174,9 @@ static inline bool pgm_is_interpunction(const char *c_addr)
  */
 static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
 {
+#ifdef EXP_XT
+    msg = lang_get_translation_x(msg);
+#endif
     const char *msgend = msg;
     bool multi_screen = false;
     lcd_frame_start();
@@ -5885,7 +5891,7 @@ static void lcd_cancel_object_menu() {
     MENU_BEGIN();
     MENU_ITEM_BACK_P(_T(MSG_BACK));
     for (uint8_t i = 0; i < co_count; i++) {
-        sprintf_P(label, PSTR("%u %.7S"), i + 1, _TR(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
+        sprintf_P(label, PSTR("%u %.7s"), i + 1, _TR(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
         menu_item_toggle_P(_T(MSG_OBJECT), label, lcd_cancel_object_toggle, 0x00);
     }
     MENU_END();
@@ -7650,7 +7656,7 @@ void lcd_setalertstatus_(const char* message, uint8_t severity, bool progmem)
 {
     if (lcd_message_check(severity)) {
         bool same = !(progmem?
-            strcmp_P(lcd_status_message, message):
+            TCMP(lcd_status_message, message):
             strcmp(lcd_status_message, message));
         lcd_status_message_timeout.start();
         lcd_status_message_level = severity;
@@ -7803,7 +7809,14 @@ void menu_lcd_lcdupdate_func(void)
             lcd_frame_start();
 		}
 
+#ifdef EXP_BENCH
+		{ TCCR3A = 0; TCCR3B = _BV(CS31); const uint8_t dr = lcd_draw_update; cli(); const uint16_t c0 = TCNT3; sei(); const uint32_t m0 = _millis();
+		  (*menu_menu)(); cli(); const uint16_t c = TCNT3 - c0; sei(); const uint16_t ms = _millis() - m0;
+		  const uint32_t t = (uint32_t)c / 2 + (ms > 40 ? 1000000UL : 0);
+		  if (!dr) { if (t > bench_idle) bench_idle = t; } else if (t > bench_draw) { bench_draw = t; bench_ms = ms; } }
+#else
 		(*menu_menu)();
+#endif
 
 		if (z_menu_expired() || other_menu_expired())
 		{

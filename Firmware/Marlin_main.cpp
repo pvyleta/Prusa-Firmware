@@ -2065,7 +2065,7 @@ static void gcode_M957() {
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
-            lcd_printf_P(PSTR("%S %.0f g\n%S"), _TR(MSG_BED_CARRIAGE), (double)m, _TR(MSG_SAVE));
+            lcd_printf_P(PSTR("%s %.0f g\n%s"), _TR(MSG_BED_CARRIAGE), (double)m, _TR(MSG_SAVE));
             if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
                 fts_carriage_g = (uint16_t)m;
                 fts_shaper_store();
@@ -2077,8 +2077,8 @@ static void gcode_M957() {
     // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
     bool odd = false;
     for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
-        odd ? _TR(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%s%S%s"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _TR(MSG_RES_CHECK_BELTS) : "", odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
@@ -5099,7 +5099,7 @@ void process_commands()
 
             find_bed_induction_sensor_point_z(-10.f, 3);
 
-			printf_P(_N("%S X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
+			printf_P(_N("%s X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
 
             clean_up_after_endstop_move(l_feedmultiply);
             homing_flag = false;
@@ -8554,6 +8554,9 @@ void process_commands()
 
         M955
     */
+#ifdef EXP_BENCH
+    case 959: { extern uint32_t bench_idle, bench_draw; extern uint16_t bench_ms; printf_P(PSTR("BENCH idle %lu us draw %lu us (%u ms)\n"), bench_idle, bench_draw, bench_ms); bench_idle = bench_draw = 0; } break;
+#endif
     case 955:
         gcode_M955();
     break;

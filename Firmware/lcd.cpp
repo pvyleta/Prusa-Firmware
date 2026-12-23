@@ -343,7 +343,14 @@ int lcd_putc_at(uint8_t c, uint8_t r, char ch)
 }
 
 #ifdef EXP_XT
-static int txt_puts(const char* s) { char c; while ((c = txt_rd(s++))) lcd_putc(c); return 0; }
+static int txt_puts(const char* s)
+{
+	s = lang_get_translation(s);
+	if ((uint16_t)s < LANG_XVP_BASE) return fputs_P(s, lcdout);
+	char b[21]; uint8_t n;
+	do { n = txt_get(b, s, 20); fputs(b, lcdout); s += 20; } while (n == 20);
+	return 0;
+}
 #define FPUTS(s) txt_puts(s)
 #else
 #define FPUTS(s) fputs_P(s, lcdout)
@@ -392,7 +399,8 @@ uint8_t lcd_print_pad(const char* s, uint8_t len)
 uint8_t lcd_print_pad_P(const char* s, uint8_t len)
 {
 #ifdef EXP_XT
-    while (len && txt_rd(s)) { lcd_write(txt_rd(s++));
+    char b[21]; txt_get(b, s, 20); s = b;
+    while (len && *s) { lcd_write(*(s++));
 #else
     while (len && pgm_read_byte(s)) {
         lcd_write(pgm_read_byte(s++));
