@@ -20,23 +20,29 @@ def load(f):
 
 class X:
     def __init__(s, port):
-        s.p = serial.Serial(port, 115200, timeout=2)
+        # The timeout must never change while the port is open: pyserial then sets the line coding again
+        # (SetCommState on Windows), the printer's USB chip restarts its UART, and bytes get lost or made up.
+        s.p = serial.Serial(port, 115200, timeout=.05)
         try: s.p.dtr = False; s.p.rts = False; time.sleep(.1); s.p.reset_input_buffer(); s.p.dtr = True; s.p.rts = True
         except OSError: pass  # a pty (simulator)
-        s.p.timeout = .05; buf = b''; end = time.time() + 15
+        buf = b''; end = time.time() + 15
         while b'start\n' not in buf:
             if time.time() > end: sys.exit('no "start" from the firmware: %r' % buf[-80:])
             buf += s.p.read(64)
-        s.p.write(b'w25x20cl_enter\n'); s.p.timeout = 3; buf = b''
+        s.p.write(b'w25x20cl_enter\n'); buf = b''
         while b'w25x20cl_cfm\n' not in buf:
-            c = s.p.read(1)
+            c = s.get(1)
             if not c: sys.exit('no answer from the loader: %r' % buf[-80:])
             buf += c
         s.ext = None; s.cmd(b'P')
         sig = s.cmd(b'u', 3); print('signature', sig.hex())
         if sig != b'\x1e\x98\x01' and sig != b'\x09\x08\x07': sys.exit('unexpected signature')
+    def get(s, n, t=3):
+        r, end = b'', time.time() + t
+        while len(r) < n and time.time() < end: r += s.p.read(n - len(r))
+        return r
     def cmd(s, c, n=0):
-        s.p.write(c + b' '); r = s.p.read(n + 2)
+        s.p.write(c + b' '); r = s.get(n + 2)
         if len(r) != n + 2 or r[0] != 0x14 or r[-1] != 0x10: sys.exit('loader answered %r to %r' % (r[:8], c[:8]))
         return r[1:-1]
     def addr(s, a):
