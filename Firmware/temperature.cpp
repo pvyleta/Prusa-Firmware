@@ -1669,12 +1669,12 @@ void temp_mgr_init()
 #error HOTEND_FAN_FF needs THERMAL_MODEL and FAN_SOFT_PWM, and does not work with PonM
 #endif
 // Heater output (0-255) for the heat the print fan takes away at its commanded speed, relative to the fan
-// off, by the thermal model calibrated on this printer. 0 with the fan off, with the model off (so also while
-// its fan losses are calibrated) and with the default losses, which may not fit the hotend.
+// off, by the thermal model calibrated on this printer. 0 with the fan off, with the model off or being
+// calibrated (its fan losses change then) and with the default losses, which may not fit the hotend.
 extern float current_temperature_ambient_isr;
 static float fan_feed_forward(const int target)
 {
-    if(!thermal_model::enabled) return 0;
+    if(!thermal_model::enabled || menu_is_blocked(MENU_BLOCK_THERMAL_MODEL_AUTOTUNE)) return 0;
     // not soft_pwm_fan: the fan check runs the fan at full speed for a moment every few seconds
     const uint8_t fan = (fan_measuring ? fanSpeedBckp : fanSpeedSoftPwm) >> (8 - FAN_SOFT_PWM_BITS);
     if(!fan) return 0;
