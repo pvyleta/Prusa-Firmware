@@ -12,6 +12,7 @@
 #ifdef XFLASH
 #include "xflash.h"
 #include "xflash_layout.h"
+#include "bglend.h"
 #endif //XFLASH
 
 // Currently active language selection.
@@ -438,9 +439,15 @@ void txt_cpy(char* d, const char* s, uint8_t n)
 	strncpy(d, b, n);
 }
 
+BG_LEND static char txt_ram_buf[4][TXT_LEN + 1];
+#ifdef BGCODE
+// filled anew by every txt_ram() call: idle while the converter runs
+void lang_bg_lend(bg_lend_fn f) { f(txt_ram_buf, sizeof(txt_ram_buf), BG_IDLE); }
+#endif
+
 const char* txt_ram(const char* s)
 {
-	static char buf[4][TXT_LEN + 1];
+	char (*const buf)[TXT_LEN + 1] = txt_ram_buf;
 	static uint8_t k;
 	k = (k + 1) & 3;
 	txt_get(buf[k], s, TXT_LEN);

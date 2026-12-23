@@ -17,7 +17,8 @@ typedef void (*bg_lend_fn)(const void *p, unsigned n, unsigned char kind);
 #ifdef __cplusplus
 extern "C" {
 #endif
-void fts_bg_lend(bg_lend_fn f); // fts_core.c, the shaper's delay lines and queue (pipeline empty)
+void fts_bg_lend(bg_lend_fn f);  // fts_core.c, the shaper's delay lines and queue (pipeline empty)
+void lang_bg_lend(bg_lend_fn f); // language.c, txt_ram()'s buffers
 #ifdef __cplusplus
 }
 #endif

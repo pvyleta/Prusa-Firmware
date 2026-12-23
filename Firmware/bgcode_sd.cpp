@@ -256,6 +256,7 @@ static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool
         }
     }
     if (overlaps(lo, hi, &mbl, sizeof(mbl))) s_rebuild |= REB_MBL, idle(&mbl, &mbl + 1);
+    lang_bg_lend(lend);
 #ifdef FTS_STEPPER
     st_bg_lend(lend);
 #endif
