@@ -144,11 +144,13 @@ static uint32_t in_u32() { uint32_t v = in_u16(); return v | ((uint32_t)in_u16()
 // Port of libbgcode MeatPack::unbinarize(), state is per G-code block like there.
 static const uint16_t TBUF = 64;
 BG_STATE uint8_t *s_tp, *s_tbuf, *s_tend; // text staging: ram.out, or a small buffer on convert()'s stack
+#if BG_GENERIC
 BG_STATE uint8_t s_last;         // last text byte of this block, 0 = none yet
 BG_STATE bool s_add_space;
 BG_STATE bool mp_packing, mp_nospace, mp_cmd_active;
 BG_STATE uint8_t mp_char_buf, mp_cmd_count, mp_full_char_queue;
 BG_STATE uint16_t s_enc;
+#endif
 
 static bool text_flush() {
     uint16_t n = s_tp - s_tbuf;
@@ -158,6 +160,7 @@ static bool text_flush() {
     return io_out_write(s_tbuf, n);
 }
 
+#if BG_GENERIC
 static void __attribute__((noinline)) text_full() {
     if (!text_flush()) s_err = true;
 }
@@ -190,7 +193,9 @@ BG_INLINE void text_char(uint8_t c) {
     text_put(c);
 }
 
+#endif
 static const char mp_tbl[16] PROGMEM = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ', '\n', 'G', 'X', 0};
+#if BG_GENERIC
 
 BG_INLINE uint8_t mp_get_char(uint8_t c) {
     if (c == 0x0B && mp_nospace) return 'E';
@@ -255,8 +260,10 @@ static void __attribute__((noinline)) mp_byte(uint8_t c) {
     }
 }
 
+#endif
 // ---- heatshrink -> ring (+ temp file) -> MeatPack -----------------------------------------------------
 BG_STATE uint32_t s_cleft;   // compressed bytes left in the block
+#if BG_GENERIC
 BG_STATE uint8_t s_wslot;    // ring slot being written
 BG_STATE uint16_t s_oblk;    // temp block being written (= complete blocks so far)
 
@@ -397,6 +404,7 @@ static Result decode_block(uint32_t us, uint32_t cs, uint16_t comp, uint16_t enc
     if (s_err) return ERR_READ;
     return OK; // text stays in the buffer for the next block; convert() flushes the rest
 }
+#endif // BG_GENERIC
 
 // ---- fast path: whole 4 KB window in RAM (8 slots), heatshrink 12/4 + MeatPackComments --------------
 // Two stages with few live variables each, so they stay in registers: hs_fill() decodes heatshrink into the
@@ -633,6 +641,119 @@ static bool __attribute__((noinline)) out_flush() {
     return true;
 }
 
+#ifdef __AVR__
+// One text byte with libbgcode's space re-insertion (the bytes bg_mp_run leaves: commands, packing off, the
+// end of the output buffer).
+static bool tput(uint8_t c) {
+    *f.tp++ = c;
+    if (f.tp == s_tend) {
+        if (!out_flush()) return false;
+        f.tp = s_tbuf;
+    }
+    return true;
+}
+static bool tchar(uint8_t c) {
+    const uint8_t k = c < 128 ? pgm_read_byte(&tclass[c]) : (uint8_t)TC_PLAIN;
+    if (k == TC_NL) {
+        f.add_space = 0;
+        const uint8_t was = f.nl;
+        f.nl = 1;
+        return was == 1 || tput('\n');
+    }
+    if (k == TC_SP) f.add_space = 0;
+    else if (k == TC_G && f.nl != 2) f.add_space = 1;
+    else if (k != TC_PLAIN && f.add_space && !tput(' ')) return false;
+    f.nl = 2;
+    return tput(c);
+}
+static bool mp_data(uint8_t r) {
+    if (!f.packing) return tchar(r);
+    if (f.fq) {
+        if (!tchar(r)) return false;
+        if (f.cbuf) {
+            const uint8_t b = f.cbuf;
+            f.cbuf = 0;
+            if (!tchar(b)) return false;
+        }
+        --f.fq;
+        return true;
+    }
+    if ((r & 0x0F) == 0x0F) {
+        ++f.fq;
+        if ((r & 0xF0) == 0xF0) ++f.fq;
+        else f.cbuf = pgm_read_byte(&f.tbl[r >> 4]);
+        return true;
+    }
+    const uint8_t c0 = pgm_read_byte(&f.tbl[r & 0x0F]);
+    if (!tchar(c0)) return false;
+    if (c0 == '\n') return true;
+    if ((r & 0xF0) == 0xF0) {
+        ++f.fq;
+        return true;
+    }
+    return tchar(pgm_read_byte(&f.tbl[r >> 4]));
+}
+// one MeatPacked byte through the whole state machine (a port of libbgcode MeatPack::unbinarize())
+static bool __attribute__((noinline)) mp_slow(uint8_t c) {
+    if (c == 0xFF) {
+        if (f.cmd_count) {
+            f.cmd_active = 1;
+            f.cmd_count = 0;
+        } else f.cmd_count = 1;
+        return true;
+    }
+    if (f.cmd_active) {
+        if (c == 251) f.packing = 1;
+        else if (c == 250 || c == 249) f.packing = 0;
+        else if (c == 247) f.tbl = mp_tbl_e;
+        else if (c == 246) f.tbl = mp_tbl;
+        f.cmd_active = 0;
+        return true;
+    }
+    if (f.cmd_count) { // a lone 0xFF before c is data
+        f.cmd_count = 0;
+        if (!mp_data(0xFF)) return false;
+    }
+    return mp_data(c);
+}
+// MeatPacked bytes p..end -> text: bg_mp_run while packing is on and no command is pending, else mp_slow()
+static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
+    while (p != end) {
+        if (f.packing && !f.cmd_active && !f.cmd_count && s_tend - f.tp >= 4) {
+            MpState ms = {p, end, f.tp, s_tend, f.tbl, f.nl, f.add_space, f.fq, f.cbuf};
+            bg_mp_run(&ms);
+            p = ms.p;
+            f.tp = ms.tp;
+            f.nl = ms.nl;
+            f.add_space = ms.add_space;
+            f.fq = ms.fq;
+            f.cbuf = ms.cbuf;
+            if (p == end) break;
+        } else if (!f.packing && !f.cmd_active && !f.cmd_count) { // comments: plain text up to a space or '\n'
+            uint8_t *tp = f.tp;
+            uint16_t n = s_tend - tp;
+            if ((uint16_t)(end - p) < n) n = end - p;
+            for (; n; --n) {
+                const uint8_t c = *p;
+                if (c >= 128 || pgm_read_byte(&tclass[c]) != TC_PLAIN) break;
+                *tp++ = c;
+                ++p;
+            }
+            if (tp != f.tp) {
+                f.nl = 2;
+                f.tp = tp;
+                if (tp == s_tend) {
+                    if (!out_flush()) return false;
+                    f.tp = s_tbuf;
+                }
+                continue;
+            }
+        }
+        if (!mp_slow(*p++)) return false;
+    }
+    return true;
+}
+#else
 // MeatPacked bytes p..end -> text. Fast path: packing on, no command pending; every other case goes through
 // the full port of mp_byte()/mp_rx() below it.
 static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
@@ -703,6 +824,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
         }
 #endif
         uint8_t c = *p++;
+#ifndef __AVR__ // on the AVR bg_mp_run does this; the few bytes it leaves go through the state machine below
         if (!slow && c != 0xFF) {
             if (fq) {
                 TCHAR(c);
@@ -726,6 +848,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
             else NIB(hi);
             continue;
         }
+#endif
         // 0xFF, commands, packing off: the full state machine
         if (c == 0xFF) {
             if (f.cmd_count) {
@@ -785,6 +908,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
     f.cbuf = cbuf;
     return true;
 }
+#endif
 
 static Result decode_fast(uint32_t us, uint32_t cs) {
     memset(&f, 0, sizeof(f));
@@ -814,6 +938,7 @@ static Result decode_fast(uint32_t us, uint32_t cs) {
 }
 // ---- file walk ----------------------------------------------------------------------------------------
 static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats);
+#if BG_GENERIC
 // without ram.out: a small text buffer on the stack (only then, so that conversion mode's stack stays small)
 static __attribute__((noinline)) Result convert_tbuf(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
                                                      Stats *stats) {
@@ -822,12 +947,17 @@ static __attribute__((noinline)) Result convert_tbuf(const Ram &ram, uint32_t in
     s_tend = tbuf + TBUF;
     return convert_run(ram, in_size, tmp_blocks, stats);
 }
+#endif
 Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats) {
     s_ram = &ram;
     s_st = stats;
     memset(stats, 0, sizeof(*stats));
     s_in_size = in_size;
+#if BG_GENERIC
     if (!ram.out) return convert_tbuf(ram, in_size, tmp_blocks, stats);
+#else
+    if (!ram.out || ram.nslots != MAX_SLOTS) return ERR_UNSUPPORTED;
+#endif
     s_tbuf = s_tp = ram.out;
     s_tend = ram.out + ram.out_size;
     return convert_run(ram, in_size, tmp_blocks, stats);
@@ -865,12 +995,18 @@ static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
         }
         uint16_t enc = in_u16();
         s_crc_end = cks ? in_pos() + cs : 0;
+#if BG_GENERIC
         if (comp != COMP_NONE && comp != COMP_HS_11_4 && comp != COMP_HS_12_4) return ERR_UNSUPPORTED;
         if (enc > ENC_MEATPACK_COMMENTS) return ERR_UNSUPPORTED;
         if (us > (uint32_t)tmp_blocks * 512) return ERR_UNSUPPORTED;
         Result r = ram.out && ram.nslots == 8 && comp == COMP_HS_12_4 && enc == ENC_MEATPACK_COMMENTS
                        ? decode_fast(us, cs)
                        : decode_block(us, cs, comp, enc);
+#else
+        (void)tmp_blocks;
+        if (comp != COMP_HS_12_4 || enc != ENC_MEATPACK_COMMENTS) return ERR_UNSUPPORTED; // PrusaSlicer's default
+        Result r = decode_fast(us, cs);
+#endif
         if (r != OK) return r;
         s_crc_end = 0;
         if (cks) {

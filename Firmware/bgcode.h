@@ -8,6 +8,17 @@
 #pragma once
 #include <stdint.h>
 
+// BG_GENERIC 1: also the general decoder (any heatshrink / MeatPack combination, a 2..7 slot window with the
+// rest of it in a temp file). 0 (firmware default): only PrusaSlicer's format (heatshrink 12/4 + MeatPack with
+// comments) with the whole 4 KB window in RAM; anything else is ERR_UNSUPPORTED.
+#ifndef BG_GENERIC
+#ifdef __AVR__
+#define BG_GENERIC 0
+#else
+#define BG_GENERIC 1
+#endif
+#endif
+
 namespace bgcode {
 
 enum Result : uint8_t {

@@ -35,6 +35,10 @@ static bool s_lent BG_NOINIT;                 // conversion mode: interrupts and
 // writes that return while the card still programs the block
 static bool s_in_raw BG_NOINIT, s_out_raw BG_NOINIT;
 static uint32_t s_in_bgn BG_NOINIT, s_out_blk BG_NOINIT, s_out_end BG_NOINIT, s_out_bytes BG_NOINIT;
+#ifndef BG_DIAG
+#define BG_DIAG 0 // 1: timing and RAM details over serial (prototype/bgcode, printer timing test)
+#endif
+#if BG_DIAG
 static uint32_t s_t[5] BG_NOINIT; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
 // GPIOR0 tags the code running for MK404's cycle profile (prototype/bgcode/mk404-prof.patch):
 // 1 decoder, 2 input reads, 3 temp writes, 4 back-reference reads, 6 output, 7 keepalive.
@@ -45,6 +49,9 @@ struct Tm {
     Tm(uint8_t k) : k(k), tag(GPIOR0), t0(_millis()) { GPIOR0 = k + 2; }
     ~Tm() { s_t[k] += _millis() - t0; GPIOR0 = tag; }
 };
+#else
+struct Tm { Tm(uint8_t) {} };
+#endif
 
 static uint16_t s_hi; // top of the lent block: the converter's stack must stay above it
 static bool s_stack_bad;
@@ -54,13 +61,13 @@ static bool s_stack_bad;
 enum { STACK_GUARD = 16, GUARD_BYTE = 0xA5 };
 // conversion mode: the lent block lies right below the converter's stack. The STACK_GUARD bytes above it are
 // painted; if the stack ever reaches them, the conversion stops (and the lent RAM is restored as usual).
-static bool stack_ok() {
+static bool __attribute__((noinline)) stack_ok() {
     if (SP < s_hi + STACK_GUARD) s_stack_bad = true;
     for (uint8_t i = 0; i < STACK_GUARD; ++i)
         if (((volatile uint8_t *)s_hi)[i] != GUARD_BYTE) s_stack_bad = true;
     return !s_stack_bad;
 }
-static bool keepalive() {
+static bool __attribute__((noinline)) keepalive() {
     if (s_lent) {
         wdt_reset(); // nothing else runs in conversion mode
         return stack_ok();
@@ -95,6 +102,7 @@ bool io_in_read(uint32_t block, uint8_t *dst) {
     if (s_in->curPosition() != pos && !s_in->seekSet(pos)) return false;
     return s_in->read(dst, 512) > 0;
 }
+#if BG_GENERIC
 bool io_tmp_write(uint16_t block, const uint8_t *src) {
     Tm tm(1);
     return s_card->writeBlock(s_tmp_bgn + block, src);
@@ -103,6 +111,7 @@ bool io_tmp_peek(uint16_t block, uint16_t off, uint8_t n, uint8_t *dst) {
     Tm tm(2);
     return s_card->readPartial(s_tmp_bgn + block, off, n, dst);
 }
+#endif
 bool io_out_write(const uint8_t *src, uint16_t n) {
     if (!keepalive()) return false;
     Tm tm(4);
@@ -272,8 +281,12 @@ static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool
                     keep_runs(sp, (uint16_t)&__noinit_end, hi, false);
     uint16_t saved = 0;
     for (uint8_t i = 0; i < s_nreg; ++i) saved += s_reg[i].n;
+#if BG_DIAG
     printf_P(PSTR("bgcode: ram %x-%x, noinit %x-%x, saved %u B in %u, spill %u, rebuild %u\n"), lo, hi,
              (uint16_t)&__noinit_start, (uint16_t)&__noinit_end, saved, s_nreg, sp.n, s_rebuild);
+#else
+    (void)saved;
+#endif
     if (!ok) return false;
     uint8_t *m = (uint8_t *)lo;
     ram.in = m;
@@ -351,7 +364,11 @@ static bool restore_ram() {
 }
 
 static const char tmp_name[] PROGMEM = "BGTMP.TMP";
+#if BG_GENERIC
 static const uint16_t TMP_BLOCKS = 129; // 64.5 KB: one G-code block (<= 64 KB of text)
+#else
+static const uint16_t TMP_BLOCKS = sizeof(s_reg) / sizeof(s_reg[0]); // only the saved RAM regions
+#endif
 
 // Upper bound of the text a .bgcode gives: a MeatPacked byte becomes at most 4 text bytes (2 characters, each
 // with a space put back before it). 0 if the block chain does not add up.
@@ -431,11 +448,20 @@ void CardReader::bgcode_convert(const char *name) {
             return;
         }
     }
+#if BG_DIAG
     printf_P(PSTR("bgcode: raw in %d out %d, bound %lu\n"), s_in_raw, s_out_raw, bound);
+#endif
     bool full = lend_ram(ram, spill, !s_out_raw);
     if (!full) { // the slow path, with the temp file and buffered writes
         if (s_out_raw) out.truncate(0);
         s_in_raw = s_out_raw = false;
+#if !BG_GENERIC
+        in.close();
+        out.remove();
+        tmp.remove();
+        SERIAL_ECHOLNPGM("bgcode: result 8, not enough RAM");
+        return;
+#endif
     }
     bool restart = false;
     if (full) {
@@ -451,7 +477,9 @@ void CardReader::bgcode_convert(const char *name) {
         enter_conversion_mode();
         // the temp file is not needed for back-references now: it keeps the lent RAM instead
         restart = !save_ram();
-    } else {
+    }
+#if BG_GENERIC
+    else {
         // borrow the idle planner buffer: 512 B input + 2 x 512 B window
         uint8_t *mem = reinterpret_cast<uint8_t *>(block_buffer);
         ram.in = mem;
@@ -460,18 +488,23 @@ void CardReader::bgcode_convert(const char *name) {
         ram.nslots = 2;
         ram.out = nullptr;
     }
+#endif
     bgcode::Stats st;
     uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
     s_stack_bad = false;
     if (full) {
-        paint = SP - 16; // below the stack pointer, nothing lives
+        paint = BG_DIAG ? SP - 16 : s_hi + STACK_GUARD; // below the stack pointer, nothing lives
         for (uint8_t *p = (uint8_t *)s_hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
     }
     uint32_t t0 = _millis();
+#if BG_DIAG
     memset(s_t, 0, sizeof(s_t));
     GPIOR0 = 1;
+#endif
     bgcode::Result r = bgcode::convert(ram, in.fileSize(), TMP_BLOCKS, &st);
+#if BG_DIAG
     GPIOR0 = 0;
+#endif
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
@@ -486,12 +519,19 @@ void CardReader::bgcode_convert(const char *name) {
             rebuild();
             leave_conversion_mode();
         }
-    } else memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
+    }
+#if BG_GENERIC
+    else memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
+#endif
     if (!restart) tmp.remove();
+#if BG_DIAG
     printf_P(PSTR("bgcode: result %d %s, %lu ms, blocks %lu, in %lu, tmp w %lu, miss %lu, text %lu B\n"), r,
              oname, t1 - t0, st.gcode_blocks, st.in_reads, st.tmp_writes, st.miss_reads, st.out_bytes);
     printf_P(PSTR("bgcode: ms in %lu tmpw %lu miss %lu out %lu\n"), s_t[0], s_t[1], s_t[2], s_t[4]);
-    if (paint) {
+#else
+    printf_P(PSTR("bgcode: result %d %s, %lu ms\n"), r, oname, t1 - t0);
+#endif
+    if (BG_DIAG && paint) {
         uint16_t p = s_hi;
         while (p < paint && *(uint8_t *)p == GUARD_BYTE) ++p;
         printf_P(PSTR("bgcode: stack spare %u B above the lent block\n"), p - s_hi);
