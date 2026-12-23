@@ -31,13 +31,10 @@ namespace MMU2 {
 /// To save space a "dumb" solution was chosen + a few static_assert checks in errors_list.h preventing the code from compiling when the string doesn't match.
 static constexpr uint8_t supportedMmuFWVersion[3] PROGMEM = { mmuVersionMajor, mmuVersionMinor, mmuVersionPatch };
 
-const Register ProtocolLogic::regs8Addrs[ProtocolLogic::regs8Count] PROGMEM = {
+const Register ProtocolLogic::regsAddrs[ProtocolLogic::regsCount] PROGMEM = {
     Register::FINDA_State, // FINDA state
     Register::Set_Get_Selector_Slot, // Selector slot
     Register::Set_Get_Idler_Slot, // Idler slot
-};
-
-const Register ProtocolLogic::regs16Addrs[ProtocolLogic::regs16Count] PROGMEM = {
     Register::MMU_Errors, // MMU errors - aka statistics
     Register::Get_Pulley_Position, // Pulley position [mm]
 };
@@ -57,40 +54,25 @@ void ProtocolLogic::CheckAndReportAsyncEvents() {
 }
 
 void ProtocolLogic::SendQuery() {
-    SendMsg(RequestMsg(RequestMsgCodes::Query, 0));
-    scopeState = ScopeState::QuerySent;
+    SendMsg(ScopeState::QuerySent, RequestMsgCodes::Query, 0);
 }
 
-void ProtocolLogic::StartReading8bitRegisters() {
+void ProtocolLogic::StartReadingRegisters() {
     regIndex = 0;
-    SendReadRegister(pgm_read_byte(regs8Addrs + regIndex), ScopeState::Reading8bitRegisters);
+    ReadNextRegister();
 }
 
-void ProtocolLogic::ProcessRead8bitRegister() {
-    regs8[regIndex] = rsp.paramValue;
-    ++regIndex;
-    if (regIndex >= regs8Count) {
-        // proceed with reading 16bit registers
-        StartReading16bitRegisters();
-    } else {
-        SendReadRegister(pgm_read_byte(regs8Addrs + regIndex), ScopeState::Reading8bitRegisters);
+void ProtocolLogic::ReadNextRegister() {
+    SendReadRegister(pgm_read_byte(regsAddrs + regIndex), ScopeState::ReadingRegisters);
+}
+
+bool ProtocolLogic::ProcessReadRegister() {
+    regs[regIndex] = rsp.paramValue;
+    if (++regIndex >= regsCount) {
+        return true;
     }
-}
-
-void ProtocolLogic::StartReading16bitRegisters() {
-    regIndex = 0;
-    SendReadRegister(pgm_read_byte(regs16Addrs + regIndex), ScopeState::Reading16bitRegisters);
-}
-
-ProtocolLogic::ScopeState __attribute__((noinline)) ProtocolLogic::ProcessRead16bitRegister(ProtocolLogic::ScopeState stateAtEnd) {
-    regs16[regIndex] = rsp.paramValue;
-    ++regIndex;
-    if (regIndex >= regs16Count) {
-        return stateAtEnd;
-    } else {
-        SendReadRegister(pgm_read_byte(regs16Addrs + regIndex), ScopeState::Reading16bitRegisters);
-    }
-    return ScopeState::Reading16bitRegisters;
+    ReadNextRegister();
+    return false;
 }
 
 void ProtocolLogic::StartWritingInitRegisters() {
@@ -109,28 +91,19 @@ bool __attribute__((noinline)) ProtocolLogic::ProcessWritingInitRegister() {
 }
 
 void ProtocolLogic::SendAndUpdateFilamentSensor() {
-    SendMsg(RequestMsg(RequestMsgCodes::FilamentSensor, lastFSensor = (uint8_t)WhereIsFilament()));
-    scopeState = ScopeState::FilamentSensorStateSent;
-}
-
-void ProtocolLogic::SendButton(uint8_t btn) {
-    SendMsg(RequestMsg(RequestMsgCodes::Button, btn));
-    scopeState = ScopeState::ButtonSent;
+    SendMsg(ScopeState::FilamentSensorStateSent, RequestMsgCodes::FilamentSensor, lastFSensor = (uint8_t)WhereIsFilament());
 }
 
 void ProtocolLogic::SendVersion(uint8_t stage) {
-    SendMsg(RequestMsg(RequestMsgCodes::Version, stage));
-    scopeState = (ScopeState)((uint_fast8_t)ScopeState::S0Sent + stage);
+    SendMsg((ScopeState)((uint_fast8_t)ScopeState::S0Sent + stage), RequestMsgCodes::Version, stage);
 }
 
 void ProtocolLogic::SendReadRegister(uint8_t index, ScopeState nextState) {
-    SendMsg(RequestMsg(RequestMsgCodes::Read, index));
-    scopeState = nextState;
+    SendMsg(nextState, RequestMsgCodes::Read, index);
 }
 
 void ProtocolLogic::SendWriteRegister(uint8_t index, uint16_t value, ScopeState nextState) {
-    SendWriteMsg(RequestMsg(RequestMsgCodes::Write, index, value));
-    scopeState = nextState;
+    SendMsg(nextState, RequestMsgCodes::Write, index, value);
 }
 
 // searches for "ok\n" in the incoming serial data (that's the usual response of the old MMU FW)
@@ -158,14 +131,14 @@ struct OldMMUFWDetector {
 };
 
 StepStatus ProtocolLogic::ExpectingMessage() {
-    int bytesConsumed = 0;
-    int c = -1;
+    bool bytesConsumed = false;
+    int c;
 
     OldMMUFWDetector oldMMUh4x0r; // old MMU FW hacker ;)
 
     // try to consume as many rx bytes as possible (until a message has been completed)
     while ((c = uart->read()) >= 0) {
-        ++bytesConsumed;
+        bytesConsumed = true;
         RecordReceivedByte(c);
         switch (protocol.DecodeResponse(c)) {
         case DecodeStatus::MessageCompleted:
@@ -192,7 +165,7 @@ StepStatus ProtocolLogic::ExpectingMessage() {
             return ProtocolError;
         }
     }
-    if (bytesConsumed != 0) {
+    if (bytesConsumed) {
         RecordUARTActivity(); // something has happened on the UART, update the timeout record
         return Processing; // consumed some bytes, but message still not ready
     } else if (Elapsed(linkLayerTimeout) && currentScope != Scope::Stopped) {
@@ -201,25 +174,15 @@ StepStatus ProtocolLogic::ExpectingMessage() {
     return Processing;
 }
 
-void ProtocolLogic::SendMsg(RequestMsg rq) {
+void __attribute__((noinline)) ProtocolLogic::SendMsg(ScopeState nextState, RequestMsgCodes code, uint8_t value, uint16_t value2) {
+    const RequestMsg rq(code, value, value2);
+    scopeState = nextState;
 #ifdef __AVR__
     // Buddy FW cannot use stack-allocated txbuff - DMA doesn't work with CCMRAM
     // No restrictions on MK3/S/+ though
     uint8_t txbuff[Protocol::MaxRequestSize()];
 #endif
     uint8_t len = Protocol::EncodeRequest(rq, txbuff);
-    uart->write(txbuff, len);
-    LogRequestMsg(txbuff, len);
-    RecordUARTActivity();
-}
-
-void ProtocolLogic::SendWriteMsg(RequestMsg rq) {
-#ifdef __AVR__
-    // Buddy FW cannot use stack-allocated txbuff - DMA doesn't work with CCMRAM
-    // No restrictions on MK3/S/+ though
-    uint8_t txbuff[Protocol::MaxRequestSize()];
-#endif
-    uint8_t len = Protocol::EncodeWriteRequest(rq.value, rq.value2, txbuff);
     uart->write(txbuff, len);
     LogRequestMsg(txbuff, len);
     RecordUARTActivity();
@@ -235,8 +198,7 @@ void ProtocolLogic::DelayedRestartRestart() {
 }
 
 void ProtocolLogic::CommandRestart() {
-    scopeState = ScopeState::CommandSent;
-    SendMsg(rq);
+    SendMsg(ScopeState::CommandSent, rq.code, rq.value, rq.value2);
 }
 
 void ProtocolLogic::IdleRestart() {
@@ -247,6 +209,10 @@ StepStatus ProtocolLogic::ProcessVersionResponse(uint8_t stage) {
     if (rsp.request.code != RequestMsgCodes::Version || rsp.request.value != stage) {
         // got a response to something else - protocol corruption probably, repeat the query OR restart the comm by issuing S0?
         SendVersion(stage);
+    } else if (stage == 3) {
+        mmuFwVersionBuild = rsp.paramValue; // just register the build number
+        // Start General Interrogation after line up - initial parametrization is started
+        StartWritingInitRegisters();
     } else {
         mmuFwVersion[stage] = rsp.paramValue;
         if (mmuFwVersion[stage] != pgm_read_byte(supportedMmuFWVersion + stage)) {
@@ -308,18 +274,9 @@ StepStatus ProtocolLogic::StartSeqStep() {
     switch (scopeState) {
     case ScopeState::S0Sent: // received response to S0 - major
     case ScopeState::S1Sent: // received response to S1 - minor
-    case ScopeState::S2Sent: // received response to S2 - minor
+    case ScopeState::S2Sent: // received response to S2 - revision
+    case ScopeState::S3Sent: // received response to S3 - build number
         return ProcessVersionResponse((uint8_t)scopeState - (uint8_t)ScopeState::S0Sent);
-    case ScopeState::S3Sent: // received response to S3 - revision
-        if (rsp.request.code != RequestMsgCodes::Version || rsp.request.value != 3) {
-            // got a response to something else - protocol corruption probably, repeat the query OR restart the comm by issuing S0?
-            SendVersion(3);
-        } else {
-            mmuFwVersionBuild = rsp.paramValue; // just register the build number
-            // Start General Interrogation after line up - initial parametrization is started
-            StartWritingInitRegisters();
-        }
-        return Processing;
     case ScopeState::WritingInitRegisters:
         if (ProcessWritingInitRegister()) {
             SendAndUpdateFilamentSensor();
@@ -359,14 +316,12 @@ StepStatus ProtocolLogic::CommandWait() {
 StepStatus ProtocolLogic::ProcessCommandQueryResponse() {
     switch (rsp.paramCode) {
     case ResponseMsgParamCodes::Processing:
-        progressCode = static_cast<ProgressCode>(rsp.paramValue);
-        errorCode = ErrorCode::OK;
+        SetCodes(static_cast<ProgressCode>(rsp.paramValue), ErrorCode::OK);
         SendAndUpdateFilamentSensor(); // keep on reporting the state of fsensor regularly
         return Processing;
     case ResponseMsgParamCodes::Error:
         // in case of an error the progress code remains as it has been before
-        progressCode = ProgressCode::ERRWaitingForUser;
-        errorCode = static_cast<ErrorCode>(rsp.paramValue);
+        SetCodes(ProgressCode::ERRWaitingForUser, static_cast<ErrorCode>(rsp.paramValue));
         // keep on reporting the state of fsensor regularly even in command error state
         // - the MMU checks FINDA and fsensor even while recovering from errors
         SendAndUpdateFilamentSensor();
@@ -381,10 +336,9 @@ StepStatus ProtocolLogic::ProcessCommandQueryResponse() {
         // We must check whether the "finished" is actually related to the command issued into the MMU
         // It can also be an X0 F which means MMU just successfully restarted.
         if (ReqMsg().code == rsp.request.code && ReqMsg().value == rsp.request.value) {
-            progressCode = ProgressCode::OK;
-            errorCode = ErrorCode::OK;
+            SetCodes(ProgressCode::OK, ErrorCode::OK);
             scopeState = ScopeState::Ready;
-            rq = RequestMsg(RequestMsgCodes::unknown, 0); // clear the successfully finished request
+            rq.code = RequestMsgCodes::unknown; // clear the successfully finished request
             return Finished;
         } else {
             // got response to some other command - the originally issued command was interrupted!
@@ -400,14 +354,12 @@ StepStatus ProtocolLogic::CommandStep() {
     case ScopeState::CommandSent: {
         switch (rsp.paramCode) { // the response should be either accepted or rejected
         case ResponseMsgParamCodes::Accepted:
-            progressCode = ProgressCode::OK;
-            errorCode = ErrorCode::RUNNING;
+            SetCodes(ProgressCode::OK, ErrorCode::RUNNING);
             scopeState = ScopeState::Wait;
             break;
         case ResponseMsgParamCodes::Rejected:
             // rejected - should normally not happen, but report the error up
-            progressCode = ProgressCode::OK;
-            errorCode = ErrorCode::PROTOCOL_ERROR;
+            SetCodes(ProgressCode::OK, ErrorCode::PROTOCOL_ERROR);
             return CommandRejected;
         default:
             return ProtocolError;
@@ -416,13 +368,12 @@ StepStatus ProtocolLogic::CommandStep() {
     case ScopeState::QuerySent:
         return ProcessCommandQueryResponse();
     case ScopeState::FilamentSensorStateSent:
-        StartReading8bitRegisters();
+        StartReadingRegisters();
         return Processing;
-    case ScopeState::Reading8bitRegisters:
-        ProcessRead8bitRegister();
-        return Processing;
-    case ScopeState::Reading16bitRegisters:
-        scopeState = ProcessRead16bitRegister(ScopeState::Wait);
+    case ScopeState::ReadingRegisters:
+        if (ProcessReadRegister()) {
+            scopeState = ScopeState::Wait;
+        }
         return Processing;
     case ScopeState::ButtonSent:
         if (rsp.paramCode == ResponseMsgParamCodes::Accepted) {
@@ -473,7 +424,7 @@ StepStatus ProtocolLogic::IdleStep() {
                 // The user pushed a button on the MMU. Save it, do what we need to do
                 // to prepare, then pass it back to the MMU so it can work its magic.
                 buttonCode = static_cast<Buttons>(rsp.paramValue);
-                StartReading8bitRegisters();
+                StartReadingRegisters();
                 return ButtonPushed;
             case ResponseMsgParamCodes::Finished:
                 if (ReqMsg().code != RequestMsgCodes::unknown) {
@@ -486,33 +437,31 @@ StepStatus ProtocolLogic::IdleStep() {
             case ResponseMsgParamCodes::Processing:
                 // @@TODO we may actually use this branch to report progress of manual operation on the MMU
                 // The MMU sends e.g. X0 P27 after its restart when the user presses an MMU button to move the Selector
-                progressCode = static_cast<ProgressCode>(rsp.paramValue);
-                errorCode = ErrorCode::OK;
+                SetCodes(static_cast<ProgressCode>(rsp.paramValue), ErrorCode::OK);
                 break;
             default:
-                progressCode = ProgressCode::ERRWaitingForUser;
-                errorCode = static_cast<ErrorCode>(rsp.paramValue);
-                StartReading8bitRegisters(); // continue Idle state without restarting the communication
+                SetCodes(ProgressCode::ERRWaitingForUser, static_cast<ErrorCode>(rsp.paramValue));
+                StartReadingRegisters(); // continue Idle state without restarting the communication
                 return CommandError;
             }
             break;
         default:
             return ProtocolError;
         }
-        StartReading8bitRegisters();
+        StartReadingRegisters();
         return Processing;
-    case ScopeState::Reading8bitRegisters:
-        ProcessRead8bitRegister();
+    case ScopeState::ReadingRegisters:
+        if (ProcessReadRegister()) {
+            scopeState = ScopeState::Ready;
+            return Finished;
+        }
         return Processing;
-    case ScopeState::Reading16bitRegisters:
-        scopeState = ProcessRead16bitRegister(ScopeState::Ready);
-        return scopeState == ScopeState::Ready ? Finished : Processing;
     case ScopeState::ButtonSent:
         if (rsp.paramCode == ResponseMsgParamCodes::Accepted) {
             // Button was accepted, decrement the retry.
             DecrementRetryAttempts();
         }
-        StartReading8bitRegisters();
+        StartReadingRegisters();
         return Processing;
     case ScopeState::ReadRegisterSent:
         if (rsp.paramCode == ResponseMsgParamCodes::Accepted) {
@@ -538,32 +487,7 @@ StepStatus ProtocolLogic::IdleStep() {
     return Finished;
 }
 
-ProtocolLogic::ProtocolLogic(MMU2Serial *uart, uint8_t extraLoadDistance, uint8_t pulleySlowFeedrate)
-    : explicitPrinterError(ErrorCode::OK)
-    , currentScope(Scope::Stopped)
-    , scopeState(ScopeState::Ready)
-    , plannedRq(RequestMsgCodes::unknown, 0)
-    , lastUARTActivityMs(0)
-    , dataTO()
-    , rsp(RequestMsg(RequestMsgCodes::unknown, 0), ResponseMsgParamCodes::unknown, 0)
-    , state(State::Stopped)
-    , lrb(0)
-    , uart(uart)
-    , errorCode(ErrorCode::OK)
-    , progressCode(ProgressCode::OK)
-    , buttonCode(Buttons::NoButton)
-    , lastFSensor((uint8_t)WhereIsFilament())
-    , regIndex(0)
-    , retryAttempts(MAX_RETRIES)
-    , inAutoRetry(false) {
-    // @@TODO currently, I don't see a way of writing the initialization better :(
-    // I'd like to write something like: initRegs8 { extraLoadDistance, pulleySlowFeedrate }
-    // avr-gcc seems to like such a syntax, ARM gcc doesn't
-    initRegs8[0] = extraLoadDistance;
-    initRegs8[1] = pulleySlowFeedrate;
-}
-
-void ProtocolLogic::Start() {
+void __attribute__((noinline)) ProtocolLogic::Start() {
     state = State::InitSequence;
     currentScope = Scope::StartSeq;
     protocol.ResetResponseDecoder(); // important - finished delayed restart relies on this
@@ -576,80 +500,67 @@ void ProtocolLogic::Stop() {
 }
 
 void ProtocolLogic::ToolChange(uint8_t slot) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Tool, slot));
+    PlanGenericRequest(RequestMsgCodes::Tool, slot);
 }
 
 void ProtocolLogic::Statistics() {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Version, 3));
-}
-
-void ProtocolLogic::UnloadFilament() {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Unload, 0));
-}
-
-void ProtocolLogic::LoadFilament(uint8_t slot) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Load, slot));
-}
-
-void ProtocolLogic::EjectFilament(uint8_t slot) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Eject, slot));
-}
-
-void ProtocolLogic::CutFilament(uint8_t slot) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Cut, slot));
+    PlanGenericRequest(RequestMsgCodes::Version, 3);
 }
 
 void ProtocolLogic::ResetMMU(uint8_t mode /* = 0 */) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Reset, mode));
+    PlanGenericRequest(RequestMsgCodes::Reset, mode);
 }
 
 void ProtocolLogic::Button(uint8_t index) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Button, index));
+    PlanGenericRequest(RequestMsgCodes::Button, index);
 }
 
 void ProtocolLogic::Home(uint8_t mode) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Home, mode));
+    PlanGenericRequest(RequestMsgCodes::Home, mode);
 }
 
 void ProtocolLogic::ReadRegister(uint8_t address) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Read, address));
+    PlanGenericRequest(RequestMsgCodes::Read, address);
 }
 
 void ProtocolLogic::WriteRegister(uint8_t address, uint16_t data) {
-    PlanGenericRequest(RequestMsg(RequestMsgCodes::Write, address, data));
+    PlanGenericRequest(RequestMsgCodes::Write, address, data);
 }
 
-void ProtocolLogic::PlanGenericRequest(RequestMsg rq) {
-    plannedRq = rq;
+void __attribute__((noinline)) ProtocolLogic::PlanGenericRequest(RequestMsgCodes code, uint8_t value, uint16_t value2) {
+    plannedRq.code = code;
+    plannedRq.value = value;
+    plannedRq.value2 = value2;
     if (!ExpectsResponse()) {
         ActivatePlannedRequest();
     } // otherwise wait for an empty window to activate the request
 }
 
 bool ProtocolLogic::ActivatePlannedRequest() {
+    if (plannedRq.code == RequestMsgCodes::unknown) {
+        return false;
+    }
+    ScopeState nextState;
     switch (plannedRq.code) {
     case RequestMsgCodes::Button:
         // only issue the button to the MMU and do not restart the state machines
-        SendButton(plannedRq.value);
-        plannedRq = RequestMsg(RequestMsgCodes::unknown, 0);
-        return true;
+        nextState = ScopeState::ButtonSent;
+        break;
     case RequestMsgCodes::Read:
-        SendReadRegister(plannedRq.value, ScopeState::ReadRegisterSent);
-        plannedRq = RequestMsg(RequestMsgCodes::unknown, 0);
-        return true;
+        nextState = ScopeState::ReadRegisterSent;
+        break;
     case RequestMsgCodes::Write:
-        SendWriteRegister(plannedRq.value, plannedRq.value2, ScopeState::WriteRegisterSent);
-        plannedRq = RequestMsg(RequestMsgCodes::unknown, 0);
-        return true;
-    case RequestMsgCodes::unknown:
-        return false;
+        nextState = ScopeState::WriteRegisterSent;
+        break;
     default: // commands
         currentScope = Scope::Command;
         SetRequestMsg(plannedRq);
-        plannedRq = RequestMsg(RequestMsgCodes::unknown, 0);
-        CommandRestart();
-        return true;
+        nextState = ScopeState::CommandSent;
+        break;
     }
+    SendMsg(nextState, plannedRq.code, plannedRq.value, plannedRq.value2);
+    plannedRq.code = RequestMsgCodes::unknown;
+    return true;
 }
 
 StepStatus ProtocolLogic::SwitchFromIdleToCommand() {
@@ -673,8 +584,8 @@ void ProtocolLogic::SwitchFromStartToIdle() {
     SendQuery(); // force sending Q0 immediately
 }
 
-bool ProtocolLogic::Elapsed(uint32_t timeout) const {
-    return _millis() >= (lastUARTActivityMs + timeout);
+bool ProtocolLogic::Elapsed(uint16_t timeout) const {
+    return (uint16_t)((uint16_t)_millis() - lastUARTActivityMs) >= timeout;
 }
 
 void ProtocolLogic::RecordUARTActivity() {
@@ -686,94 +597,48 @@ void ProtocolLogic::RecordReceivedByte(uint8_t c) {
     lrb = (lrb + 1) % lastReceivedBytes.size();
 }
 
-constexpr char NibbleToChar(uint8_t c) {
-    switch (c) {
-    case 0:
-    case 1:
-    case 2:
-    case 3:
-    case 4:
-    case 5:
-    case 6:
-    case 7:
-    case 8:
-    case 9:
-        return c + '0';
-    case 10:
-    case 11:
-    case 12:
-    case 13:
-    case 14:
-    case 15:
-        return (c - 10) + 'a';
-    default:
-        return 0;
-    }
-}
-
-void ProtocolLogic::FormatLastReceivedBytes(char *dst) {
-    for (uint8_t i = 0; i < lastReceivedBytes.size(); ++i) {
-        uint8_t b = lastReceivedBytes[(lrb - i - 1) % lastReceivedBytes.size()];
-        dst[i * 3] = NibbleToChar(b >> 4);
-        dst[i * 3 + 1] = NibbleToChar(b & 0xf);
-        dst[i * 3 + 2] = ' ';
-    }
-    dst[(lastReceivedBytes.size() - 1) * 3 + 2] = 0; // terminate properly
-}
-
-void ProtocolLogic::FormatLastResponseMsgAndClearLRB(char *dst) {
-    *dst++ = '<';
-    for (uint8_t i = 0; i < lrb; ++i) {
-        uint8_t b = lastReceivedBytes[i];
-        // Check for printable character, including space
-        if (b < 32 || b > 127) {
-            b = '.';
+/// Logs a message, unprintable characters (the closing new line as well) are shown as '.'
+static void LogMsg(char direction, const uint8_t *msg, uint8_t size) {
+    SERIAL_ECHO_START;
+    SERIAL_MMU2();
+    for (uint8_t c = direction;; c = *msg++) {
+        if (c < 32 || c > 127) {
+            c = '.';
         }
-        *dst++ = b;
+        MYSERIAL.write(c);
+        if (size-- == 0) {
+            break;
+        }
     }
-    *dst = 0; // terminate properly
-    lrb = 0; // reset the input buffer index in case of a clean message
+    SERIAL_ECHOLN();
 }
 
 void ProtocolLogic::LogRequestMsg(const uint8_t *txbuff, uint8_t size) {
-    constexpr uint_fast8_t rqs = modules::protocol::Protocol::MaxRequestSize() + 1;
-    char tmp[rqs] = ">";
-    static char lastMsg[rqs] = "";
-    for (uint8_t i = 0; i < size; ++i) {
-        uint8_t b = txbuff[i];
-        // Check for printable character, including space
-        if (b < 32 || b > 127) {
-            b = '.';
-        }
-        tmp[i + 1] = b;
+    // skip the repeated ">S0" messages to avoid spoiling the whole log with them, especially when the MMU is not connected.
+    static bool lastS0 = false;
+    const bool s0 = txbuff[0] == (uint8_t)RequestMsgCodes::Version && txbuff[1] == '0';
+    if (!s0 || !lastS0) {
+        LogMsg('>', txbuff, size);
     }
-    tmp[size + 1] = 0;
-    if (!strncmp_P(tmp, PSTR(">S0*c6."), rqs) && !strncmp(lastMsg, tmp, rqs)) {
-        // @@TODO we skip the repeated request msgs for now
-        // to avoid spoiling the whole log just with ">S0" messages
-        // especially when the MMU is not connected.
-        // We'll lose the ability to see if the printer is actually
-        // trying to find the MMU, but since it has been reliable in the past
-        // we can live without it for now.
-    } else {
-        MMU2_ECHO_MSGLN(tmp);
-    }
-    strncpy(lastMsg, tmp, rqs);
+    lastS0 = s0;
 }
 
 void ProtocolLogic::LogError(const char *reason_P) {
-    char lrb[lastReceivedBytes.size() * 3];
-    FormatLastReceivedBytes(lrb);
-
     MMU2_ERROR_MSGRPGM(reason_P);
-    SERIAL_ECHOPGM(", last bytes: ");
-    SERIAL_ECHOLN(lrb);
+    SERIAL_ECHOPGM(", last bytes:");
+    for (uint8_t i = lastReceivedBytes.size(); i; --i) {
+        const uint8_t b = lastReceivedBytes[--lrb % lastReceivedBytes.size()];
+        MYSERIAL.write(' ');
+        MYSERIAL.write(modules::protocol::Protocol::Nibble2Char(b >> 4));
+        MYSERIAL.write(modules::protocol::Protocol::Nibble2Char(b & 0xf));
+    }
+    lrb %= lastReceivedBytes.size();
+    SERIAL_ECHOLN();
 }
 
 void ProtocolLogic::LogResponse() {
-    char lrb[lastReceivedBytes.size()];
-    FormatLastResponseMsgAndClearLRB(lrb);
-    MMU2_ECHO_MSGLN(lrb);
+    LogMsg('<', &lastReceivedBytes[0], lrb);
+    lrb = 0; // reset the input buffer index in case of a clean message
 }
 
 StepStatus ProtocolLogic::SuppressShortDropOuts(const char *msg_P, StepStatus ss) {

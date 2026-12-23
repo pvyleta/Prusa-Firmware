@@ -7,7 +7,7 @@ namespace MMU2 {
 /// A minimal serial interface for the MMU
 class MMU2Serial {
 public:
-    MMU2Serial() = default;
+    constexpr MMU2Serial() = default;
     void begin(uint32_t baud);
     void close();
     int read();

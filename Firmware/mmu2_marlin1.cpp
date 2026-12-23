@@ -66,18 +66,17 @@ void planner_set_current_position_E(float e) {
         current_position[E_AXIS] = e;
 }
 
-pos3d planner_current_position() {
-    return pos3d(current_position[X_AXIS], current_position[Y_AXIS], current_position[Z_AXIS]);
+void planner_current_position(pos3d &pos) {
+    memcpy(pos.xyz, current_position, sizeof(pos.xyz));
 }
 
-void motion_do_blocking_move_to_xy(float rx, float ry, float feedRate_mm_s) {
-    current_position[X_AXIS] = rx;
-    current_position[Y_AXIS] = ry;
+void motion_do_blocking_move_to_xy(const pos3d &pos, float feedRate_mm_s) {
+    memcpy(current_position, pos.xyz, 2 * sizeof(float));
     planner_line_to_current_position_sync(feedRate_mm_s);
 }
 
-void motion_do_blocking_move_to_z(float z, float feedRate_mm_s) {
-    current_position[Z_AXIS] = z;
+void motion_do_blocking_move_to_z(const pos3d &pos, float feedRate_mm_s) {
+    memcpy(&current_position[Z_AXIS], &pos.xyz[2], sizeof(float));
     planner_line_to_current_position_sync(feedRate_mm_s);
 }
 
