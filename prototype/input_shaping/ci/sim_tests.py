@@ -25,6 +25,8 @@ and checks what can be checked without a printer:
     by name and by time;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
+    These crash and power panic checks also run on the daily build (event stepping, tone cancelling), the
+    two on the curve with pressure advance (and with linear advance on stock): the saved E leaves the advance out;
   - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
@@ -124,6 +126,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
+DAILY_PRINT = [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']
 RUNS = {
     'stock_print': ('stock', 'print.gcode', []),
     'fts0_print':  ('fts', 'print.gcode', ['M960 T0']),
@@ -164,6 +167,15 @@ RUNS = {
     'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
     'stock_crarc': ('stock', 'crash_arc.txt', []),
     'fts_crarc':   ('fts', 'crash_arc.txt', [MZV]),
+    # The same four on the daily build, the one that is printed with: its event stepping has its own
+    # interrupts and stops them its own way; with tone cancelling as in a print.
+    'daily_crash': ('daily', 'crash.txt', DAILY_PRINT),
+    'daily_pp':    ('daily', 'power_panic.txt', DAILY_PRINT),
+    # with pressure advance the motor stands ahead of the print's E when it is stopped (0.84 mm in this
+    # file): the saved E must still be in the move's frame, as with linear advance on stock
+    'daily_pparc': ('daily', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'daily_crarc': ('daily', 'crash_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_pparck': ('stock', 'power_panic_arc.txt', ['M900 K%g' % PA_K]),
     'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
     'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
@@ -1046,7 +1058,7 @@ def main():
         check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
 
     # --- crash detection ---
-    for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
+    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash') if n in runs]:
         L = log(n)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = 'CRASH_DETECTEDX' in L and 'CRASH_RECOVER' in L and counts and \
@@ -1075,7 +1087,7 @@ def main():
     # The script starts the trace right after the print reported X60 Y60 E0. The position the
     # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
     # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
-    for n in [n for n in ('stock_pp', 'fts_pp') if n in minsp]:
+    for n in [n for n in ('stock_pp', 'fts_pp', 'daily_pp') if n in minsp]:
         L = log(n)
         sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
         se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
@@ -1107,7 +1119,7 @@ def main():
     # position in 'M26 S..'), as stock does: not from one that the input shaper had taken already
     # but not stepped (that cuts a chord), nor from one that was finished. The saved E must be in
     # that move's E frame.
-    for n in [n for n in ('stock_pparc', 'fts_pparc', 'stock_crarc', 'fts_crarc') if n in minsp]:
+    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'stock_pparck') if n in minsp]:
         L = log(n)
         sd = open(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'), 'rb').read()
         moves, off, pos, ef = {}, 0, None, 0.0  # file offset -> (start XY, end XY, start E, end E)
