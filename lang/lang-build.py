@@ -167,7 +167,7 @@ def main():
             padded = (copy_size + 255) // 256 * 256
             if args.max_copy is not None and padded > args.max_copy:
                 fatal(f'{args.out}: copied part {copy_size} bytes ({padded} padded) exceeds '
-                      f'LANG_SIZE_RESERVED_XFLASH {args.max_copy}: raise it in Firmware/config.h')
+                      f'LANG_SIZE_RESERVED_XFLASH {args.max_copy}: raise LANG_MAX_SIZE_XFLASH in CMakeLists.txt')
             info(f'{os.path.basename(args.out)}: copied part {copy_size} bytes, '
                  f'{len(long_strings)} bytes stay in external flash')
             strings += long_strings

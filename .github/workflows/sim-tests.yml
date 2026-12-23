@@ -176,7 +176,7 @@ jobs:
       if: matrix.part == 1
       run: |
         tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
-        [ -d build_daily ] && tar -rf builds.tar build_daily/build_gen/MK3S/MK3S_lang_base
+        if [ -d build_daily ]; then tar -rf builds.tar build_daily/build_gen/MK3S/MK3S_lang_base; fi
     - uses: actions/upload-artifact@v4
       with:
         name: sim-out-${{ matrix.part }}
