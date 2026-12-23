@@ -1027,7 +1027,7 @@ void tmc2130_do_steps(uint8_t axis, uint16_t steps, uint8_t dir, uint16_t delay_
     }
 }
 
-void tmc2130_goto_step(uint8_t axis, uint8_t step, uint8_t dir, uint16_t delay_us, uint16_t microstep_resolution)
+void tmc2130_goto_step(uint8_t axis, uint16_t step, uint8_t dir, uint16_t delay_us, uint16_t microstep_resolution)
 {
 	printf_P(PSTR("tmc2130_goto_step %d %d %d %d \n"), axis, step, dir, delay_us, microstep_resolution);
 	uint8_t shift; for (shift = 0; shift < 8; shift++) if (microstep_resolution == (256u >> shift)) break;
@@ -1036,16 +1036,12 @@ void tmc2130_goto_step(uint8_t axis, uint8_t step, uint8_t dir, uint16_t delay_u
 	if (dir == 2)
 	{
 		dir = tmc2130_get_inv(axis)?0:1;
-		int steps = (int)step - (int)(mscnt >> shift);
-		if (steps > static_cast<int>(cnt / 2))
+		// The short way round: at most half an electrical period, in either direction (issue 206).
+		uint16_t steps = (step - (mscnt >> shift)) & (cnt - 1);
+		if (steps > cnt / 2)
 		{
 			dir ^= 1;
-			steps = cnt - steps; // This can create a negative step value
-		}
-        if (steps < 0)
-		{
-			dir ^= 1;
-			steps = -steps;
+			steps = cnt - steps;
 		}
 		cnt = steps;
 	}
@@ -1352,6 +1348,13 @@ uint8_t clusterize_uint8(uint8_t* data, uint8_t size, uint8_t* ccnt, uint8_t* cv
 	return ++cl;
 }
 
+void tmc2130_home_set_origin(uint8_t axis, uint8_t origin)
+{
+	tmc2130_home_origin[axis] = origin;
+	printf_P(PSTR("result value: %d\n"), origin);
+	eeprom_update_byte_notify((uint8_t*)(axis == X_AXIS ? EEPROM_TMC2130_HOME_X_ORIGIN : EEPROM_TMC2130_HOME_Y_ORIGIN), origin);
+}
+
 bool tmc2130_home_calibrate(uint8_t axis)
 {
 	uint8_t step[16];
@@ -1367,10 +1370,7 @@ bool tmc2130_home_calibrate(uint8_t axis)
 	for (uint8_t i = 0; i < cl; i++)
 		printf_P(PSTR(" i=%2d cnt=%2d val=%2d\n"), i, cnt[i], val[i]);
 	bubblesort_uint8(cnt, cl, val);
-	tmc2130_home_origin[axis] = val[cl-1];
-	printf_P(PSTR("result value: %d\n"), tmc2130_home_origin[axis]);
-	if (axis == X_AXIS) eeprom_update_byte_notify((uint8_t*)EEPROM_TMC2130_HOME_X_ORIGIN, tmc2130_home_origin[X_AXIS]);
-	else if (axis == Y_AXIS) eeprom_update_byte_notify((uint8_t*)EEPROM_TMC2130_HOME_Y_ORIGIN, tmc2130_home_origin[Y_AXIS]);
+	tmc2130_home_set_origin(axis, val[cl-1]);
 	return true;
 }
 
