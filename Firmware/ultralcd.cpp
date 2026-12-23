@@ -7373,7 +7373,7 @@ static void lcd_print_sdfile(const char *filename, bool check = true);
 // the display), removes the .bgcode and prints the G-code (lcd_bgcode_converted()).
 // Time estimate: BGCODE_MS_PER_MB per MB of .bgcode, rounded up to whole minutes.
 #ifndef BGCODE_MS_PER_MB
-#define BGCODE_MS_PER_MB 30000UL // measured on the printer: Benchy 2.05 MB in 58-59 s
+#define BGCODE_MS_PER_MB 45000UL // printer: Benchy 2.05 MB in 58-59 s on a fast card; slower cards take longer
 #endif
 static void lcd_bgcode_ask(const char *name) {
     char filename[13], gco[13];
