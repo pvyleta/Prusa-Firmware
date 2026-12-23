@@ -173,9 +173,9 @@ jobs:
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404 --jobs 4 --shard ${{ matrix.part }}/$PARTS --run-only
-        # what the checks read: step trace, log, script (tar keeps the paths)
+        # what the checks read: step trace, log, script, SD card listing (tar keeps the paths)
         cd prototype/input_shaping/mk404 && mkdir -p out
-        find out -name Prusa_MK3S_VCD.vcd -o -name clean.log -o -name script.txt | \
+        find out -name Prusa_MK3S_VCD.vcd -o -name clean.log -o -name script.txt -o -name sd.txt | \
           tar -cf "$GITHUB_WORKSPACE/sim-out-${{ matrix.part }}.tar" -T -
     - name: Pack the builds
       if: matrix.part == 1

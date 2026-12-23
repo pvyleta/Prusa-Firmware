@@ -430,11 +430,21 @@ bool Sd2Card::readBlock(uint32_t blockNumber, uint8_t* dst) {
 }
 #ifdef BGCODE
 //------------------------------------------------------------------------------
+/** Select the card and wait until it has programmed the block writeBlockNoWait() left it with. cardCommand()
+ * alone waits only 300 ms and then sends the command anyway. */
+bool Sd2Card::writeDone() {
+  chipSelectLow();
+  if (waitNotBusy(SD_WRITE_TIMEOUT)) return true;
+  error(SD_CARD_ERROR_WRITE_TIMEOUT);
+  return false;
+}
+//------------------------------------------------------------------------------
 /** Read count bytes at offset of a block (binary G-code converter, bgcode_sd.cpp). The whole block is
  * clocked in, only the wanted bytes are stored, and the block CRC is not checked: about a third of the
  * time of readBlock(). */
 bool Sd2Card::readPartial(uint32_t blockNumber, uint16_t offset, uint8_t count, uint8_t* dst) {
   if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
   if (cardCommand(CMD17, blockNumber)) {
     error(SD_CARD_ERROR_CMD17);
     goto fail;
@@ -480,6 +490,7 @@ bool Sd2Card::readPartial(uint32_t blockNumber, uint16_t offset, uint8_t count, 
  * G-code converter checks a CRC32 per G-code block). */
 bool Sd2Card::readRaw(uint32_t blockNumber, uint8_t* dst) {
   if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
   if (cardCommand(CMD17, blockNumber)) {
     error(SD_CARD_ERROR_CMD17);
     goto fail;
@@ -526,6 +537,7 @@ bool Sd2Card::readRaw(uint32_t blockNumber, uint8_t* dst) {
 extern "C" uint32_t bg_spi_rx_crc(uint8_t* dst, uint32_t crc);
 bool Sd2Card::readRawCrc(uint32_t blockNumber, uint8_t* dst, uint32_t* crc) {
   if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
   if (cardCommand(CMD17, blockNumber)) {
     error(SD_CARD_ERROR_CMD17);
     goto fail;
@@ -560,10 +572,11 @@ bool Sd2Card::readRawCrc(uint32_t blockNumber, uint8_t* dst, uint32_t* crc) {
   return false;
 }
 //------------------------------------------------------------------------------
-/** Write a block and return while the card still programs it: the next command waits for it
- * (cardCommand), so the caller's work overlaps the card's busy time. writeStatus() checks at the end. */
+/** Write a block and return while the card still programs it: the next raw command waits for it
+ * (writeDone), so the caller's work overlaps the card's busy time. writeStatus() checks at the end. */
 bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
   if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
   if (cardCommand(CMD24, blockNumber)) {
     error(SD_CARD_ERROR_CMD24);
     goto fail;
@@ -579,8 +592,7 @@ bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
 /** Wait for the card and read its status. The error bits stay set until read, so this covers every block
  * written since the last CMD13. */
 bool Sd2Card::writeStatus() {
-  chipSelectLow();
-  const bool ok = waitNotBusy(SD_WRITE_TIMEOUT) && !cardCommand(CMD13, 0) && !spiRec();
+  const bool ok = writeDone() && !cardCommand(CMD13, 0) && !spiRec();
   chipSelectHigh();
   return ok;
 }

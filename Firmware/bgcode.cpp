@@ -986,10 +986,13 @@ static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
         uint32_t us = in_u32();
         uint32_t cs = comp ? in_u32() : us;
         if (s_err) return ERR_READ;
+        // the whole block must be in the file; subtracting, since a damaged cs could wrap a sum around
+        const uint8_t tail = (type == BLOCK_THUMBNAIL ? 6 : 2) + (cks ? 4 : 0);
+        const uint32_t left = in_size - in_pos();
+        if (in_pos() > in_size || left < tail || left - tail < cs) return ERR_FORMAT;
         if (type != BLOCK_GCODE) {
-            // skip without reading (no CRC check)
-            uint32_t next = in_pos() + (type == BLOCK_THUMBNAIL ? 6 : 2) + cs + (cks ? 4 : 0);
-            if (next > in_size) return ERR_FORMAT;
+            // skip without reading (no CRC check: nothing of it goes into the output)
+            const uint32_t next = in_pos() + tail + cs;
             if (next == in_size) break;
             if (!in_seek(next)) return ERR_READ;
             continue;

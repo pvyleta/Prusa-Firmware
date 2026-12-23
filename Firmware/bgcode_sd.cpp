@@ -399,14 +399,16 @@ static uint32_t text_bound(BgFile &in) {
     const uint8_t crc = (h[0] | h[1]) ? 4 : 0;
     uint32_t pos = 10, bound = 0, size = in.fileSize();
     while (pos < size) {
-        if (!in.seekSet(pos) || in.read(h, 12) < 8) return 0;
+        if (!keepalive() || !in.seekSet(pos) || in.read(h, 12) < 8) return 0;
         uint16_t type = h[0] | (uint16_t)h[1] << 8, comp = h[2] | (uint16_t)h[3] << 8;
         uint32_t us, cs;
         memcpy(&us, h + 4, 4);
         memcpy(&cs, h + 8, 4);
         if (!comp) cs = us;
         if (type == 1) bound += us * 4;
-        pos += 8 + (comp ? 4 : 0) + (type == 5 ? 6 : 2) + cs + crc;
+        const uint8_t head = 8 + (comp ? 4 : 0) + (type == 5 ? 6 : 2) + crc;
+        if (size - pos < head || size - pos - head < cs) return 0; // (a sum could wrap around)
+        pos += head + cs;
     }
     return pos == size ? bound : 0;
 }
@@ -507,7 +509,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         return r;
 #endif
     }
-    bool restart = false;
+    bool restart = false, saved = true;
     if (full) {
         SERIAL_ECHOLNPGM("bgcode: conversion mode, heaters off");
         if (s_out_raw) {
@@ -520,7 +522,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         }
         enter_conversion_mode();
         // the temp file is not needed for back-references now: it keeps the lent RAM instead
-        restart = !save_ram();
+        saved = save_ram();
     }
 #if BG_GENERIC
     else {
@@ -548,7 +550,8 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     memset(s_t, 0, sizeof(s_t));
     GPIOR0 = 1;
 #endif
-    bgcode::Result r = bgcode::convert(ram, in.fileSize(), TMP_BLOCKS, &st);
+    // the RAM could not be saved: nothing in it has been touched yet, so just stop
+    bgcode::Result r = saved ? bgcode::convert(ram, in.fileSize(), TMP_BLOCKS, &st) : bgcode::ERR_WRITE;
 #if BG_DIAG
     GPIOR0 = 0;
 #endif
@@ -557,17 +560,20 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
 
     s_menu = false;
     in.close();
-    if (s_out_raw && r == bgcode::OK && !s_card->writeStatus()) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
+    if (s_out_raw && !s_card->writeStatus() && r == bgcode::OK) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
     if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
-    // the G-code gets its name only when it is complete and every block's checksum passed
+    // the G-code gets its name only when it is complete and every G-code block's checksum passed
     if (r == bgcode::OK) {
         SdBaseFile old;
-        if (old.open(curDir, oname, O_WRITE) && !old.remove()) r = bgcode::ERR_WRITE;
+        if (old.open(curDir, oname, O_READ)) { // an old one, which may be read-only
+            old.close();
+            if (!old.open(curDir, oname, O_WRITE) || !old.remove()) r = bgcode::ERR_WRITE;
+        }
         if (r == bgcode::OK && (!out.rename83(oname) || !out.close())) r = bgcode::ERR_WRITE;
     }
     if (r != bgcode::OK) out.remove(); // no half-converted G-code on the card
     if (full) {
-        if (!restart) restart = !restore_ram();
+        if (saved) restart = !restore_ram();
         if (!restart) {
             spill_restore(spill);
             rebuild();

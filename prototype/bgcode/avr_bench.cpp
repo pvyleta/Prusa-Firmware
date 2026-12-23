@@ -26,6 +26,12 @@ static bool cmd(uint8_t c, uint8_t *p, uint32_t a, uint16_t n) {
 }
 namespace bgcode {
 bool io_in_read(uint32_t block, uint8_t *dst) { return cmd(1, dst, block, 512); }
+extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
+bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc) {
+    if (!io_in_read(block, dst)) return false;
+    *crc = bg_crc32(*crc, dst, dst + 512);
+    return true;
+}
 bool io_tmp_write(uint16_t block, const uint8_t *src) {
     return cmd(2, (uint8_t *)src, block, 512);
 }

@@ -49,8 +49,10 @@ int main(int argc, char **argv) {
     fseek(f, 0, SEEK_SET);
     if (fread(g_in.data(), 1, g_in.size(), f) != g_in.size()) return 2;
     fclose(f);
+    const int slots = argc > 3 ? atoi(argv[3]) : 2, out_size = argc > 4 ? atoi(argv[4]) : 512;
+    if (slots < 2 || slots > bgcode::MAX_SLOTS || (out_size != 256 && out_size != 512)) return 2;
     g_out = fopen(argv[2], "wb");
-    int slots = argc > 3 ? atoi(argv[3]) : 2;
+    if (!g_out) return 2;
     static uint8_t mem[(1 + bgcode::MAX_SLOTS) * 512];
     bgcode::Ram ram;
     ram.in = mem;
@@ -58,10 +60,10 @@ int main(int argc, char **argv) {
     for (int i = 0; i < slots; ++i) ram.slot[i] = mem + 512 * (i + 1);
     static uint8_t obuf[512];
     ram.out = slots == bgcode::MAX_SLOTS ? obuf : nullptr;
-    ram.out_size = argc > 4 ? atoi(argv[4]) : 512;
+    ram.out_size = out_size;
     bgcode::Stats st;
     bgcode::Result r = bgcode::convert(ram, g_in.size(), 129, &st);
-    fclose(g_out);
+    if (fclose(g_out) && r == bgcode::OK) r = bgcode::ERR_WRITE;
     unsigned long text_blocks = st.out_bytes / 512 + st.gcode_blocks; // + partial-block rewrite per G-code block
     printf("result %d blocks %lu in_reads %lu tmp_writes %lu miss_refs %lu peeks %lu text_bytes %lu "
            "text_block_writes~%lu\n",
