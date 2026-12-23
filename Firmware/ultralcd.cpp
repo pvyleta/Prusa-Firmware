@@ -2814,12 +2814,6 @@ static const char * stepper_type_to_str(uint8_t stepper_type) {
 
 void lcd_custom_steppers()
 {
-    // Keeping message strings in PROGMEM since that is where MENU_ITEM_TOGGLE_P expects them
-    static const char MSG_X_STEPPER[] PROGMEM_N1 = "X stepper";
-    static const char MSG_Y_STEPPER[] PROGMEM_N1 = "Y stepper";
-    static const char MSG_Z_STEPPER[] PROGMEM_N1 = "Z stepper";
-    static const char MSG_E_STEPPER[] PROGMEM_N1 = "E stepper";
-
     static const char * const stepper_axis[] PROGMEM = {MSG_X_STEPPER, MSG_Y_STEPPER, MSG_Z_STEPPER, MSG_E_STEPPER};
 
     menu_func_t const stepper_func[] = {lcd_x_stepper_set, lcd_y_stepper_set, lcd_z_stepper_set, lcd_e_stepper_set};
@@ -2828,7 +2822,7 @@ void lcd_custom_steppers()
 	MENU_ITEM_BACK_P(_T(MSG_BACK));
 
 	for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
-        MENU_ITEM_TOGGLE_P((const char*)pgm_read_ptr(&stepper_axis[axis]), stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
+        MENU_ITEM_TOGGLE_P(_T((const char*)pgm_read_ptr(&stepper_axis[axis])), stepper_type_to_str(cs.stepper_type[axis]), stepper_func[axis]);
     }
 
 	MENU_ITEM_SUBMENU_P(_T(MSG_X_CHOPPER_CFG), lcd_x_chopper_config_set);
@@ -4781,7 +4775,7 @@ static void lcd_fts_shaper_menu_save() {
 }
 
 static void lcd_fts_shaper_menu() {
-    static const char type_names[] PROGMEM = "None\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
+    static const char type_names[] PROGMEM = "\0ZV\0MZV\0ZVD\0EI\0" "2HUMP\0" "3HUMP";
     const char *name = type_names;
     for (uint8_t i = 0; i < fts_shaper_type && i < FTS_SHAPER_LAST; ++i) name += strlen_P(name) + 1;
     // show what the calibration (M957) or M960 set while the menu is open: it wins over an edit
@@ -4796,18 +4790,18 @@ static void lcd_fts_shaper_menu() {
         lcd_fts_shaper_menu_save();
     );
     MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
-    MENU_ITEM_TOGGLE_P(PSTR("Shaper"), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
-    MENU_ITEM_TOGGLE_P(PSTR("Type"), name, lcd_fts_shaper_type_toggle);
+    MENU_ITEM_TOGGLE_P(_T(MSG_SHAPER), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
+    MENU_ITEM_TOGGLE_P(_T(MSG_SHAPER_TYPE), fts_shaper_type ? name : _T(MSG_NONE), lcd_fts_shaper_type_toggle);
     MENU_ITEM_EDIT_tenths_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 2000);
     MENU_ITEM_EDIT_tenths_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 2000);
 #ifdef FTS_HARMONICS
-    MENU_ITEM_TOGGLE_P(PSTR("Tone cancel"), fts_hc_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_hc_toggle);
+    MENU_ITEM_TOGGLE_P(_T(MSG_TONE_CANCEL), fts_hc_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_hc_toggle);
 #endif //FTS_HARMONICS
 #ifdef FTS_EXCITE
     if (!printer_active()) {
-        MENU_ITEM_GCODE_P(PSTR("Calibrate"), PSTR("M957"));
-        MENU_ITEM_GCODE_P(PSTR("Calibrate X"), PSTR("M957 X"));
-        MENU_ITEM_GCODE_P(PSTR("Calibrate Y"), PSTR("M957 Y"));
+        MENU_ITEM_GCODE_P(_T(MSG_RES_CALIBRATE), PSTR("M957"));
+        MENU_ITEM_GCODE_P(_T(MSG_RES_CALIBRATE_X), PSTR("M957 X"));
+        MENU_ITEM_GCODE_P(_T(MSG_RES_CALIBRATE_Y), PSTR("M957 Y"));
     }
 #endif
     MENU_END();
@@ -4850,7 +4844,7 @@ static void lcd_settings_menu()
     SETTINGS_SILENT_MODE();
 #ifdef FTS_STEPPER
     lcd_fts_shaper_load();
-    MENU_ITEM_SUBMENU_P(PSTR("Input shaping"), lcd_fts_shaper_menu);
+    MENU_ITEM_SUBMENU_P(_T(MSG_INPUT_SHAPING), lcd_fts_shaper_menu);
 #endif //FTS_STEPPER
 
     if(!farm_mode)
@@ -5891,12 +5885,12 @@ static void lcd_cancel_object_toggle() {
 }
 
 static void lcd_cancel_object_menu() {
-    char label[10];
+    char label[11]; // "32 " and up to 7 characters
     MENU_BEGIN();
     MENU_ITEM_BACK_P(_T(MSG_BACK));
     for (uint8_t i = 0; i < co_count; i++) {
-        sprintf_P(label, co_cancelled_get(i) ? PSTR("%u Skip") : PSTR("%u Print"), i + 1);
-        menu_item_toggle_P(PSTR("Object"), label, lcd_cancel_object_toggle, 0x00);
+        sprintf_P(label, PSTR("%u %.7S"), i + 1, _T(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
+        menu_item_toggle_P(_T(MSG_OBJECT), label, lcd_cancel_object_toggle, 0x00);
     }
     MENU_END();
 }
@@ -5947,7 +5941,7 @@ static void lcd_tune_menu()
         MENU_ITEM_FUNCTION_P(_T(MSG_FILAMENTCHANGE), lcd_colorprint_change);
 #endif
 #ifdef FTS_STEPPER
-    if (co_count) MENU_ITEM_SUBMENU_P(PSTR("Cancel object"), lcd_cancel_object_menu);
+    if (co_count) MENU_ITEM_SUBMENU_P(_T(MSG_CANCEL_OBJECT), lcd_cancel_object_menu);
 #endif
     if (printingIsPaused()) {// Don't allow rehome if actively printing. Maaaaybe it could work to insert on the fly, seems too risky.
         MENU_ITEM_GCODE_P(_T(MSG_AUTO_HOME),PSTR("G28 XY"));

@@ -1466,7 +1466,12 @@ void setup()
 
 //	lang_reset();
 	if (!lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG)))
+	{
+#ifdef XFLASH
+		lang_restore(); // after a firmware update: copies the language set before and restarts
+#endif //XFLASH
 		lcd_language();
+	}
 
 #ifdef DEBUG_SEC_LANG
 	uint16_t sec_lang_code = lang_get_code(1);
@@ -2008,21 +2013,21 @@ static void gcode_M957() {
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
     st_synchronize();
-    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed")
-        : first == X_AXIS ? PSTR("Sensor on extruder") : PSTR("Sensor on bed"));
+    lcd_show_fullscreen_message_and_wait_P(_TX(w ? MSG_SENSOR_WEIGHT_ON_BED
+        : first == X_AXIS ? MSG_SENSOR_ON_EXTRUDER : MSG_SENSOR_ON_BED));
     float f[2] = { fts_shaper_freq[X_AXIS], fts_shaper_freq[Y_AXIS] }; // the axis not measured keeps its value
     for (uint8_t axis = first; axis <= last; ++axis) {
         // the sensor may be unplugged and plugged in again here: each sweep starts it anew
-        if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
+        if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(_TX(MSG_SENSOR_ON_BED));
         uint8_t detail, r;
         do { // a sensor not found (unplugged, loose plug) may be fixed and tried again
             lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_WAIT));
             r = res_sweep(axis, 75, amp, true, &detail);
         } while (r == RES_ERR_SENSOR &&
-                 lcd_show_multiscreen_message_yes_no_and_wait_P(PSTR("Sensor not found. Try again?"), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
+                 lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_SENSOR_NOT_FOUND), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
             printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
-            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
             lcd_update_enable(true);
             return;
         }
@@ -2037,9 +2042,9 @@ static void gcode_M957() {
         const float m = d > 0 ? w * fy * fy / d : 0;
         printf_P(PSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
-            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
-            lcd_printf_P(PSTR("Carriage %.0f g\nSave?"), (double)m);
+            lcd_printf_P(PSTR("%S %.0f g\n%S"), _T(MSG_BED_CARRIAGE), (double)m, _T(MSG_SAVE));
             if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
                 fts_carriage_g = (uint16_t)m;
                 fts_shaper_store();
@@ -2051,7 +2056,8 @@ static void gcode_M957() {
     // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
     bool odd = false;
     for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)f[X_AXIS], (double)f[Y_AXIS], odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];

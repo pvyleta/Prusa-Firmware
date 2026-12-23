@@ -341,6 +341,35 @@ extern const char MSG_X_CHOPPER_CFG [] PROGMEM_I1 = ISTR("X chopper cfg"); ////M
 extern const char MSG_Y_CHOPPER_CFG [] PROGMEM_I1 = ISTR("Y chopper cfg"); ////MSG_Y_CHOPPER_CFG c=18
 extern const char MSG_Z_CHOPPER_CFG [] PROGMEM_I1 = ISTR("Z chopper cfg"); ////MSG_Z_CHOPPER_CFG c=18
 extern const char MSG_E_CHOPPER_CFG [] PROGMEM_I1 = ISTR("E chopper cfg"); ////MSG_E_CHOPPER_CFG c=18
+extern const char MSG_X_STEPPER [] PROGMEM_I1 = ISTR("X stepper"); ////MSG_X_STEPPER c=11
+extern const char MSG_Y_STEPPER [] PROGMEM_I1 = ISTR("Y stepper"); ////MSG_Y_STEPPER c=11
+extern const char MSG_Z_STEPPER [] PROGMEM_I1 = ISTR("Z stepper"); ////MSG_Z_STEPPER c=11
+extern const char MSG_E_STEPPER [] PROGMEM_I1 = ISTR("E stepper"); ////MSG_E_STEPPER c=11
+#ifdef FTS_STEPPER
+extern const char MSG_INPUT_SHAPING [] PROGMEM_I1 = ISTR("Input shaping"); ////MSG_INPUT_SHAPING c=18
+extern const char MSG_SHAPER [] PROGMEM_I1 = ISTR("Shaper"); ////MSG_SHAPER c=13
+extern const char MSG_SHAPER_TYPE [] PROGMEM_I1 = ISTR("Type"); ////MSG_SHAPER_TYPE c=8
+extern const char MSG_CANCEL_OBJECT [] PROGMEM_I1 = ISTR("Cancel object"); ////MSG_CANCEL_OBJECT c=18
+extern const char MSG_OBJECT [] PROGMEM_I1 = ISTR("Object"); ////MSG_OBJECT c=6
+extern const char MSG_OBJECT_SKIP [] PROGMEM_I1 = ISTR("Skip"); ////MSG_OBJECT_SKIP c=7
+extern const char MSG_OBJECT_PRINT [] PROGMEM_I1 = ISTR("Print"); ////MSG_OBJECT_PRINT c=7
+#ifdef FTS_HARMONICS
+extern const char MSG_TONE_CANCEL [] PROGMEM_I1 = ISTR("Tone cancel"); ////MSG_TONE_CANCEL c=13
+#endif //FTS_HARMONICS
+#ifdef FTS_EXCITE
+extern const char MSG_RES_CALIBRATE [] PROGMEM_I1 = ISTR("Calibrate"); ////MSG_RES_CALIBRATE c=18
+extern const char MSG_RES_CALIBRATE_X [] PROGMEM_I1 = ISTR("Calibrate X"); ////MSG_RES_CALIBRATE_X c=18
+extern const char MSG_RES_CALIBRATE_Y [] PROGMEM_I1 = ISTR("Calibrate Y"); ////MSG_RES_CALIBRATE_Y c=18
+extern const char MSG_SENSOR_WEIGHT_ON_BED [] PROGMEM_I1 = ISTR("Sensor and weight on bed"); ////MSG_SENSOR_WEIGHT_ON_BED c=20 r=3
+extern const char MSG_SENSOR_ON_EXTRUDER [] PROGMEM_I1 = ISTR("Sensor on extruder"); ////MSG_SENSOR_ON_EXTRUDER c=20 r=3
+extern const char MSG_SENSOR_ON_BED [] PROGMEM_I1 = ISTR("Sensor on bed"); ////MSG_SENSOR_ON_BED c=20 r=3
+extern const char MSG_SENSOR_NOT_FOUND [] PROGMEM_I1 = ISTR("Sensor not found. Try again?"); ////MSG_SENSOR_NOT_FOUND c=20 r=3
+extern const char MSG_RES_FAILED [] PROGMEM_I1 = ISTR("Failed, see serial log"); ////MSG_RES_FAILED c=20 r=3
+extern const char MSG_BED_CARRIAGE [] PROGMEM_I1 = ISTR("Carriage"); ////MSG_BED_CARRIAGE c=12
+extern const char MSG_SAVE [] PROGMEM_I1 = ISTR("Save?"); ////MSG_SAVE c=12
+extern const char MSG_RES_CHECK_BELTS [] PROGMEM_I1 = ISTR("Not 35-70 Hz, belts?"); ////MSG_RES_CHECK_BELTS c=20
+#endif //FTS_EXCITE
+#endif //FTS_STEPPER
 extern const char MSG_CHECKS [] PROGMEM_I1 = ISTR("Checks"); ////MSG_CHECKS c=18
 extern const char MSG_TEMPERATURE [] PROGMEM_I1 = ISTR("Temperature"); ////MSG_TEMPERATURE c=18
 extern const char MSG_MOVE_AXIS [] PROGMEM_I1 = ISTR("Move axis"); ////MSG_MOVE_AXIS c=18
