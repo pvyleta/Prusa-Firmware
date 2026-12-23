@@ -80,7 +80,7 @@ jobs:
       run: |
           cmake -S . -B build_daily -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release \
             -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
-            -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON
+            -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON
           ninja -C build_daily MK3S_MULTILANG
           # version as in the stock file names (FW_<major.minor.rev>[-flavor])
           v=$(ls build/release/MK3S_MK3S+_FW_*_MULTILANG.hex | head -n1 | sed 's/.*MK3S_MK3S+_FW_\(.*\)_MULTILANG\.hex/\1/')
