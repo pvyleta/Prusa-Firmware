@@ -122,7 +122,9 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 			}
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
-				if (!filenameIsDir && (p.name[8] != 'G' || p.name[9] == '~')) continue;
+				// The SD menu also lists binary G-code (.bgcode, 8.3 extension BGC), which it refuses with a message.
+				const bool isBgcode = lsAction != LS_SerialPrint && p.name[8] == 'B' && p.name[9] == 'G';
+				if (!filenameIsDir && !isBgcode && (p.name[8] != 'G' || p.name[9] == '~')) continue;
 				crmodDate = p.lastWriteDate;
 				crmodTime = p.lastWriteTime;
 				// There are scenarios when simple modification time is not enough (on MS Windows)
