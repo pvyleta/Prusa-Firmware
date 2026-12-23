@@ -17,6 +17,7 @@ title: Build options and combinations
 | `ACCEL_ADXL345` | OFF | `M955`: ADXL345 accelerometer on the P3 header; with `FTS_STEPPER` also `M957` input shaper calibration (MZV frequency per axis, issue #88) and `M74` (Y frequency follows the print's weight), about 7.3 KB flash and 360 B RAM. With `FTS_EVENT` + `FTS_HARMONICS` it fits with `MMU_SUPPORT=OFF` and `FARM_MODE=OFF` (about 13.3 KB free at `FW_SIZE_OPT=1`) |
 | `FW_SIZE_OPT` | 0 | 1 or 2: extra size optimisation flags |
 | `FTS_EV_INLINE` | OFF | With `FTS_EVENT`: the step time maths inline in the E and tone cancelling paths, about 90 cycles less per call and about 1.2 KB flash (issue #131). Fits with `MMU_SUPPORT=OFF` (the daily build) |
+| `HOTEND_FAN_FF` | OFF | Hotend heater power follows the print fan at once, instead of after the temperature has moved (issue #211), about 0.35 KB flash. Works only with a thermal model calibrated on the printer (`M310 A` or Calibration > Thermal Model cal.); calibrate again after putting a silicone sock on or taking it off. In the daily build |
 | `JUNCTION_DEVIATION` (`Firmware/Configuration_adv.h`) | on | Junction deviation at joints instead of X/Y jerk, `M205 J` (issue #141), about 1.2 KB flash and 12 B RAM |
 | `ARC_CHORD_ERROR` (`Firmware/Configuration_adv.h`) | on | G2/G3 pieces from a chord error limit (0.005 mm, longer up to 0.013 mm above ~140 pieces a second on FTS builds, 120 on stock), `M214 E` (issue #152), about 0.4 KB flash and 4 B RAM |
 | `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES`, `MEATPACK` | ON | OFF compiles the stock feature out to save flash |
@@ -34,7 +35,7 @@ Measured with avr-gcc 15.3 on 23 December 2026, after stock Linear Advance was r
 | `FTS_STEPPER` + `FTS_EVENT` + `FW_SIZE_OPT=1` (1.6 KB without it) | about 8.5 KB |
 | `FTS_STEPPER` + `FTS_FINE` + `FTS_HARMONICS` + `FW_SIZE_OPT=1` (0.2 KB without it) | about 7.1 KB |
 | `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `FW_SIZE_OPT=2` (1.4 KB with 1) | about 1.9 KB |
-| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | about 13.3 KB |
+| `FTS_STEPPER` + `FTS_EVENT` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE` + `HOTEND_FAN_FF`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | about 12.8 KB |
 
 ## Combinations that do not
 

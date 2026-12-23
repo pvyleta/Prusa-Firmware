@@ -71,6 +71,8 @@ and checks what can be checked without a printer:
     on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
     makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
+  - fan feed-forward (issue 211, HOTEND_FAN_FF, daily build): heater power steps up with the print fan when the thermal
+    model is calibrated; not with its default values, not with the model off, and never with the heater off;
   - checked homing (issue 206), X and Y, 1.8 degree motors on stock and 0.9 degree ones on the daily build: wherever
     in the electrical period the motor stalls at the end stop, home is the same place; a touch one period off, or a
     stall in the middle of the axis, is touched again; a motor phase that changed for good is learned; touches that
@@ -195,6 +197,7 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'daily_fanff': ('daily', 'fan_ff.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
@@ -263,7 +266,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1219,6 +1222,21 @@ def main():
         check('gcode', 'M303 E0 from a hot nozzle: cools down, no THERMAL RUNAWAY', ok,
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
+
+    # --- fan feed-forward (issue 211): hotend at 215 C, M106 S255. The fan does not cool MK404's hotend, so without
+    # the feed-forward the heater output (@, 0-127) stays put. With a calibration's fan losses (21 and 9.25 K/W) it must
+    # step up by ~19, less what the PID takes back for the sensor's 0.8 C steps (0.5 * 190 K * (1/9.25 - 1/21) / 38 W * 127); not with the default losses or the model off ---
+    if 'daily_fanff' in runs:
+        part = re.split(r'^((?:before|fan on) [a-z ]+|heater off|end)\.?$', log('daily_fanff'), flags=re.M)
+        pwm = {k: [int(v) for v in re.findall(r'^T:.* @:(\d+)', t, re.M)] for k, t in zip(part[1::2], part[2::2])}
+        step = {k: (float(max(pwm['fan on ' + k]) - np.mean(pwm['before ' + k]))
+                    if pwm.get('fan on ' + k) and pwm.get('before ' + k) else float('nan'))
+                for k in ('default losses', 'model off', 'calibrated')}
+        off = pwm.get('heater off', [])
+        ok = 8 <= step['calibrated'] <= 30 and abs(step['default losses']) < 5 and abs(step['model off']) < 5 \
+            and len(off) >= 2 and max(off) == 0
+        check('heat', 'heater power follows the print fan, only with a calibrated thermal model and the heater on', ok,
+              ', '.join('%s %+.0f' % kv for kv in step.items()) + ', heater off max %s' % (max(off) if off else '-'))
 
     # --- printer name (M115 MACHINE_TYPE): stock's and earlier builds' default names become 'Prusa i3 MK3.5ish', an owner's stays ---
     for n, want in (('stock_nameold', 'Prusa i3 MK3.5ish'), ('stock_namepro', 'Prusa i3 MK3.5ish'),

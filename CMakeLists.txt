@@ -64,7 +64,10 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 # FTS_EV_INLINE (with FTS_EVENT): step time maths inline in the E and tone cancelling paths (about 90 cycles less per
 # call, about 1.2 KB of flash). Fits only where flash is free, e.g. MMU_SUPPORT=OFF (the daily build).
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345)
+# Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
+# after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
+option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF)
   if(${opt})
     add_compile_definitions(${opt})
   endif()
