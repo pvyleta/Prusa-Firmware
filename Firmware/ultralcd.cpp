@@ -4545,6 +4545,7 @@ static const NozzleDiameterItem nozzle_diameters[] PROGMEM = {
     { ClNozzleDiameter::_Diameter_250, "0.25" },
     { ClNozzleDiameter::_Diameter_300, "0.30" },
     { ClNozzleDiameter::_Diameter_400, "0.40" },
+    { ClNozzleDiameter::_Diameter_500, "0.50" },
     { ClNozzleDiameter::_Diameter_600, "0.60" },
     { ClNozzleDiameter::_Diameter_800, "0.80" },
 };
