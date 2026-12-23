@@ -3,6 +3,7 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
+#include <stdio.h>
 #include "rbuf.h"
 #include "macros.h"
 
@@ -10,24 +11,21 @@
 #define uart2_txready    (UCSR2A & (1 << UDRE2))
 
 uint8_t uart2_ibuf[20] = {0, 0};
-FILE _uart2io;
 
-static int uart2_putchar(char c, _UNUSED FILE *stream)
+void uart2_putchar(uint8_t c)
 {
 	while (!uart2_txready);
 
 	UDR2 = c; // transmit byte
-
-	return 0;
 }
 
-static int uart2_getchar(_UNUSED FILE *stream)
+int uart2_getchar()
 {
 	if (rbuf_empty(uart2_ibuf)) return -1;
 	return rbuf_get(uart2_ibuf);
 }
 
-//uart init (io + FILE stream)
+//uart init
 void uart2_init(uint32_t baudRate)
 {
 	DDRH &=	~0x01;
@@ -37,7 +35,6 @@ void uart2_init(uint32_t baudRate)
 	UBRR2L = UART_BAUD_SELECT(baudRate, F_CPU); // select baudrate
 	UCSR2B = (1 << RXEN2) | (1 << TXEN2); // enable receiver and transmitter
 	UCSR2B |= (1 << RXCIE2); // enable rx interrupt
-	fdev_setup_stream(uart2io, uart2_putchar, uart2_getchar, _FDEV_SETUP_WRITE | _FDEV_SETUP_READ); //setup uart2 i/o stream
 }
 
 ISR(USART2_RX_vect)

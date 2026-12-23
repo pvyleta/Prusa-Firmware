@@ -1148,6 +1148,18 @@ static void lcd_menu_fails_stats_mmu()
 	MENU_END();
 }
 
+static void mmu_fails_line(const char *text, uint16_t count) {
+    lcd_printf_P(PSTR("\n %-16.16s%-3d"), _TR(text), clamp999(count));
+}
+
+static void mmu_fails_stats(const char *title, uint16_t fails, uint16_t loadFails) {
+    lcd_timeoutToStatus.stop(); //infinite timeout
+    lcd_home();
+    lcd_puts_P(title);
+    mmu_fails_line(_T(MSG_MMU_FAILS), fails);
+    mmu_fails_line(_T(MSG_MMU_LOAD_FAILS), loadFails);
+}
+
 //! @brief Show Last Print Failures Statistics MMU
 //!
 //! @code{.unparsed}
@@ -1159,16 +1171,7 @@ static void lcd_menu_fails_stats_mmu()
 //! ----------------------
 //! @endcode
 static void lcd_menu_fails_stats_mmu_print() {
-    lcd_timeoutToStatus.stop(); //infinite timeout
-    lcd_home();
-    lcd_printf_P(
-        PSTR("%s\n"
-             " %-16.16s%-3d\n"
-             " %-16.16s%-3d"
-        ),
-        _TR(MSG_LAST_PRINT_FAILURES),
-        _TR(MSG_MMU_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_FAIL) ),
-        _TR(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_LOAD_FAIL) ));
+    mmu_fails_stats(_T(MSG_LAST_PRINT_FAILURES), eeprom_read_byte((uint8_t*)EEPROM_MMU_FAIL), eeprom_read_byte((uint8_t*)EEPROM_MMU_LOAD_FAIL));
     menu_back_if_clicked();
 }
 
@@ -1183,18 +1186,8 @@ static void lcd_menu_fails_stats_mmu_print() {
 //! ----------------------
 //! @endcode
 static void lcd_menu_fails_stats_mmu_total() {
-    lcd_timeoutToStatus.stop(); //infinite timeout
-    lcd_home();
-    lcd_printf_P(
-        PSTR("%s\n"
-             " %-16.16s%-3d\n"
-             " %-16.16s%-3d\n"
-             " %-16.16s%-3d"
-        ),
-        _TR(MSG_TOTAL_FAILURES),
-        _TR(MSG_MMU_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_FAIL_TOT) ),
-        _TR(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_LOAD_FAIL_TOT) ),
-        _TR(MSG_MMU_POWER_FAILS), clamp999( MMU2::mmu2.TMCFailures() ));
+    mmu_fails_stats(_T(MSG_TOTAL_FAILURES), eeprom_read_word((uint16_t*)EEPROM_MMU_FAIL_TOT), eeprom_read_word((uint16_t*)EEPROM_MMU_LOAD_FAIL_TOT));
+    mmu_fails_line(_T(MSG_MMU_POWER_FAILS), MMU2::mmu2.TMCFailures());
     menu_back_if_clicked();
 }
 
@@ -4336,7 +4329,7 @@ static void fsensor_reinit() {
 }
 
 static void lcd_fsensor_enabled_set(void) {
-    fsensor.setEnabled(!fsensor.isEnabled());
+    fsensor.setEnabled(!eeprom_read_byte((uint8_t *)EEPROM_FSENSOR));
 }
 
 static void lcd_fsensor_runout_set() {
@@ -4373,7 +4366,7 @@ static void lcd_fsensor_settings_menu() {
     MENU_BEGIN();
     MENU_ITEM_BACK_P(_T(MSG_BACK));
 
-    MENU_ITEM_TOGGLE_P(_T(MSG_FSENSOR), fsensor.isEnabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fsensor_enabled_set);
+    MENU_ITEM_TOGGLE_P(_T(MSG_FSENSOR), eeprom_read_byte((uint8_t *)EEPROM_FSENSOR) ? _T(MSG_ON) : _T(MSG_OFF), lcd_fsensor_enabled_set);
 
     if (fsensor.isEnabled()) {
         if (fsensor.isError()) {
@@ -4669,7 +4662,7 @@ static void sheets_menu()
 static void nozzle_change()
 {
 #ifdef FILAMENT_SENSOR
-    if (fsensor.isEnabled() && fsensor.getFilamentPresent()) {
+    if (fsensor.isReady() && fsensor.getFilamentPresent()) {
         lcd_show_fullscreen_message_and_wait_P(_TX(MSG_UNLOAD_FILAMENT_REPEAT));
         lcd_return_to_status();
         return;
@@ -4996,11 +4989,11 @@ static void lcd_calibration_menu()
 //! @return selected item index, first item index is 0
 uint8_t choose_menu_P(const char *header, const char *item, const char *last_item)
 {
-    //following code should handle 3 to 127 number of items well
-    const int8_t items_no = last_item?(MMU2::mmu2.Enabled()?6:5):(MMU2::mmu2.Enabled()?5:4);
-    const uint8_t item_len = item?TLEN(item):0;
-	int8_t first = 0;
-	int8_t cursor_pos = 1;
+	//following code should handle 3 to 127 number of items well
+	const uint8_t last_first = (last_item ? 2 : 1) + (MMU2::mmu2.Enabled() ? 1 : 0); // first item shown on the last page
+	const uint8_t item_len = TLEN(item);
+	uint8_t first = 0;
+	uint8_t cursor_pos = 1;
 
 	lcd_clear();
 
@@ -5008,71 +5001,46 @@ uint8_t choose_menu_P(const char *header, const char *item, const char *last_ite
 	while (1)
 	{
 		manage_heater();
-        manage_inactivity(true);
+		manage_inactivity(true);
 
 		if (lcd_encoder)
 		{
-            if (lcd_encoder < 0)
-            {
-                cursor_pos--;
-            }
-
-            if (lcd_encoder > 0)
-            {
-                cursor_pos++;
-            }
-            lcd_encoder = 0;
+			const bool up = lcd_encoder < 0;
+			lcd_encoder = 0;
+			if (cursor_pos != (up ? 1 : 3))
+			{
+				cursor_pos += up ? -1 : 1;
+			}
+			else if (first != (up ? 0 : last_first))
+			{
+				first += up ? -1 : 1;
+				lcd_clear();
+			}
+			else // here we are at the very end of the list
+			{
+				Sound_MakeSound(e_SOUND_TYPE_BlindAlert);
+			}
 		}
 
-		if (cursor_pos > 3)
+		lcd_puts_at_P(0, 0, header);
+
+		for (uint8_t i = 1; i <= 3; i++)
 		{
-            cursor_pos = 3;
-            if (first < items_no - 3)
-            {
-                first++;
-                lcd_clear();
-            } else { // here we are at the very end of the list
-				Sound_MakeSound(e_SOUND_TYPE_BlindAlert);
-            }
-        }
-
-        if (cursor_pos < 1)
-        {
-            cursor_pos = 1;
-            if (first > 0)
-            {
-                first--;
-                lcd_clear();
-            } else { // here we are at the very end of the list
-				Sound_MakeSound(e_SOUND_TYPE_BlindAlert);
-            }
-        }
-
-        if (header) lcd_puts_at_P(0,0,header);
-
-        const bool last_visible = (first == items_no - 3);
-        const uint_least8_t ordinary_items = (last_item&&last_visible)?2:3;
-
-        for (uint_least8_t i = 0; i < ordinary_items; i++)
-        {
-            if (item) lcd_puts_at_P(1, i + 1, item);
-        }
-
-        for (uint_least8_t i = 0; i < ordinary_items; i++)
-        {
-            lcd_set_cursor(2 + item_len, i+1);
-            lcd_print(first + i + 1);
-        }
-
-        if (last_item&&last_visible) lcd_puts_at_P(1, 3, last_item);
-
-        lcd_puts_at_P(0, 1, PSTR(" \n \n "));
-        lcd_putc_at(0, cursor_pos, '>');
-        _delay(100);
+			lcd_putc_at(0, i, cursor_pos == i ? '>' : ' ');
+			if (i == 3 && last_item && first == last_first)
+			{
+				lcd_puts_P(last_item);
+				break;
+			}
+			lcd_puts_P(item);
+			lcd_set_cursor(2 + item_len, i);
+			lcd_print(first + i);
+		}
+		_delay(100);
 
 		if (lcd_clicked())
 		{
-		    KEEPALIVE_STATE(IN_HANDLER);
+			KEEPALIVE_STATE(IN_HANDLER);
 			return(cursor_pos + first - 1);
 		}
 	}
@@ -5156,25 +5124,6 @@ static void lcd_disable_farm_mode()
 
 }
 
-static inline void load_all_wrapper(){
-    for(uint8_t i = 0; i < MMU_FILAMENT_COUNT; ++i){
-        MMU2::mmu2.load_filament(i);
-    }
-}
-
-static inline void load_filament_wrapper(uint8_t i){
-    MMU2::mmu2.load_filament(i);
-}
-
-static void mmu_preload_filament_menu() {
-    MENU_BEGIN();
-    MENU_ITEM_BACK_P(_T(MSG_MAIN));
-    MENU_ITEM_FUNCTION_P(_T(MSG_LOAD_ALL), load_all_wrapper);
-    for (uint8_t i = 0; i < MMU_FILAMENT_COUNT; i++)
-        MENU_ITEM_FUNCTION_NR_P(_T(MSG_LOAD_FILAMENT), i + '1', load_filament_wrapper, i);
-    MENU_END();
-}
-
 #ifndef MMU_SUPPORT_DISABLED
 static inline void lcd_mmu_load_to_nozzle_wrapper(uint8_t index){
     MMU2::mmu2.load_filament_to_nozzle(index);
@@ -5196,16 +5145,29 @@ static inline void lcd_mmu_load_to_nozzle_wrapper(uint8_t index){
 
 // Helper function to save code size by reducing duplicated code
 // These menus are not time critical
-static void mmu_common_choose_filament_menu(const char * label, void (*menuAction)(uint8_t))
+/// Menu with one item per MMU slot, all = true adds an item which does the action with all slots
+static void mmu_common_choose_filament_menu(const char * label, void (*menuAction)(uint8_t), bool all = false)
 {
+    static void (*action)(uint8_t);
+    action = menuAction;
     MENU_BEGIN();
     ON_MENU_LEAVE(
         clearFilamentAction();
     );
     MENU_ITEM_BACK_P(_T(MSG_MAIN));
+    if (all) {
+        MENU_ITEM_FUNCTION_P(_T(MSG_LOAD_ALL), []() {
+            for (uint8_t i = 0; i < MMU_FILAMENT_COUNT; i++)
+                action(i);
+        });
+    }
     for (uint8_t i = 0; i < MMU_FILAMENT_COUNT; i++)
         MENU_ITEM_FUNCTION_NR_P(label, i + '1', menuAction, i);
     MENU_END();
+}
+
+static void mmu_preload_filament_menu() {
+    mmu_common_choose_filament_menu(_T(MSG_LOAD_FILAMENT), [](uint8_t i) { MMU2::mmu2.load_filament(i); }, true);
 }
 
 static void mmu_load_to_nozzle_menu() {
@@ -5234,15 +5196,6 @@ static void mmu_cut_filament_menu() {
 }
 #endif //MMU_HAS_CUTTER
 
-static inline void loading_test_all_wrapper(){
-    for(uint8_t i = 0; i < MMU_FILAMENT_COUNT; ++i){
-        MMU2::mmu2.loading_test(i);
-    }
-
-    // Clear the filament action
-    clearFilamentAction();
-}
-
 static inline void loading_test_wrapper(uint8_t i){
     MMU2::mmu2.loading_test(i);
 
@@ -5251,16 +5204,10 @@ static inline void loading_test_wrapper(uint8_t i){
 }
 
 static void mmu_loading_test_menu() {
-    MENU_BEGIN();
-    ON_MENU_LEAVE(
-        clearFilamentAction();
-    );
-    MENU_ITEM_BACK_P(_T(MSG_MAIN));
-    MENU_ITEM_FUNCTION_P(_T(MSG_LOAD_ALL), loading_test_all_wrapper);
-    for (uint8_t i = 0; i < MMU_FILAMENT_COUNT; i++)
-        MENU_ITEM_FUNCTION_NR_P(_T(MSG_LOAD_FILAMENT), i + '1', loading_test_wrapper, i);
-    MENU_END();
+    mmu_common_choose_filament_menu(_T(MSG_LOAD_FILAMENT), loading_test_wrapper, true);
 }
+#else
+static void mmu_preload_filament_menu() {} // not reachable without an MMU
 #endif //MMU_SUPPORT_DISABLED
 
 static void lcd_mmuLoadingTest() {
@@ -5747,7 +5694,7 @@ static void lcd_main_menu()
 #endif //MMU_HAS_CUTTER
             } else {
 #ifdef FILAMENT_SENSOR
-                if (fsensor.isEnabled()) {
+                if (fsensor.isReady()) {
                     if (!fsensor.getAutoLoadEnabled()) {
                         MENU_ITEM_SUBMENU_P(_T(MSG_LOAD_FILAMENT), lcd_LoadFilament);
                     }

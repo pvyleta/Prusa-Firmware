@@ -54,13 +54,7 @@ struct RequestMsg {
     /// Beware - adding any members of this data structure may need changing the way CRC is being computed!
     uint8_t crc8;
 
-    constexpr uint8_t ComputeCRC8() const {
-        uint8_t crc = 0;
-        crc = modules::crc::CRC8::CCITT_updateCX(0, (uint8_t)code);
-        crc = modules::crc::CRC8::CCITT_updateCX(crc, value);
-        crc = modules::crc::CRC8::CCITT_updateW(crc, value2);
-        return crc;
-    }
+    uint8_t ComputeCRC8() const;
 
     /// @param code of the request message
     /// @param value of the request message
@@ -68,7 +62,7 @@ struct RequestMsg {
         : code(code)
         , value(value)
         , value2(0)
-        , crc8(ComputeCRC8()) {
+        , crc8(0) {
     }
 
     /// Intended for write requests
@@ -79,10 +73,10 @@ struct RequestMsg {
         : code(code)
         , value(address)
         , value2(value)
-        , crc8(ComputeCRC8()) {
+        , crc8(0) {
     }
 
-    constexpr uint8_t CRC() const { return crc8; }
+    uint8_t CRC() const { return ComputeCRC8(); }
 };
 
 /// A response message - responses are being sent from the MMU into the printer as a response to a request message.
@@ -91,12 +85,7 @@ struct ResponseMsg {
     ResponseMsgParamCodes paramCode; ///< code of the parameter
     uint16_t paramValue; ///< value of the parameter
 
-    constexpr uint8_t ComputeCRC8() const {
-        uint8_t crc = request.ComputeCRC8();
-        crc = modules::crc::CRC8::CCITT_updateCX(crc, (uint8_t)paramCode);
-        crc = modules::crc::CRC8::CCITT_updateW(crc, paramValue);
-        return crc;
-    }
+    uint8_t ComputeCRC8() const;
 
     /// @param request the source request message this response is a reply to
     /// @param paramCode code of the parameter
@@ -105,10 +94,9 @@ struct ResponseMsg {
         : request(request)
         , paramCode(paramCode)
         , paramValue(paramValue) {
-        this->request.crc8 = ComputeCRC8();
     }
 
-    constexpr uint8_t CRC() const { return request.crc8; }
+    uint8_t CRC() const { return ComputeCRC8(); }
 };
 
 /// Combined commandStatus and its value into one data structure (optimization purposes)
@@ -133,7 +121,7 @@ enum class DecodeStatus : uint_fast8_t {
 /// processing one input byte per call.
 class Protocol {
 public:
-    inline Protocol()
+    constexpr Protocol()
         : rqState(RequestStates::Code)
         , requestMsg(RequestMsgCodes::unknown, 0)
         , rspState(ResponseStates::RequestCode)
@@ -152,11 +140,6 @@ public:
     /// It is expected the txbuff is large enough to fit the message
     /// @returns number of bytes written into txbuff
     static uint8_t EncodeRequest(const RequestMsg &msg, uint8_t *txbuff);
-
-    /// Encodes Write request message msg into txbuff memory
-    /// It is expected the txbuff is large enough to fit the message
-    /// @returns number of bytes written into txbuff
-    static uint8_t EncodeWriteRequest(uint8_t address, uint16_t value, uint8_t *txbuff);
 
     /// @returns the maximum byte length necessary to encode a request message
     /// Beneficial in case of pre-allocating a buffer for enconding a RequestMsg.
@@ -199,7 +182,7 @@ public:
     inline const RequestMsg GetRequestMsg() const { return requestMsg; }
 
     /// @returns the most recently lexed response message
-    inline const ResponseMsg GetResponseMsg() const { return responseMsg; }
+    inline const ResponseMsg &GetResponseMsg() const { return responseMsg; }
 
     /// resets the internal request decoding state (typically after an error)
     void ResetRequestDecoder() {
@@ -237,6 +220,7 @@ private:
 
     ResponseStates rspState;
     ResponseMsg responseMsg;
+    uint16_t rspNumber = 0; ///< hex number being received
 
     static constexpr bool IsNewLine(uint8_t c) {
         return c == '\n' || c == '\r';
@@ -251,55 +235,15 @@ private:
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
     }
     static constexpr uint8_t Char2Nibble(uint8_t c) {
-        switch (c) {
-        case '0':
-        case '1':
-        case '2':
-        case '3':
-        case '4':
-        case '5':
-        case '6':
-        case '7':
-        case '8':
-        case '9':
-            return c - '0';
-        case 'a':
-        case 'b':
-        case 'c':
-        case 'd':
-        case 'e':
-        case 'f':
-            return c - 'a' + 10;
-        default:
-            return 0;
-        }
+        return c <= '9' ? c - '0' : c - 'a' + 10;
     }
 
+public:
     static constexpr uint8_t Nibble2Char(uint8_t n) {
-        switch (n) {
-        case 0:
-        case 1:
-        case 2:
-        case 3:
-        case 4:
-        case 5:
-        case 6:
-        case 7:
-        case 8:
-        case 9:
-            return n + '0';
-        case 0xa:
-        case 0xb:
-        case 0xc:
-        case 0xd:
-        case 0xe:
-        case 0xf:
-            return n - 10 + 'a';
-        default:
-            return 0;
-        }
+        return n < 10 ? n + '0' : n - 10 + 'a';
     }
 
+private:
     /// @returns number of characters written
     static uint8_t UInt8ToHex(uint8_t value, uint8_t *dst);
 

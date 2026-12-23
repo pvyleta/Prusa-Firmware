@@ -71,6 +71,10 @@ and checks what can be checked without a printer:
     on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
     makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
+  - checked homing (issue 206), X and Y, 1.8 degree motors on stock and 0.9 degree ones on the daily build: wherever
+    in the electrical period the motor stalls at the end stop, home is the same place; a touch one period off, or a
+    stall in the middle of the axis, is touched again; a motor phase that changed for good is learned; touches that
+    never agree end the homing with a message; a good home still takes one slow touch;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -162,6 +166,9 @@ RUNS = {
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
     'stock_dbadhex': ('stock', 'dcode_badhex.txt', []),
+    'stock_tmnan': ('stock', 'tm_nan.txt', []),
+    'stock_fserr': ('stock', 'fsensor_error.txt', []),
+    'daily_fserr': ('daily', 'fsensor_error.txt', []),
     'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
     'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
@@ -233,6 +240,9 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
+for ax in 'XY':
+    RUNS['stock_hchk' + ax] = ('stock', 'homecheck_' + ax, [])
+    RUNS['daily_hchk' + ax] = ('daily', 'homecheck_%s_0.9' % ax, [])
 for b in ('stock',) + VARIANTS[:-1]:  # not dailylang: its runs are the language ones
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
 for b in ('stock', 'fineharm', 'eventharm'):
@@ -251,9 +261,9 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
+COST = {'hchkX': 40, 'hchkY': 40, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -338,6 +348,29 @@ def sd_bgcode_script(d, mk404):
          'Serial0::SendGCode(M20)', 'Serial0::WaitForLineContains(End file list)',
          'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
+# End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected.
+# The calibrated motor phase is the one at stop 0.
+HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200], 1),
+             ('one touch a period off', [0, 1024, 0], 3), ('stall in mid-axis', [40000, 0], 3),
+             ('new motor phase', [600], 5), ('new motor phase, next home', [700], 1),
+             ('touches never agree', [0, 1000] * 5, 8)]
+
+def home_check_script(ax, fine):
+    """Homes one axis per HOMECHECK entry and prints where it ended."""
+    x = ax == 'X'
+    out = ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(3832,1)', 'EEPROM::Poke(%d,2)' % (3838 if x else 3835),  # EEPROM_TMC2130_HOME_ENABLED, _X/_Y_ORIGIN
+         'Serial0::WaitForLineContains(SD init fail)', 'Board::WaitMs(1500)']
+    def gcode(*lines):
+        for g in lines: out.extend([g] if '::' in g else ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)'])
+    if fine:  # stepper_type of the axis = Moons 0.9 degree, in the settings stored by M500
+        gcode('M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230), 'M501', 'M350 %s8' % ax, 'M92 %s100' % ax)
+    gcode('G91', ax + '::AddStop(0)', ax + '::SetMSCNT(%d)' % (728 if x else 376))
+    for _, stops, _ in HOMECHECK:
+        gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()', *['%s::AddStop(%d)' % (ax, p) for p in stops])
+        gcode('G28 ' + ax, ax + '::PrintPos()')
+    return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
 def sd_many_script(d, mk404):
     """101 files on the SD card, one more than the list sorts: the warning of the first sort, in setup()."""
     sd_image(d, {'f%03d.gcode' % i: ('M117\n', 1700000000 + 120 * i) for i in range(101)}, mk404)
@@ -347,6 +380,10 @@ def sd_many_script(d, mk404):
 
 SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'sd_many': sd_many_script,
+           'homecheck_X': lambda d, mk404: home_check_script('X', False),
+           'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
+           'homecheck_X_0.9': lambda d, mk404: home_check_script('X', True),
+           'homecheck_Y_0.9': lambda d, mk404: home_check_script('Y', True),
            'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
            'sd_sort_time': lambda d, mk404: sd_sort_script(d, mk404, 'time')}
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
@@ -1131,6 +1168,38 @@ def main():
               'EEPROM 0x0f00 %s, %s' % (' -> '.join(d.strip() for d in dumps) or 'no dump',
               'answers M114' if m114 else 'no answer to M114'))
 
+    # --- a NaN in the stored thermal model (issue 203): with NaN in Ta_corr, the warning or the error threshold
+    # M501 must reject the calibration and load the defaults, else the model runs with thresholds that never trip.
+    # A stored calibration without NaN is accepted (no message) ---
+    if 'stock_tmnan' in runs:
+        part = re.split(r'^(valid|NaN in \w+|end)\.?$', log('stock_tmnan'), flags=re.M)
+        got = {k: t.count('TM: stored calibration invalid, resetting') for k, t in zip(part[1::2], part[2::2])}
+        want = {'valid': 0, 'NaN in Ta_corr': 1, 'NaN in W': 1, 'NaN in E': 1, 'end': 0}
+        check('gcode', 'NaN in the stored thermal model: calibration rejected', got == want,
+              'rejected: ' + (', '.join('%s %d' % kv for kv in got.items()) or 'no output'))
+
+    # --- filament sensor in its error state (issue 203; MK404: the 0.4 sensor reads 4.7 V, as when unplugged):
+    # Load and Unload filament must both be in the main menu (Unload was missing) ---
+    for n in ('stock_fserr', 'daily_fserr'):
+        if n in runs:
+            t = log(n)
+            check('gcode', '%s: faulty filament sensor, Load and Unload filament stay in the menu' % n,
+                  'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # --- checked homing (issue 206): where every home of HOMECHECK ended, and after how many slow touches
+    for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'daily_hchkX', 'daily_hchkY') if n in done]:
+        got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
+        bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
+        for (what, _, touches), (p, k, t) in zip(HOMECHECK, got):
+            ref = got[5 if what.startswith('new') else 0][0]
+            if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
+            if what == 'touches never agree':
+                if 'touches differ' not in t: bad.append(what + ': no message')
+            elif p != ref: bad.append('%s: %+d/256 full steps off' % (what, p - ref))
+        if len(got) == len(HOMECHECK) and abs(got[5][0] - got[0][0] - 600) > 64: bad.append('new motor phase not learned')
+        check('homing', n + ': X/Y homing is checked and always ends at the same place', not bad,
+              '; '.join(bad) or 'positions ' + ' '.join(str(g[0]) for g in got))
     # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
     # check (5 C in 20 s) with HOTEND THERMAL RUNAWAY; the nozzle must be cooled first, the rise check must start
     # from a real sample after the cool-down (not 0) and be passed (12+ reports at 2 s). In MK404 the thermal

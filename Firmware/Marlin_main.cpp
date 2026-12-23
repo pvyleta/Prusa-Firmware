@@ -2747,6 +2747,20 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 }
 
 #ifdef TMC2130
+// Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5): two
+// touches in a row must stop within HOMING_TOUCH_DIFF mm, and the motor phase (MSCNT, 1024 = one electrical
+// period) within HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
+// next period. If not, it touches again, up to HOMING_TOUCHES_MAX times. When HOMING_LEARN touches agree with
+// each other but not with the calibrated phase (new motor, pulley moved), their phase is stored instead;
+// not while a print is saved (crash) or recovered, which must end up where the print was homed.
+constexpr float HOMING_TOUCH_DIFF = 0.2f;
+constexpr int16_t HOMING_PHASE_DIFF = 256;
+constexpr int16_t HOMING_LEARN_SPREAD = 128;
+constexpr uint8_t HOMING_LEARN = 5;
+constexpr uint8_t HOMING_TOUCHES_MAX = 8;
+
+static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
+
 void homeaxis(uint8_t axis, uint8_t cnt, uint8_t* pstep)
 #else
 void homeaxis(uint8_t axis, uint8_t cnt)
@@ -2789,6 +2803,16 @@ void homeaxis(uint8_t axis, uint8_t cnt)
         destination[axis] = 1.1 * axis_home_dir * max_length(axis);
         plan_buffer_line_destinationXYZE(feedrate_mm_s);
         st_synchronize();
+#ifdef TMC2130
+		const bool check = cnt == 1; // not the calibration, which takes all its touches
+		const bool aligned = tmc2130_home_enabled && tmc2130_home_origin[axis] <= 63;
+		const uint16_t origin = tmc2130_home_origin[axis] * 16 + 8;
+		float reach = 11.f;
+		uint8_t same = 0; // touches in a row that agree with each other
+		uint16_t first = 0;
+		int16_t sum = 0;
+		if (check) cnt = HOMING_TOUCHES_MAX;
+#endif //TMC2130
 		for (uint8_t i = 0; i < cnt; i++)
 		{
 			// Move away from the collision to a known distance from the left end stop with the collision detection disabled.
@@ -2802,10 +2826,11 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			endstops_hit_on_purpose();
 			// Now move left up to the collision, this time with a repeatable velocity.
 			enable_endstops(true);
-			destination[axis] = 11.f * axis_home_dir;
 #ifdef TMC2130
+			destination[axis] = reach * axis_home_dir;
 			feedrate = homing_feedrate[axis];
 #else //TMC2130
+			destination[axis] = 11.f * axis_home_dir;
 			feedrate = homing_feedrate[axis] / 2;
       feedrate_mm_s = get_feedrate_mm_s(feedrate);
 #endif //TMC2130
@@ -2815,6 +2840,27 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			uint16_t mscnt = tmc2130_rd_MSCNT(axis);
 			if (pstep) pstep[i] = mscnt >> 4;
 			printf_P(PSTR("%3d step=%2d mscnt=%4d\n"), i, mscnt >> 4, mscnt);
+			if (!check) continue;
+			if (planner_aborted) break;
+			// The last touch was at 0. Without a stop within reach this one ends 1 mm past it: the last
+			// one was not the end stop, so the next one goes all the way.
+			const bool repeats = fabs(st_get_position_mm(axis)) <= HOMING_TOUCH_DIFF;
+			reach = repeats ? 11.f : 1.1f * max_length(axis);
+			if (repeats && (!aligned || abs(mscnt_diff(mscnt, origin)) <= HOMING_PHASE_DIFF)) break;
+			const int16_t d = mscnt_diff(mscnt, first);
+			if (repeats && same && abs(d) <= HOMING_LEARN_SPREAD) {
+				same++;
+				sum += d;
+			} else {
+				same = 1;
+				first = mscnt;
+				sum = 0;
+			}
+			if (same >= HOMING_LEARN && !saved_printing && !printer_recovering()) {
+				tmc2130_home_set_origin(axis, ((uint16_t)(first + sum / same) & 1023) >> 4);
+				break;
+			}
+			if (i == HOMING_TOUCHES_MAX - 1) printf_P(PSTR("homing %c: touches differ\n"), axis_codes[axis]);
 #endif //TMC2130
 		}
 		endstops_hit_on_purpose();
@@ -2823,14 +2869,19 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 		uint8_t orig = tmc2130_home_origin[axis];
 		uint8_t back = tmc2130_home_bsteps[axis];
-    
-    //0.9 motors often home at much lower count
-    uint8_t homing_cnt_min = (cs.stepper_type[axis] != STEPPER_DEFAULT) ? HOMING_CNT_MIN_0_9 : 63;
+		uint8_t rest = 0;
+		// "back" presses the axis into the end stop, for 0.9 degree motors by 1.5 electrical periods: whether
+		// they slip back by one or two of them is chance, so they don't do it.
+		const bool fine = cs.stepper_type[axis] != STEPPER_DEFAULT;
 
-    if (tmc2130_home_enabled && (orig <= homing_cnt_min))
+		if (tmc2130_home_enabled && orig <= 63)
 		{
-			tmc2130_goto_step(axis, orig, 2, 1000, tmc2130_get_res(axis));
-			if (back > 0)
+			// the origin is in 1/64 electrical period, the driver steps in microsteps
+			const uint16_t res = tmc2130_get_res(axis);
+			tmc2130_goto_step(axis, (orig * res) >> 4, 2, 1000, res);
+			if (fine)
+				rest = 8; // ends where a home without a calibrated phase does
+			else if (back > 0)
 				tmc2130_do_steps(axis, back, -axis_home_dir, 1000);
 		}
 		else
@@ -2846,7 +2897,7 @@ void homeaxis(uint8_t axis, uint8_t cnt)
         axis_known_position[axis] = true;
         // Move from minimum
 #ifdef TMC2130
-        float dist = - axis_home_dir * 0.01f * tmc2130_home_fsteps[axis];
+        float dist = - axis_home_dir * 0.01f * (tmc2130_home_fsteps[axis] - rest);
 #else //TMC2130
         float dist = - axis_home_dir * 0.01f * 64;
 #endif //TMC2130
