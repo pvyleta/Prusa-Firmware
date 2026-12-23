@@ -347,7 +347,9 @@ if(ACCEL_ADXL345)
   endif()
 endif()
 if(BGCODE)
-  list(APPEND FW_SOURCES bgcode.cpp bgcode_sd.cpp) # only then, so that other builds stay byte-identical
+  list(APPEND FW_SOURCES bgcode.cpp bgcode_sd.cpp bgcode_asm.cpp) # only then, so that other builds stay byte-identical
+  # hand-written asm at file level: keep it out of LTO
+  set_source_files_properties(${CMAKE_SOURCE_DIR}/Firmware/bgcode_asm.cpp PROPERTIES COMPILE_OPTIONS -fno-lto)
 endif()
 if(NOT MMU_SUPPORT)
   list(FILTER FW_SOURCES EXCLUDE REGEX "^mmu2.*\\.cpp$")

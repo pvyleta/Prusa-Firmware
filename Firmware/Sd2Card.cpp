@@ -475,6 +475,67 @@ bool Sd2Card::readPartial(uint32_t blockNumber, uint16_t offset, uint8_t count, 
   chipSelectHigh();
   return false;
 }
+//------------------------------------------------------------------------------
+/** Read a whole block without checking its CRC: for callers that check the data themselves (the binary
+ * G-code converter checks a CRC32 per G-code block). */
+bool Sd2Card::readRaw(uint32_t blockNumber, uint8_t* dst) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (cardCommand(CMD17, blockNumber)) {
+    error(SD_CARD_ERROR_CMD17);
+    goto fail;
+  }
+  {
+    uint16_t t0 = _millis();
+    while ((status_ = spiRec()) == 0XFF) {
+      if (((uint16_t)_millis() - t0) > SD_READ_TIMEOUT) {
+        error(SD_CARD_ERROR_READ_TIMEOUT);
+        goto fail;
+      }
+    }
+  }
+  if (status_ != DATA_START_BLOCK) {
+    error(SD_CARD_ERROR_READ);
+    goto fail;
+  }
+  {
+    uint8_t* end = dst + 512;
+    SPDR = 0XFF;
+    while (dst != end) {
+      while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+      uint8_t b = SPDR;
+      SPDR = 0XFF;
+      *dst++ = b;
+    }
+    // the two CRC bytes
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+    SPDR = 0XFF;
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+  }
+  chipSelectHigh();
+  if (flash_air_compatible_) spiSend(0XFF);
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+//------------------------------------------------------------------------------
+/** Write a block and return while the card still programs it: the next command waits for it
+ * (cardCommand), so the caller's work overlaps the card's busy time. No CMD13 status check. */
+bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (cardCommand(CMD24, blockNumber)) {
+    error(SD_CARD_ERROR_CMD24);
+    goto fail;
+  }
+  if (!writeData(DATA_START_BLOCK, src)) goto fail;
+  chipSelectHigh();
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
 #endif // BGCODE
 //------------------------------------------------------------------------------
 /** Read one data block in a multiple block read sequence

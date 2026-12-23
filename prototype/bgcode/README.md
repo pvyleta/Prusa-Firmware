@@ -42,3 +42,17 @@ text, each stage with its state in registers) needs no temp file and no back-ref
 - MK404, stock build + BGCODE: 1 MB file 43.7 s -> 10.1 s; Benchy (5.4 MB text) 245.5 s -> 54.8 s (input
   7.5 s, output 13.4 s, decoder ~34 s). Output byte-identical to libbgcode.
 - If the RAM is not there (fewer than 9 slots), it falls back to the 1 KB window with the temp file.
+
+### Assembly and raw card I/O (2026-12-23)
+
+- `Firmware/bgcode_asm.cpp`: hand-written loops for heatshrink (`bg_hs_run`), MeatPack -> text (`bg_mp_run`,
+  with a 512 B table for bytes that are two digits) and CRC32. They run while a fixed budget of symbols or
+  bytes surely fits; the C++ code handles the rest (refills, slot ends, MeatPack commands, a full buffer)
+  and stays the host version. 98 -> 60 cycles per text byte (simavr bench), output identical.
+- Conversion mode with contiguous files: input read with raw block reads (no CRC16; the converter checks a
+  CRC32 per block), output pre-allocated (upper bound 4 x MeatPacked size, from a walk over the block
+  headers), written block by block without waiting for the card to finish programming, then truncated.
+  The SD cache is the 512 B text buffer, since nothing else uses it meanwhile.
+- MK404 Benchy 54.8 s -> 32.4 s (input 2.8 s, output 8.6 s, decoder ~21 s), 1 MB file 10.1 -> 5.9 s,
+  output byte-identical. MK404's card is never busy after a write, so the overlap only shows on a real card.
+

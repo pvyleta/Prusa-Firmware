@@ -24,7 +24,9 @@ static const uint16_t BLOCK_GCODE = 1, BLOCK_THUMBNAIL = 5;
 static const uint16_t COMP_NONE = 0, COMP_HS_11_4 = 2, COMP_HS_12_4 = 3;
 static const uint16_t ENC_NONE = 0, ENC_MEATPACK_COMMENTS = 2;
 
-static const uint32_t crc_table[256] PROGMEM = {
+extern "C" {
+extern const uint32_t bg_crc_table[256] PROGMEM;
+const uint32_t bg_crc_table[256] PROGMEM __attribute__((used)) = {
     0x00000000, 0x77073096, 0xEE0E612C, 0x990951BA, 0x076DC419, 0x706AF48F, 0xE963A535, 0x9E6495A3,
     0x0EDB8832, 0x79DCB8A4, 0xE0D5E91E, 0x97D2D988, 0x09B64C2B, 0x7EB17CBD, 0xE7B82D07, 0x90BF1D91,
     0x1DB71064, 0x6AB020F2, 0xF3B97148, 0x84BE41DE, 0x1ADAD47D, 0x6DDDE4EB, 0xF4D4B551, 0x83D385C7,
@@ -58,6 +60,8 @@ static const uint32_t crc_table[256] PROGMEM = {
     0xBDBDF21C, 0xCABAC28A, 0x53B39330, 0x24B4A3A6, 0xBAD03605, 0xCDD70693, 0x54DE5729, 0x23D967BF,
     0xB3667A2E, 0xC4614AB8, 0x5D681B02, 0x2A6F2B94, 0xB40BBE37, 0xC30C8EA1, 0x5A05DF1B, 0x2D02EF8D,
 };
+}
+#define crc_table bg_crc_table
 
 // ---- input: ram.in holds file block s_blk; s_ip is the next byte ---------------------------------------
 BG_STATE const Ram *s_ram;
@@ -70,6 +74,13 @@ BG_STATE const uint8_t *s_crc_mark; // bytes before this are in s_crc
 BG_STATE uint32_t s_crc;
 BG_STATE bool s_err;
 
+#ifdef __AVR__
+extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
+static void crc_update() {
+    s_crc = bg_crc32(s_crc, s_crc_mark, s_ip);
+    s_crc_mark = s_ip;
+}
+#else
 static void crc_update() {
     uint32_t c = s_crc;
     for (const uint8_t *p = s_crc_mark; p != s_ip; ++p) {
@@ -78,6 +89,7 @@ static void crc_update() {
     s_crc = c;
     s_crc_mark = s_ip;
 }
+#endif
 
 static uint32_t in_pos() { return (s_blk << 9) + (uint16_t)(s_ip - s_ram->in); }
 
@@ -116,7 +128,7 @@ static uint32_t in_u32() { uint32_t v = in_u16(); return v | ((uint32_t)in_u16()
 // ---- MeatPack decode -> text -------------------------------------------------------------------------
 // Port of libbgcode MeatPack::unbinarize(), state is per G-code block like there.
 static const uint16_t TBUF = 64;
-BG_STATE uint8_t *s_tp, *s_tbuf; // text staging (on the stack of convert())
+BG_STATE uint8_t *s_tp, *s_tbuf, *s_tend; // text staging: ram.out, or a small buffer on convert()'s stack
 BG_STATE uint8_t s_last;         // last text byte of this block, 0 = none yet
 BG_STATE bool s_add_space;
 BG_STATE bool mp_packing, mp_nospace, mp_cmd_active;
@@ -138,7 +150,7 @@ static void __attribute__((noinline)) text_full() {
 BG_INLINE void text_put(uint8_t c) {
     *s_tp++ = c;
     s_last = c;
-    if (s_tp == s_tbuf + TBUF) text_full();
+    if (s_tp == s_tend) text_full();
 }
 
 // G-line parameters after which libbgcode puts a space back: X Y Z E F I J R S G P W H C A
@@ -368,7 +380,7 @@ static Result decode_block(uint32_t us, uint32_t cs, uint16_t comp, uint16_t enc
     // skip padding of the compressed stream (keeps the CRC running)
     while (s_cleft) { in_byte(); --s_cleft; }
     if (s_err) return ERR_READ;
-    return text_flush() ? OK : ERR_WRITE;
+    return OK; // text stays in the buffer for the next block; convert() flushes the rest
 }
 
 // ---- fast path: whole 4 KB window in RAM (8 slots), heatshrink 12/4 + MeatPackComments --------------
@@ -389,7 +401,6 @@ struct Fast {
     uint8_t *tp;
     const char *tbl;
     uint8_t packing, cmd_active, cmd_count, fq, cbuf, add_space, nl; // nl: 0 block start, 1 '\n', 2 other
-    uint32_t out_n;
 };
 BG_STATE Fast f;
 
@@ -415,6 +426,26 @@ static uint8_t __attribute__((noinline)) fast_refill(const uint8_t *ip) {
     f.lim = s_ip + (f.cleft < av ? (uint16_t)f.cleft : av);
     return *s_ip++;
 }
+
+#ifdef __AVR__
+// hand-written loops in bgcode_asm.cpp; field offsets are fixed there
+struct HsState {
+    uint8_t *wp;
+    const uint8_t *ip, *lim;
+    uint8_t *wend;
+    uint16_t wbase, vbase;    // wp + wbase = ring index, wp + vbase = bytes a reference may reach back
+    uint8_t *const *slots;
+    uint8_t bits, m, err;
+} __attribute__((packed));
+struct MpState {
+    const uint8_t *p, *end;
+    uint8_t *tp, *oend;
+    const char *tbl;
+    uint8_t nl, add_space, fq, cbuf;
+} __attribute__((packed));
+extern "C" void bg_hs_run(HsState *s);
+extern "C" void bg_mp_run(MpState *s);
+#endif
 
 // Fill ring slot f.wslot (from offset 0) with up to 512 decoded bytes. Returns the number produced.
 static uint16_t __attribute__((noinline)) hs_fill() {
@@ -457,6 +488,22 @@ static uint16_t __attribute__((noinline)) hs_fill() {
             goto copy;
         }
         while (wp != wend) {
+#ifdef __AVR__
+            if (lim - ip >= 4 && wend - wp >= 16) {
+                HsState hs = {wp, ip, lim, wend, (uint16_t)(((uint16_t)f.wslot << 9) - (uint16_t)sbase),
+                              (uint16_t)(opos_lim - (uint16_t)sbase), slot, bits, m, 0};
+                bg_hs_run(&hs);
+                wp = hs.wp;
+                ip = hs.ip;
+                bits = hs.bits;
+                m = hs.m;
+                if (hs.err) {
+                    s_err = true;
+                    goto out;
+                }
+                if (wp == wend) break;
+            }
+#endif
             {
                 if (!m) {
                     FETCH(bits);
@@ -513,7 +560,9 @@ out:
 }
 // text classes for libbgcode's space re-insertion
 enum : uint8_t { TC_PLAIN = 0, TC_PARAM, TC_G, TC_NL, TC_SP };
-static const uint8_t tclass[128] PROGMEM = {
+extern "C" {
+extern const uint8_t bg_tclass[128] PROGMEM;
+const uint8_t bg_tclass[128] PROGMEM __attribute__((used)) = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, TC_NL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     TC_SP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, TC_PARAM /*A*/, 0, TC_PARAM /*C*/, 0, TC_PARAM /*E*/, TC_PARAM /*F*/, TC_G /*G*/, TC_PARAM /*H*/,
@@ -521,11 +570,51 @@ static const uint8_t tclass[128] PROGMEM = {
     TC_PARAM /*W*/, TC_PARAM /*X*/, TC_PARAM /*Y*/, TC_PARAM /*Z*/, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
+}
+#define tclass bg_tclass
+// MeatPack byte -> its two characters when both nibbles are digits or '.', else 0 (bgcode_asm.cpp)
+extern "C" {
+extern const char bg_mp_pair[512] PROGMEM;
+const char bg_mp_pair[512] PROGMEM __attribute__((used)) = {
+    '0','0', '1','0', '2','0', '3','0', '4','0', '5','0', '6','0', '7','0',
+    '8','0', '9','0', '.','0', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','1', '1','1', '2','1', '3','1', '4','1', '5','1', '6','1', '7','1',
+    '8','1', '9','1', '.','1', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','2', '1','2', '2','2', '3','2', '4','2', '5','2', '6','2', '7','2',
+    '8','2', '9','2', '.','2', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','3', '1','3', '2','3', '3','3', '4','3', '5','3', '6','3', '7','3',
+    '8','3', '9','3', '.','3', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','4', '1','4', '2','4', '3','4', '4','4', '5','4', '6','4', '7','4',
+    '8','4', '9','4', '.','4', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','5', '1','5', '2','5', '3','5', '4','5', '5','5', '6','5', '7','5',
+    '8','5', '9','5', '.','5', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','6', '1','6', '2','6', '3','6', '4','6', '5','6', '6','6', '7','6',
+    '8','6', '9','6', '.','6', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','7', '1','7', '2','7', '3','7', '4','7', '5','7', '6','7', '7','7',
+    '8','7', '9','7', '.','7', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','8', '1','8', '2','8', '3','8', '4','8', '5','8', '6','8', '7','8',
+    '8','8', '9','8', '.','8', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','9', '1','9', '2','9', '3','9', '4','9', '5','9', '6','9', '7','9',
+    '8','9', '9','9', '.','9', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '0','.', '1','.', '2','.', '3','.', '4','.', '5','.', '6','.', '7','.',
+    '8','.', '9','.', '.','.', 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+};
+}
 static const char mp_tbl_e[16] PROGMEM = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', 'E', '\n', 'G', 'X', 0};
 
 static bool __attribute__((noinline)) out_flush() {
-    if (!io_out_write(s_ram->out, s_ram->out_size)) return false;
-    f.out_n += s_ram->out_size;
+    s_tp = s_tend;
+    if (!text_flush()) return false;
     return true;
 }
 
@@ -533,8 +622,8 @@ static bool __attribute__((noinline)) out_flush() {
 // the full port of mp_byte()/mp_rx() below it.
 static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
     uint8_t *tp = f.tp;
-    uint8_t *const obuf = s_ram->out;
-    uint8_t *const oend = obuf + s_ram->out_size;
+    uint8_t *const obuf = s_tbuf;
+    uint8_t *const oend = s_tend;
     const char *tbl = f.tbl;
     uint8_t nl = f.nl, add_space = f.add_space, fq = f.fq, cbuf = f.cbuf;
     uint8_t slow = !f.packing || f.cmd_active || f.cmd_count;
@@ -585,6 +674,19 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
         }                                                                                                           \
     } while (0)
     while (p != end) {
+#ifdef __AVR__
+        if (!slow && oend - tp >= 4) {
+            MpState ms = {p, end, tp, oend, tbl, nl, add_space, fq, cbuf};
+            bg_mp_run(&ms);
+            p = ms.p;
+            tp = ms.tp;
+            nl = ms.nl;
+            add_space = ms.add_space;
+            fq = ms.fq;
+            cbuf = ms.cbuf;
+            if (p == end) break;
+        }
+#endif
         uint8_t c = *p++;
         if (!slow && c != 0xFF) {
             if (fq) {
@@ -674,7 +776,7 @@ static Result decode_fast(uint32_t us, uint32_t cs) {
     f.rem = us;
     f.cleft = cs;
     f.tbl = mp_tbl;
-    f.tp = s_ram->out;
+    f.tp = s_tp;
     f.seg = s_ip;
     {
         uint16_t av = s_iend - s_ip;
@@ -691,9 +793,7 @@ static Result decode_fast(uint32_t us, uint32_t cs) {
     }
     f.cleft -= (uint16_t)(s_ip - f.seg);
     s_cleft = f.cleft;
-    uint16_t n = f.tp - s_ram->out;
-    s_st->out_bytes += f.out_n + n;
-    if (n && !io_out_write(s_ram->out, n)) return ERR_WRITE;
+    s_tp = f.tp;
     while (s_cleft) { in_byte(); --s_cleft; }
     return s_err ? ERR_READ : OK;
 }
@@ -704,7 +804,13 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
     memset(stats, 0, sizeof(*stats));
     s_in_size = in_size;
     uint8_t tbuf[TBUF];
-    s_tbuf = s_tp = tbuf;
+    if (ram.out) {
+        s_tbuf = s_tp = ram.out;
+        s_tend = ram.out + ram.out_size;
+    } else {
+        s_tbuf = s_tp = tbuf;
+        s_tend = tbuf + TBUF;
+    }
     s_blk = 0xFFFFFFFF;
     s_err = false;
     if (!in_seek(0)) return ERR_READ;
@@ -751,7 +857,7 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
         ++stats->gcode_blocks;
     }
     if (s_err) return ERR_READ;
-    return OK;
+    return text_flush() ? OK : ERR_WRITE; // the last, partial buffer
 }
 
 } // namespace bgcode

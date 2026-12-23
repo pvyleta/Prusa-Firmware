@@ -173,6 +173,8 @@ class Sd2Card {
   bool readBlock(uint32_t block, uint8_t* dst);
 #ifdef BGCODE
   bool readPartial(uint32_t block, uint16_t offset, uint8_t count, uint8_t* dst);
+  bool readRaw(uint32_t block, uint8_t* dst);                  // no CRC check (the caller checks its data)
+  bool writeBlockNoWait(uint32_t block, const uint8_t* src);   // returns while the card is still busy
 #endif
   /**
    * Read a card's CID register. The CID contains card identification

@@ -25,6 +25,10 @@ static Sd2Card *s_card BG_NOINIT;
 static uint32_t s_tmp_bgn BG_NOINIT;          // first raw block of the temp file
 static uint32_t s_keepalive BG_NOINIT;
 static bool s_lent BG_NOINIT;                 // conversion mode: interrupts and heaters off, RAM lent out
+// conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
+// writes that return while the card still programs the block
+static bool s_in_raw BG_NOINIT, s_out_raw BG_NOINIT;
+static uint32_t s_in_bgn BG_NOINIT, s_out_blk BG_NOINIT, s_out_end BG_NOINIT, s_out_bytes BG_NOINIT;
 static uint32_t s_t[5] BG_NOINIT; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
 // GPIOR0 tags the code running for MK404's cycle profile (prototype/bgcode/mk404-prof.patch):
 // 1 decoder, 2 input reads, 3 temp writes, 4 back-reference reads, 6 output, 7 keepalive.
@@ -54,6 +58,7 @@ namespace bgcode {
 bool io_in_read(uint32_t block, uint8_t *dst) {
     keepalive();
     Tm tm(0);
+    if (s_in_raw) return s_card->readRaw(s_in_bgn + block, dst);
     uint32_t pos = block << 9;
     if (s_in->curPosition() != pos && !s_in->seekSet(pos)) return false;
     return s_in->read(dst, 512) > 0;
@@ -69,6 +74,12 @@ bool io_tmp_peek(uint16_t block, uint16_t off, uint8_t n, uint8_t *dst) {
 bool io_out_write(const uint8_t *src, uint16_t n) {
     keepalive();
     Tm tm(4);
+    if (s_out_raw) { // src is the whole 512 B buffer; only the last write is shorter
+        if (s_out_blk >= s_out_end || !s_card->writeBlockNoWait(s_out_blk, src)) return false;
+        ++s_out_blk;
+        s_out_bytes += n;
+        return true;
+    }
     return s_out->write(src, n) == (int16_t)n;
 }
 bool io_progress(uint32_t) {
@@ -140,10 +151,10 @@ static bool lend_ram(bgcode::Ram &ram) {
         if (!o) o = carve(p2, hi2, 256);
     }
     printf_P(PSTR("bgcode: ram %u slots + text %u, heap %x sp %x\n"), n, o ? osz : 0, lo2, (uint16_t)&sp_probe);
-    if (n < 9 || !o) return false;
+    if (n < 9) return false;
     ram.in = got[0];
-    ram.out = (uint8_t *)o;
-    ram.out_size = osz;
+    ram.out = (uint8_t *)o; // may be nullptr: then only with raw output (the SD cache is the text buffer)
+    ram.out_size = o ? osz : 0;
     for (uint8_t i = 0; i < 8; ++i) ram.slot[i] = got[1 + i];
     ram.nslots = 8;
     return true;
@@ -169,6 +180,26 @@ static void enter_conversion_mode() {
 
 static const char tmp_name[] PROGMEM = "BGTMP.TMP";
 static const uint16_t TMP_BLOCKS = 129; // 64.5 KB: one G-code block (<= 64 KB of text)
+
+// Upper bound of the text a .bgcode gives: a MeatPacked byte becomes at most 4 text bytes (2 characters, each
+// with a space put back before it). 0 if the block chain does not add up.
+static uint32_t text_bound(BgFile &in) {
+    uint8_t h[12];
+    if (!in.seekSet(8) || in.read(h, 2) != 2) return 0;
+    const uint8_t crc = (h[0] | h[1]) ? 4 : 0;
+    uint32_t pos = 10, bound = 0, size = in.fileSize();
+    while (pos < size) {
+        if (!in.seekSet(pos) || in.read(h, 12) < 8) return 0;
+        uint16_t type = h[0] | (uint16_t)h[1] << 8, comp = h[2] | (uint16_t)h[3] << 8;
+        uint32_t us, cs;
+        memcpy(&us, h + 4, 4);
+        memcpy(&cs, h + 8, 4);
+        if (!comp) cs = us;
+        if (type == 1) bound += us * 4;
+        pos += 8 + (comp ? 4 : 0) + (type == 5 ? 6 : 2) + cs + crc;
+    }
+    return pos == size ? bound : 0;
+}
 
 void CardReader::bgcode_convert(const char *name) {
     while (*name == ' ') ++name;
@@ -207,11 +238,40 @@ void CardReader::bgcode_convert(const char *name) {
     s_keepalive = _millis();
     s_lent = false;
 
+    s_in_raw = s_out_raw = false;
     bgcode::Ram ram;
     bool full = lend_ram(ram);
     if (full) {
+        uint32_t e;
+        s_in_raw = in.contiguousRange(&s_in_bgn, &e);
+        uint32_t bound = s_in_raw ? text_bound(in) : 0;
+        if (bound) {
+            out.remove();
+            if (out.createContiguous(curDir, oname, bound) && out.contiguousRange(&s_out_blk, &e)) {
+                s_out_end = e + 1;
+                s_out_bytes = 0;
+                s_out_raw = true;
+            } else if (!out.isOpen() && !out.open(curDir, oname, O_CREAT | O_WRITE | O_TRUNC)) {
+                SERIAL_ECHOLNPGM("bgcode: create failed");
+                in.close();
+                tmp.remove();
+                return;
+            }
+        }
+        printf_P(PSTR("bgcode: raw in %d out %d, bound %lu\n"), s_in_raw, s_out_raw, bound);
+        full = s_out_raw || ram.out;
+    }
+    if (full) {
         SERIAL_ECHOLNPGM("bgcode: conversion mode, heaters off, restart afterwards");
         tmp.remove(); // not needed: no reference reaches past the RAM window
+        if (s_out_raw) {
+            cache_t *c = volume.cacheClear(); // nothing uses the SD cache until the end: it is the text buffer
+            if (!c) s_out_raw = false;
+            else {
+                ram.out = c->data;
+                ram.out_size = 512;
+            }
+        }
         enter_conversion_mode();
     } else {
         // borrow the idle planner buffer: 512 B input + 2 x 512 B window
@@ -231,6 +291,7 @@ void CardReader::bgcode_convert(const char *name) {
     uint32_t t1 = _millis();
 
     in.close();
+    if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
     if (r == bgcode::OK) out.close();
     else out.remove(); // no half-converted G-code on the card
     if (!full) {
