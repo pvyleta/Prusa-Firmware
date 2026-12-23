@@ -200,11 +200,15 @@ message("Language maximum size (from config.h): ${LANG_MAX_SIZE} bytes")
 
 # Reserved area on printers with external flash (copied part of the catalog only, see
 # LANG_SIZE_RESERVED_XFLASH in Firmware/config.h): fits the largest language of the build
-if(MMU_SUPPORT)
+set(LANG_XFLASH_LIST_ARGS "")
+if(EXP_XT)
+  # all texts are read from the external flash when printed: nothing is copied (the reserve only holds
+  # the _SEC_LANG symbol), and the checksum covers the whole catalog
+  add_compile_definitions(EXP_XT)
+  set(LANG_MAX_SIZE_XFLASH 256)
+  set(LANG_XFLASH_LIST_ARGS --none)
+elseif(MMU_SUPPORT)
   set(LANG_MAX_SIZE_XFLASH 8192)
-  if(EXP_RES)
-    set(LANG_MAX_SIZE_XFLASH ${EXP_RES})
-  endif()
 else()
   set(LANG_MAX_SIZE_XFLASH 4352)
 endif()
@@ -616,12 +620,15 @@ function(fw_add_variant variant_name)
   set(LANG_XFLASH_LIST ${LANG_TMP_DIR}/xflash_messages.txt)
   add_custom_command(
     OUTPUT ${LANG_XFLASH_LIST}
-    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-xflash-list.py ${CMAKE_SOURCE_DIR}/Firmware ${LANG_XFLASH_LIST}
+    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-xflash-list.py ${LANG_XFLASH_LIST_ARGS} ${CMAKE_SOURCE_DIR}/Firmware ${LANG_XFLASH_LIST}
     DEPENDS ${FW_LANG_BASE} ${CMAKE_SOURCE_DIR}/lang/lang-xflash-list.py
     COMMENT "Listing ${variant_name} external flash messages"
     )
   if(${HAS_XFLASH} GREATER_EQUAL 0)
     set(LANG_BUILD_XFLASH_ARGS --xflash ${LANG_XFLASH_LIST} --max-copy ${LANG_MAX_SIZE_XFLASH})
+    if(EXP_XT)
+      set(LANG_BUILD_XFLASH_ARGS --xflash ${LANG_XFLASH_LIST} --max-copy 16384) # LANG_XVP_BASE
+    endif()
     # the whole catalog only has to fit the external flash; the copied part is checked by lang-build.py
     set(LANG_BIN_CHECK_MAX 262144)
   else()
@@ -691,7 +698,7 @@ function(fw_add_variant variant_name)
     add_custom_command(
       OUTPUT ${FW_LANG_PATCH}.hex
       COMMAND ${CMAKE_COMMAND} -E copy ${FW_LANG_PATCH}.bin ${FW_LANG_PATCH}_en.bin
-      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-patchsec.py --xflash ${FW_LANG_BASE} ${LANG_BIN_EN}
+      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-patchsec.py --xflash ${LANG_XFLASH_LIST_ARGS} ${FW_LANG_BASE} ${LANG_BIN_EN}
               ${FW_LANG_PATCH}_en.bin
       COMMAND ${CMAKE_OBJCOPY} -I binary -O ihex ${FW_LANG_PATCH}_en.bin ${FW_LANG_PATCH}.hex
       DEPENDS ${FW_LANG_BASE} ${LANG_MAP} ${LANG_BIN_EN} ${CMAKE_SOURCE_DIR}/lang/lang-patchsec.py

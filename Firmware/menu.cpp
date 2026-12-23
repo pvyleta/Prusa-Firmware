@@ -410,8 +410,8 @@ void menu_item_gcode_P(const char* str, const char* str_gcode)
 	menu_item++;
 }
 
-const char menu_fmt_float31[] PROGMEM = "%-12.12S%+8.1f";
-const char menu_fmt_float13[] PROGMEM = "%c%-13.13S%+5.3f";
+const char menu_fmt_float31[] PROGMEM = "%-12.12s%+8.1f";
+const char menu_fmt_float13[] PROGMEM = "%c%-13.13s%+5.3f";
 
 /// @brief Draw the label and value for a menu edit item
 /// @param chr 1 byte character
@@ -453,7 +453,7 @@ static void menu_draw_P(const char chr, const char* str, const int16_t val, cons
 //! There are similar functions around which may be shortened in a similar way
 void menu_draw_float31(const char* str, float val)
 {
-	lcd_printf_P(menu_fmt_float31, str, val);
+	lcd_printf_P(menu_fmt_float31, txt_ram(str), val);
 }
 
 //! @brief Draw up to 14 chars of text and a float number in format +1.234
@@ -468,7 +468,7 @@ void menu_draw_float31(const char* str, float val)
 //! Moreover, this function gets inlined in the final code, so removing it doesn't really help ;)
 void menu_draw_float13(const char* str, float val)
 {
-	lcd_printf_P(menu_fmt_float13, ' ', str, val);
+	lcd_printf_P(menu_fmt_float13, ' ', txt_ram(str), val);
 }
 
 static void _menu_edit_P()

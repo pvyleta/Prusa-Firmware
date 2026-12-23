@@ -1093,7 +1093,7 @@ static void lcd_cooldown()
 static void pgmtext_with_colon(const char *ipgmLabel, char *dst, uint8_t dstSize){
     uint8_t i = 0;
     for(; i < dstSize - 2; ++i){ // 2 byte less than buffer, we'd be adding a ':' to the end
-        uint8_t b = pgm_read_byte(ipgmLabel + i);
+        uint8_t b = ipgmLabel[i];
         if( ! b )
             break;
         dst[i] = b;
@@ -1385,7 +1385,7 @@ static void lcd_menu_debug()
 static void lcd_menu_temperatures_line(const char *ipgmLabel, int value){
     static const size_t maxChars = 15;
     char tmp[maxChars];
-    pgmtext_with_colon(ipgmLabel, tmp, maxChars);
+    pgmtext_with_colon(txt_ram(ipgmLabel), tmp, maxChars);
     lcd_printf_P(PSTR(" %s%3d" LCD_STR_DEGREE " \n"), tmp, value); // no need to add -14.14 to string alignment
 }
 
@@ -2300,11 +2300,11 @@ void lcd_load_filament_color_check()
     // 01234567890123456789
     // >Igen >Nem   >Kiadás
 
-    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), TLEN(_T(MSG_YES))+2);
     while (clean == LCD_MIDDLE_BUTTON_CHOICE) {
         load_filament_final_feed();
         st_synchronize();
-        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), TLEN(_T(MSG_YES))+2);
     }
     if (clean == LCD_RIGHT_BUTTON_CHOICE) {
         unload_filament(FILAMENTCHANGE_FINALRETRACT);
@@ -2514,7 +2514,7 @@ static void lcd_menu_xyz_y_min()
 	lcd_home();
 	lcd_printf_P(_N(
 	  "%s\n"
-	  "%s\n"
+	  "%S\n"
 	  "%s:\n"
 	  "%s:"
 	 ),
@@ -2557,7 +2557,7 @@ static void lcd_menu_xyz_skew()
 	lcd_home();
 	lcd_printf_P(_N(
 	  "%-14.14s:\n"
-	  "%s\n"
+	  "%S\n"
 	  "%-14.14s:%3.2f" LCD_STR_DEGREE "\n"
 	  "%-14.14s:%3.2f" LCD_STR_DEGREE
 	 ),
@@ -3913,7 +3913,7 @@ void lcd_first_layer_calibration_reset()
     eeprom_read_block(sheet_name, &EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].name, sizeof(Sheet::name));
     lcd_home();
     float offset = static_cast<int16_t>(eeprom_read_word(reinterpret_cast<uint16_t*>(&EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].z_offset)))/cs.axis_steps_per_mm[Z_AXIS];
-    lcd_printf_P(_TR(MSG_SHEET_OFFSET),
+    LCD_PRINTF_T(_T(MSG_SHEET_OFFSET),
             sheet_name, offset, menuData->reset ? ' ' : '>', menuData->reset ? '>' : ' ');// \n denotes line break, %.7s is replaced by 7 character long sheet name, %+1.3f is replaced by 6 character long floating point number, %c is replaced by > or white space (one character) based on whether first or second option is selected. % denoted place holders can not be reordered.
 
 }
@@ -5828,14 +5828,14 @@ static void lcd_colorprint_change() {
 #ifdef LA_LIVE_K
 // @wavexx: looks like there's no generic float editing function in menu.cpp so we
 //          redefine our custom handling functions to mimick other tunables
-const char menu_fmt_float13off[] PROGMEM = "%c%-13.13S%6.6S";
+const char menu_fmt_float13off[] PROGMEM = "%c%-13.13s%6.6s";
 
 static void lcd_advance_draw_K(char chr, float val)
 {
     if (val <= 0)
-        lcd_printf_P(menu_fmt_float13off, chr, MSG_ADVANCE_K, _TR(MSG_OFF));
+        lcd_printf_P(menu_fmt_float13off, chr, txt_ram(MSG_ADVANCE_K), _TR(MSG_OFF));
     else
-        lcd_printf_P(menu_fmt_float13, chr, MSG_ADVANCE_K, val);
+        lcd_printf_P(menu_fmt_float13, chr, txt_ram(MSG_ADVANCE_K), val);
 }
 
 static void lcd_advance_edit_K(void)
@@ -6414,7 +6414,7 @@ void lcd_belttest()
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_IR_ANALOG)
 // called also from marlin_main.cpp
 void printf_IRSensorAnalogBoardChange(){
-    printf_P(PSTR("Filament sensor board change detected: revision%S\n"), fsensor.getIRVersionText());
+    printf_P(PSTR("Filament sensor board change detected: revision%s\n"), txt_ram(fsensor.getIRVersionText()));
 }
 
 static bool lcd_selftest_IRsensor(bool bStandalone)
@@ -7159,7 +7159,7 @@ static void lcd_selftest_error(TestError testError, const char *_error_1, const 
 		}
 		if (details == FS_LEVEL) {
 			lcd_set_cursor(0, 3);
-			lcd_printf_P(_TR(row3), _error_1);
+			LCD_PRINTF_T(_T(row3), _error_1);
 		} else {
 			lcd_puts_at_P(0, 3, _T(row3));
 			if (details) {

@@ -18,6 +18,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('src', help='Firmware source directory')
     ap.add_argument('out', help='output list')
+    ap.add_argument('--none', action='store_true', help='only check: empty list (EXP_XT, no text is copied)')
     args = ap.parse_args()
 
     tx = set()
@@ -39,7 +40,7 @@ def main():
             builtin.update(re.findall(r'\b(MSG_\w+)\s*\[\s*\]\s*PROGMEM_IB\b', text))
     if original - builtin:
         sys.exit('_O() needs a PROGMEM_IB message: ' + ' '.join(sorted(original - builtin)))
-    names = sorted(tx - other)
+    names = [] if args.none else sorted(tx - other)
 
     data = ''.join(n + '\n' for n in names)
     # only touch the file when it changes, so that the catalogs are not rebuilt every time

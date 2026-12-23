@@ -402,6 +402,12 @@ void serial_echopair_P(const char *s_P, double v)
 void serial_echopair_P(const char *s_P, unsigned long v)
     { serialprintPGM(s_P); SERIAL_ECHO(v); }
 
+// a text for the display, also one from the external flash
+static void serial_text(const char *s) {
+    char c;
+    for (s = lang_get_translation_x(s); (c = lang_xfl_rd(s)); ++s) MYSERIAL.write(c);
+}
+
 void serialprintPGM(const char *str) {
     while(uint8_t ch = pgm_read_byte(str)) {
         MYSERIAL.write((char)ch);
@@ -604,7 +610,7 @@ void crashdet_fmt_error(char* buf, uint8_t mask)
     if(mask & X_AXIS_MASK) *buf++ = axis_codes[X_AXIS];
     if(mask & Y_AXIS_MASK) *buf++ = axis_codes[Y_AXIS];
     *buf++ = ' ';
-    strlcpy_P(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH + 1 - 3); // buf: LCD_WIDTH + 1
+    txt_get(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH - 3); // buf: LCD_WIDTH + 1
 }
 
 void crashdet_detected(uint8_t mask)
@@ -3470,7 +3476,7 @@ static void gcode_G80()
 
         // Go down until endstop is hit
         if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-            printf_P(_TR(MSG_BED_LEVELING_FAILED_POINT_LOW));
+            serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
             break;
         }
         if (init_z_bckp - current_position[Z_AXIS] < 0.f) { //broken cable or initial Z coordinate too low. Go to MESH_HOME_Z_SEARCH and repeat last step (z-probe) again to distinguish between these two cases.
@@ -3479,7 +3485,7 @@ static void gcode_G80()
             st_synchronize();
 
             if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-                printf_P(_TR(MSG_BED_LEVELING_FAILED_POINT_LOW));
+                serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
@@ -10111,7 +10117,8 @@ void kill(const char *full_screen_message) {
     SERIAL_ERRORLNRPGM(PSTR("Printer halted. kill() called!"));
 
     if (full_screen_message != NULL) {
-        SERIAL_ERRORLNRPGM(full_screen_message);
+        serial_text(full_screen_message);
+        MYSERIAL.println();
     } else {
         full_screen_message = PSTR("KILLED.");
     }

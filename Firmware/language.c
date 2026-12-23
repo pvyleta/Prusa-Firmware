@@ -212,20 +212,35 @@ uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header)
 }
 
 #ifdef EXP_XT
-static uint8_t lang_find(uint16_t code)
+// checksum of a whole catalog (it covers the copied part, here all of it)
+static bool lang_sum_ok(uint32_t addr, uint16_t size)
+{
+	uint16_t sum = 0, lt_sum = 0;
+	uint8_t b[16];
+	for (uint16_t i = 0; i < size; i++)
+	{
+		if (!(i & 15)) xflash_rd_data(addr + i, b, sizeof(b));
+		const uint8_t c = b[i & 15];
+		if ((i & ~1) == 8) lt_sum |= (i & 1) ? (uint16_t)c << 8 : c; // the checksum itself, summed as 0
+		else sum += (i & 1) ? c : (uint16_t)c << 8;
+	}
+	return sum == lt_sum;
+}
+// uses the catalog of a language, if there is a good one for this firmware; keeps the current one if not
+static bool lang_find(uint16_t code)
 {
 	lang_table_header_t h; uint32_t addr;
 	for (uint8_t lang = 2; lang_get_header(lang, &h, &addr); lang++)
-		if (h.code == code) { xt_addr = addr; xt_count = h.count; return 1; }
-	return 0;
+		if ((h.code == code) && lang_sum_ok(addr, h.size)) { xt_addr = addr; xt_count = h.count; return true; }
+	return false;
 }
 uint8_t lang_is_loaded(void) { return xt_count != 0; }
-uint8_t lang_xfl_check(uint8_t lang) { return lang >= 2; }
-uint8_t lang_xfl_match(void) { return xt_count || (lang_get_count() > 2); }
+uint8_t lang_xfl_check(uint8_t lang) { (void)lang; return 0; } // asked after lang_select() refused it
+uint8_t lang_xfl_match(void) { return xt_count != 0; }
 uint8_t lang_select(uint8_t lang)
 {
 	const uint16_t code = (lang == LANG_ID_PRI) ? LANG_CODE_EN : (lang == LANG_ID_SEC) ? eeprom_read_word((uint16_t*)EEPROM_LANG_CODE) : lang_get_code(lang);
-	if (!lang_find(code)) { lang_find(LANG_CODE_EN); return 0; }
+	if (!lang_find(code)) { if (!xt_count) lang_find(LANG_CODE_EN); return 0; }
 	lang_selected = (code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC;
 	eeprom_update_byte((unsigned char*)EEPROM_LANG, lang_selected);
 	eeprom_update_word((uint16_t*)EEPROM_LANG_CODE, code);

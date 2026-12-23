@@ -192,6 +192,7 @@ extern uint8_t txt_len(const char* p);
 extern uint8_t txt_get(char* d, const char* s, uint8_t n);
 extern void txt_cpy(char* d, const char* s, uint8_t n);
 extern const char* txt_ram(const char* s);
+#define TXT_FMT_LEN 63 // longest text used as a printf format
 #endif
 /** @brief size of the part of the catalog at addr in external flash that is copied to the internal flash */
 extern uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header);
@@ -247,11 +248,13 @@ extern void lang_boot_update_start(uint8_t lang);
 #define TLEN txt_len
 #define TCPY txt_cpy
 #define TCMP(b, s) strcmp(b, txt_ram(s))
+#define LCD_PRINTF_T lcd_printf_T
 #define _TR(s) txt_ram(_T(s))
 #else
 #define TLEN strlen_P
 #define TCPY strncpy_P
 #define TCMP strcmp_P
+#define LCD_PRINTF_T lcd_printf_P
 #define _TR(s) _T(s)
 #endif
 #endif //LANGUAGE_H

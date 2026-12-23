@@ -12,7 +12,10 @@ def main():
     ap.add_argument('elf', help='Firmware ELF file')
     ap.add_argument('cat', help='Binary language catalog file')
     ap.add_argument('bin', help='Firmware BIN file')
+    ap.add_argument('--none', action='store_true', help='nothing to add (EXP_XT)')
     args = ap.parse_args()
+    if args.none:
+        return 0
 
     # get the language table position
     elf = elftools.elf.elffile.ELFFile(open(args.elf, "rb"))

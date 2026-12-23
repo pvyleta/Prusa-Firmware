@@ -366,6 +366,19 @@ int lcd_puts_at_P(uint8_t c, uint8_t r, const char* str)
 	return FPUTS(str);
 }
 
+#ifdef EXP_XT
+int lcd_printf_T(const char* s, ...)
+{
+	char fmt[TXT_FMT_LEN + 1];
+	txt_get(fmt, s, TXT_FMT_LEN);
+	va_list args;
+	va_start(args, s);
+	int ret = vfprintf(lcdout, fmt, args);
+	va_end(args);
+	return ret;
+}
+#endif
+
 int lcd_printf_P(const char* format, ...)
 {
 	va_list args;
