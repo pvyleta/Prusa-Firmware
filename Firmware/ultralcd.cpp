@@ -7398,7 +7398,7 @@ static void lcd_bgcode_ask(const char *name) {
         lcd_draw_update = 2;
         return;
     }
-    enquecommandf_P(PSTR("M1100 P%s"), filename);
+    enquecommandf_P(PSTR("M1100 P %s"), filename);
     lcd_return_to_status();
 }
 void lcd_bgcode_start() {

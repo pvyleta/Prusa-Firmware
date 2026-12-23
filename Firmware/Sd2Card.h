@@ -176,6 +176,7 @@ class Sd2Card {
   bool readRaw(uint32_t block, uint8_t* dst);                  // no CRC check (the caller checks its data)
   bool readRawCrc(uint32_t block, uint8_t* dst, uint32_t* crc); // the same, *crc updated (CRC-32) as it comes
   bool writeBlockNoWait(uint32_t block, const uint8_t* src);   // returns while the card is still busy
+  bool writeStatus();                                          // after the last one: did the card program them
 #endif
   /**
    * Read a card's CID register. The CID contains card identification

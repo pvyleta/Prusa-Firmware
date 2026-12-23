@@ -10,7 +10,7 @@
 #endif
 
 #define BG_INLINE static inline __attribute__((always_inline))
-// Converter state lives in .noinit (after .bss), outside the RAM the firmware glue may lend to the converter.
+// Converter state lives in .bss: the firmware glue lends only .noinit.bglend and the free stack.
 #ifdef __AVR__
 #define BG_STATE static
 #else
@@ -973,6 +973,7 @@ static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
     if (in_u32() != 1) return ERR_UNSUPPORTED;
     uint16_t cks = in_u16();
     if (s_err || cks > 1) return ERR_FORMAT;
+    stats->checked = cks;
 
     for (;;) {
         uint32_t blk_start = in_pos();

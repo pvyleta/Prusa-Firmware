@@ -614,8 +614,10 @@ def main():
         m = re.search(r'^([0-9a-f]+) \w MSG_BED_LEVELING_FAILED_POINT_LOW$', nm, re.M)
         if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
             symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
-        check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
-              'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
+        # daily: its English build is for the simulator only (SIM_ENGLISH_256K), the release image is dailylang
+        limit = 256 * 1024 if b == 'daily' and 'dailylang' in elfs else FLASH_LIMIT
+        check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
+              'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
         sym, saves = isr_saves(e)
         check('size', '%s: stock stepper interrupt saves <= %d registers' % (b, ISR_SAVES_MAX), saves <= ISR_SAVES_MAX,
               '%s pushes %d' % (sym, saves))

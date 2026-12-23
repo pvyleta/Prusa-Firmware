@@ -29,25 +29,27 @@ ScriptHost::SetTimeoutMs over about 134000 overflows to a short timeout.
 
 ## Conversion mode: the whole 4 KB window in RAM (2026-12-23)
 
-When the printer is idle, `M1100` can lend the converter 4.75 KB: it turns the heaters and every interrupt but
-the millisecond timer off, carves 9 x 512 B (input + 8 ring slots) and a 256/512 B text buffer out of `.bss`
-and the free stack, avoiding what the SD code, the timer, serial output and the stack guard still use. The converter's own state is in `.noinit` (after `.bss`), so the
-stack guard now sits after `.noinit` (`__heap_start`) and the hex leaves `.noinit` out.
+While the printer is idle, `M1100` turns the heaters and every interrupt but the millisecond timer off and lends
+the converter one block of 9 x 512 B (input + 8 window slots), from 256 B (`BG_STACK_GAP`) below the stack
+pointer down. The SD cache is the text buffer. Buffers that may be lent are tagged `BG_LEND` (`Firmware/bglend.h`),
+which puts them in `.noinit`, next to the free stack; the converter's own state stays in `.bss`. No restart
+afterwards. What lies in the block is, by kind:
 
-No restart afterwards (2026-12-23). What is lent, in the stock build:
-
-| RAM | why nothing needs it while converting | afterwards |
+| Kind | Examples | Afterwards |
 |---|---|---|
-| planner `block_buffer` (1552 B) | M1100 runs only with the planner empty | nothing to do |
-| command queue `cmdbuffer` (493 B) | only when M1100 is the one queued line | M1100's own line is spilled and put back |
-| serial `rx_buffer` (128 B) | only when empty; receive interrupts are off | nothing to do |
-| free stack (4 x 512 B) | below the converter's deepest call + 512 B | nothing to do |
-| queue/planner indices, rx head/tail (22 B between those) | still in use | spilled to an 80 B buffer on the stack, put back |
-| one 512 B slot: fan check state, thermal model, settings (`cs`), MeatPack state | in use | saved to the temp file before, read back and CRC checked after |
+| idle | planner `block_buffer`, `cmdbuffer` except M1100's line, empty `rx_buffer`, text buffers | nothing to do |
+| all zero when idle | shaper history | zeroed |
+| can be rebuilt | settings and thermal model (when equal to the EEPROM), mesh | loaded or reset |
+| in use, short | indices, M1100's own line | spilled to 112 B on the stack, put back |
+| in use, longer | up to 12 regions of at most 512 B | saved to `BGTMP.TMP`, read back, CRC checked |
+
+If a saved region cannot be read back the printer restarts. If the block does not fit, the result is "not enough
+RAM" (8) or "no space" (9) and nothing is converted: the AVR build has no slower fallback (`BG_GENERIC` 0; it also
+takes only PrusaSlicer's heatshrink 12/4 + MeatPack with comments). 16 painted bytes above the block and a stack
+pointer check at every card access stop the conversion (result 7) if the stack comes too close.
 
 Then the interrupt masks come back, the thermal model and the fan check start afresh (they missed the pause),
-heaters stay off (targets 0). If the saved slot cannot be read back (card full, pulled, broken, CRC wrong) the
-printer restarts as before. The bed is held off in its PWM automaton's own off state (inverting fast PWM,
+heaters stay off (targets 0). The bed is held off in its PWM automaton's own off state (inverting fast PWM,
 OCR0B 255): MK404 reads the bed from COM0B0, not the pin, so clearing COM0B showed it heating.
 
 MK404: two conversions in a row with heating between, output identical, no restart, Benchy 32.5 s as before;
@@ -60,7 +62,6 @@ text, each stage with its state in registers) needs no temp file and no back-ref
 - CPU (simavr bench, 1 MB text): 192 -> 98 cycles per text byte.
 - MK404, stock build + BGCODE: 1 MB file 43.7 s -> 10.1 s; Benchy (5.4 MB text) 245.5 s -> 54.8 s (input
   7.5 s, output 13.4 s, decoder ~34 s). Output byte-identical to libbgcode.
-- If the RAM is not there (fewer than 9 slots), it falls back to the 1 KB window with the temp file.
 
 ### Assembly and raw card I/O (2026-12-23)
 

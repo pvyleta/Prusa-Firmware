@@ -49,6 +49,7 @@ struct Ram {
 
 struct Stats {
     uint32_t in_reads, tmp_writes, miss_reads, out_bytes, gcode_blocks;
+    bool checked; // the file has block checksums (and they matched, if the result is OK)
 };
 
 Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats);

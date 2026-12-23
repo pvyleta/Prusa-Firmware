@@ -5797,18 +5797,20 @@ void process_commands()
     /*!
     ### M1100 - Convert binary G-code (BGCODE builds)
     Converts a PrusaSlicer binary G-code file in the current SD folder to plain G-code next to it
-    (same 8.3 name, extension GCO; an existing one is replaced). Only while idle; reports the result and
-    time on the serial line. With P (what the SD menu sends): progress on the display, the .bgcode is removed
+    (same 8.3 name, extension GCO; an existing one is replaced). Refused during a print and, without P, while a
+    heater is on: the heaters are off while it converts and stay off. Reports the result and time on the serial
+    line. With P and a space (what the SD menu sends): progress on the display, the .bgcode is removed
     after a good conversion and the G-code is printed.
     #### Usage
 
-        M1100 [P]NAME.BGC
+        M1100 NAME.BGC
+        M1100 P NAME.BGC
     */
     case 1100: {
-        // M1100 P<name>: from the SD menu (lcd_bgcode_ask()): progress on the display, then print the G-code
+        // M1100 P <name>: from the SD menu (lcd_bgcode_ask()): progress on the display, then print the G-code
         const char *a = strchr_pointer + 5;
         while (*a == ' ') ++a;
-        if (*a == 'P') {
+        if (a[0] == 'P' && a[1] == ' ') { // a file name may start with P too
             char gco[13];
             lcd_bgcode_start();
             const uint8_t r = card.bgcode_convert(a + 1, true, gco);

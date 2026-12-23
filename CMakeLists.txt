@@ -63,8 +63,10 @@ option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at 
 option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (experimental)" OFF)
 # FTS_EV_INLINE (with FTS_EVENT): step time maths inline in the E and tone cancelling paths (about 90 cycles less per
 # call, about 1.2 KB of flash). Fits only where flash is free, e.g. MMU_SUPPORT=OFF (the daily build).
-# BGCODE: M1100 converts PrusaSlicer binary G-code on the SD card to plain G-code (proof of concept, bgcode.cpp)
-set(TEXT_REGION_LENGTH 248K CACHE STRING "Flash for the application; 248K leaves the bootloader its 8K")
+# BGCODE: a .bgcode picked in the SD menu (or M1100) is converted to plain G-code on the card (bgcode.cpp)
+# SIM_ENGLISH_256K: simulator only. Links the *_ENGLISH builds for the whole 256K, bootloader area included, for
+# configurations that only fit with the texts in the external flash (*_MULTILANG, always held to 248K).
+option(SIM_ENGLISH_256K "Simulator only, never flash it: *_ENGLISH may use the bootloader's 8K" OFF)
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
@@ -500,9 +502,12 @@ function(add_base_binary variant_name)
   set_property(TARGET ${variant_name} APPEND PROPERTY LINK_DEPENDS ${LINKER_SCRIPT})
   target_link_options(${variant_name} PUBLIC -Wl,-T,${LINKER_SCRIPT})
 
-  # limit the text section to 248K (256K - 8k reserved for the bootloader); a larger one only for simulator
-  # tests of builds that do not fit yet
-  target_link_options(${variant_name} PUBLIC -Wl,--defsym=__TEXT_REGION_LENGTH__=${TEXT_REGION_LENGTH})
+  # limit the text section to 248K (256K - 8k reserved for the bootloader)
+  if(SIM_ENGLISH_256K AND variant_name MATCHES "_ENGLISH$")
+    target_link_options(${variant_name} PUBLIC -Wl,--defsym=__TEXT_REGION_LENGTH__=256K)
+  else()
+    target_link_options(${variant_name} PUBLIC -Wl,--defsym=__TEXT_REGION_LENGTH__=248K)
+  endif()
 
   # produce ASM listing. Note we also specify the .map as a byproduct so it gets cleaned because
   # link_options doesn't have a "generated outputs" feature.
@@ -568,6 +573,9 @@ function(fw_add_variant variant_name)
     string(REPLACE "MK3S" "MK3S_MK3S+" hex_variant_name ${hex_variant_name})
   endif()
   set(FW_HEX "${CMAKE_BINARY_DIR}/${hex_variant_name}_${FN_VERSION_SUFFIX}_ENGLISH.hex")
+  if(SIM_ENGLISH_256K)
+    set(FW_HEX "${CMAKE_BINARY_DIR}/SIMULATOR_ONLY_${hex_variant_name}_ENGLISH.hex")
+  endif()
   #message(STATUS "Hex filename: ${FW_HEX}")
 
   add_base_binary(${FW_EN})

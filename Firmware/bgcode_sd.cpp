@@ -1,9 +1,11 @@
-// SD card glue for the binary G-code converter (bgcode.cpp), build option BGCODE (proof of concept).
+// SD card glue for the binary G-code converter (bgcode.cpp), build option BGCODE.
 //
-// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it. Runs only while the printer
-// is idle: it borrows the idle planner block_buffer (1568 B) for its 512 B input buffer and the 1 KB window,
-// like the SD sort table does. A contiguous temp file BGTMP.TMP holds each decoded block; older back-references
-// read just their bytes from it with raw partial block reads (Sd2Card::readPartial), outside the SdFat cache.
+// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it; the SD menu sends M1100 P.
+// Only while the printer is idle. Conversion mode: heaters and all interrupts but the millisecond timer off, and
+// the full 4 KB window plus a 512 B input buffer in one block of lent RAM below the stack: buffers tagged BG_LEND
+// (bglend.h) and free stack. What is in use there is spilled to the stack, rebuilt, or saved to the contiguous
+// temp file BGTMP.TMP and read back. The output is written as BGOUT.TMP and renamed when it is complete.
+// (BG_GENERIC, off on the AVR: any format, with a 1 KB window and each decoded block in BGTMP.TMP.)
 #include "Marlin.h"
 #ifdef BGCODE
 #include "cardreader.h"
@@ -434,7 +436,10 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     char oname[13], tname[10], wname[10];
     bgcode_out_name(name, oname);
     if (gco) strcpy(gco, oname);
-    if (!mounted || sdprinting || isFileOpen() || blocks_queued()) {
+    // heaters go off and stay off: not under a print, and not under a host that has just set a temperature. From
+    // the menu a preheated printer is fine, the G-code printed next heats up again
+    if (!mounted || printJobOngoing() || printingIsPaused() || isFileOpen() || blocks_queued()
+        || (!menu && (target_temperature[0] || target_temperature_bed))) {
         SERIAL_ECHOLNPGM("bgcode: busy");
         return bgcode::ERR_BUSY;
     }
@@ -552,6 +557,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
 
     s_menu = false;
     in.close();
+    if (s_out_raw && r == bgcode::OK && !s_card->writeStatus()) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
     if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
     // the G-code gets its name only when it is complete and every block's checksum passed
     if (r == bgcode::OK) {
@@ -572,7 +578,8 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     else memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
 #endif
     if (!restart) tmp.remove();
-    if (r == bgcode::OK && menu && !in.open(curDir, name, O_WRITE) | !in.remove()) // the G-code replaces it
+    // the G-code replaces the .bgcode, unless the file came without checksums to prove the conversion
+    if (r == bgcode::OK && menu && st.checked && (!in.open(curDir, name, O_WRITE) || !in.remove()))
         SERIAL_ECHOLNPGM("bgcode: could not remove the .bgcode");
 #if BG_DIAG
     printf_P(PSTR("bgcode: result %d %s, %lu ms, blocks %lu, in %lu, tmp w %lu, miss %lu, text %lu B\n"), r,
