@@ -7375,29 +7375,20 @@ static void lcd_print_sdfile(const char *filename, bool check = true);
 #define BGCODE_S_PER_MB 30 // not measured: a slow card
 #define BGCODE_S_PER_MB_CPU 11
 #define BGCODE_CARD_S_PER_MB(ms) ((ms) / 14) // TODO calibrate
-static uint8_t bgcode_minutes(uint32_t size, uint16_t read_ms) {
-    const uint16_t s_mb = read_ms ? BGCODE_S_PER_MB_CPU + BGCODE_CARD_S_PER_MB(read_ms) : BGCODE_S_PER_MB;
-    const uint16_t min = (uint16_t)(((size >> 10) * s_mb / 1024 + 59) / 60);
+static uint8_t bgcode_minutes(const CardReader::BgInfo &info) {
+    const uint16_t s_mb = info.read_ms ? BGCODE_S_PER_MB_CPU + BGCODE_CARD_S_PER_MB(info.read_ms) : BGCODE_S_PER_MB;
+    const uint16_t min = (uint16_t)(((info.size >> 10) * s_mb / 1024 + 59) / 60);
     return min > 99 ? 99 : min ? min : 1;
 }
-// Convert and print (0), convert only (1), cancel (2); waits for the choice. The first row is the time the conversion
-// takes, every other 3 s the filament and temperatures of the file, if it tells them.
-static uint8_t bgcode_choice(const CardReader::BgInfo &info) {
+// the last three rows: convert and print (0), convert only (1), cancel (2); waits for the choice
+static uint8_t bgcode_choice() {
     static const char *const item[] PROGMEM = {MSG_BGCODE_CONVERT_PRINT, MSG_BGCODE_CONVERT_ONLY, MSG_CANCEL};
     for (uint8_t i = 0; i < 3; ++i) lcd_puts_at_P(1, i + 1, _T((const char *)pgm_read_ptr(&item[i])));
-    uint8_t sel = 0, tick = 0;
+    uint8_t sel = 0;
     lcd_encoder = 0;
     lcd_consume_click();
     KEEPALIVE_STATE(PAUSED_FOR_USER);
     do {
-        if (tick == 0 || (tick == 60 && info.filament[0])) {
-            lcd_set_cursor(0, 0);
-            lcd_space(LCD_WIDTH);
-            lcd_set_cursor(0, 0);
-            if (tick) lcd_printf_P(PSTR("%s %u/%u" LCD_STR_DEGREE "C"), info.filament, info.nozzle, info.bed);
-            else lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), bgcode_minutes(info.size, info.read_ms));
-        }
-        if (++tick == 120) tick = 0;
         if (lcd_encoder) {
             if (lcd_encoder > 0) { if (sel < 2) ++sel; }
             else if (sel) --sel;
@@ -7419,7 +7410,8 @@ static void lcd_bgcode_ask(const char *name) {
     const int16_t pos = lcd_encoder; // in the menu: the cursor, which the choice would read as a turn
     lcd_update_enable(false);
     lcd_clear();
-    const uint8_t choice = bgcode_choice(info);
+    lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), bgcode_minutes(info));
+    const uint8_t choice = bgcode_choice();
     bool go = choice < 2;
     // Without filament: ask now and wait for the answer. M24 asks too, but minutes later, and goes on after 30 s.
     if (choice == 0 && filament_missing()) {
@@ -7443,11 +7435,33 @@ static void lcd_bgcode_ask(const char *name) {
     enquecommandf_P(PSTR("M1100 %c %s"), choice ? 'C' : 'P', filename);
     lcd_return_to_status();
 }
-void lcd_bgcode_start() {
+// Converting       45%
+// Printing in:   3 min   or: Time left:
+// PETG 240/85 C          if the file tells it
+// >Cancel                pressing the knob: the converter looks at the button itself
+void lcd_bgcode_start(const char *name, bool print) {
+    CardReader::BgInfo info;
+    card.bgcode_info(name, info);
     lcd_update_enable(false);
-    lcd_display_message_fullscreen_P(_TX(MSG_BGCODE_CONVERTING));
+    lcd_clear();
+    lcd_puts_P(_T(MSG_BGCODE_CONVERTING));
+    lcd_puts_at_P(0, 1, _T(print ? MSG_BGCODE_PRINT_IN : MSG_BGCODE_LEFT));
+    lcd_puts_at_P(16, 1, PSTR(" min"));
+    if (info.filament[0]) {
+        lcd_set_cursor(0, 2);
+        lcd_printf_P(PSTR("%s %u/%u" LCD_STR_DEGREE "C"), info.filament, info.nozzle, info.bed);
+    }
+    lcd_putc_at(0, 3, '>');
+    lcd_puts_P(_T(MSG_CANCEL));
+    lcd_bgcode_progress(0, bgcode_minutes(info));
 }
-void lcd_bgcode_progress(uint8_t pct) {
+// min: minutes left, 0: not known better than at the start
+void lcd_bgcode_progress(uint8_t pct, uint8_t min) {
+    if (min) {
+        lcd_set_cursor(14, 1);
+        lcd_putc(min >= 10 ? '0' + min / 10 : ' ');
+        lcd_putc('0' + min % 10);
+    }
     lcd_set_cursor(16, 0);
     lcd_putc(pct >= 100 ? '1' : ' ');
     lcd_putc(pct >= 10 ? '0' + pct / 10 % 10 : ' ');
@@ -7465,6 +7479,13 @@ void lcd_bgcode_converted(uint8_t r, const char *gco, bool print) {
         // as if the G-code had been picked; it is complete (and check_file() would reset the command queue
         // under the running M1100)
         lcd_print_sdfile(gco, false);
+        return;
+    }
+    if (r == bgcode::ERR_ABORT) { // cancelled: the button is still down, and must not open the menu now
+        while (!READ(BTN_ENC)) delay_keep_alive(10);
+        delay_keep_alive(100);
+        lcd_consume_click();
+        lcd_return_to_status();
         return;
     }
     lcd_show_fullscreen_message_and_wait_P(r == bgcode::ERR_UNSUPPORTED ? _TX(MSG_BGCODE_UNSUPPORTED)

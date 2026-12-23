@@ -2787,14 +2787,20 @@ msgstr "Omzetten klaar"
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Omzetten mislukt. De binaire G-code blijft bewaard."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Omzetten\n"
-"Tip: zet binaire G-code uit in de slicer."
+msgid "Converting"
+msgstr "Omzetten"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Print over:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Nog:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

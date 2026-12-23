@@ -92,7 +92,7 @@ public:
   //! menu: progress on the display (lcd_bgcode_progress()), the .bgcode removed after a good conversion.
   //! Returns a bgcode::Result; the G-code's name goes to gco (13 B).
   uint8_t bgcode_convert(const char* name, bool menu = false, char* gco = nullptr);
-  //! What the SD menu shows before a conversion.
+  //! What the display shows before and during a conversion.
   struct BgInfo {
     uint32_t size;    // 0: the file can't be opened
     uint16_t read_ms; // for the time estimate, 0: not measured

@@ -2772,14 +2772,20 @@ msgstr "Konvertering klar"
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Konverteringen misslyckades. Den binära G-koden behålls."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Konverterar\n"
-"Tips: stäng av binär G-kod i slicern."
+msgid "Converting"
+msgstr "Konverterar"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Utskrift om:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Kvar:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

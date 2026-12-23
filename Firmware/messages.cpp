@@ -430,7 +430,9 @@ extern const char MSG_BGCODE_CONVERT_PRINT [] PROGMEM_I1 = ISTR("Convert and pri
 extern const char MSG_BGCODE_CONVERT_ONLY [] PROGMEM_I1 = ISTR("Convert only"); ////MSG_BGCODE_CONVERT_ONLY c=19
 extern const char MSG_BGCODE_CONVERTED [] PROGMEM_I1 = ISTR("Conversion finished"); ////MSG_BGCODE_CONVERTED c=20
 extern const char MSG_BGCODE_REPLACE [] PROGMEM_I1 = ISTR("A G-code file with the same name exists. Replace it?"); ////MSG_BGCODE_REPLACE c=20 r=3
-extern const char MSG_BGCODE_CONVERTING [] PROGMEM_I1 = ISTR("Converting\nTip: turn off binary G-code in the slicer to print at once."); ////MSG_BGCODE_CONVERTING c=20 r=4
+extern const char MSG_BGCODE_CONVERTING [] PROGMEM_I1 = ISTR("Converting"); ////MSG_BGCODE_CONVERTING c=15
+extern const char MSG_BGCODE_PRINT_IN [] PROGMEM_I1 = ISTR("Printing in:"); ////MSG_BGCODE_PRINT_IN c=13
+extern const char MSG_BGCODE_LEFT [] PROGMEM_I1 = ISTR("Time left:"); ////MSG_BGCODE_LEFT c=13
 extern const char MSG_BGCODE_NO_SPACE [] PROGMEM_I1 = ISTR("Not enough free space on the SD card. The binary G-code is kept."); ////MSG_BGCODE_NO_SPACE c=20 r=4
 extern const char MSG_BGCODE_FAILED [] PROGMEM_I1 = ISTR("Conversion failed. The binary G-code is kept."); ////MSG_BGCODE_FAILED c=20 r=4
 extern const char MSG_SD_REMOVED [] PROGMEM_I1 = ISTR("Card removed"); ////MSG_SD_REMOVED c=20

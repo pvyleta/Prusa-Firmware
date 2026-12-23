@@ -89,10 +89,10 @@ extern const char* lcd_display_message_fullscreen_P(const char *msg);
 
 extern void lcd_return_to_status();
 #ifdef BGCODE
-void lcd_bgcode_progress(uint8_t pct);               // bgcode_sd.cpp, conversion mode: only plain LCD writes
+void lcd_bgcode_progress(uint8_t pct, uint8_t min);  // bgcode_sd.cpp, conversion mode: only plain LCD writes
 void lcd_bgcode_converted(uint8_t r, const char *gco, bool print); // M1100 P/C: the result, and printing the G-code
 void bgcode_out_name(const char *name, char *gco);   // NAME.BGC -> NAME.GCO (bgcode_sd.cpp)
-void lcd_bgcode_start();                             // M1100 P/C: the conversion screen
+void lcd_bgcode_start(const char *name, bool print); // M1100 P/C: the conversion screen
 #endif
 extern void lcd_wait_for_click();
 extern bool lcd_wait_for_click_delay(uint16_t nDelay);

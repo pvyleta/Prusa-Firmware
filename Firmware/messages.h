@@ -416,6 +416,8 @@ extern const char MSG_BGCODE_CONVERT_ONLY [];
 extern const char MSG_BGCODE_CONVERTED [];
 extern const char MSG_BGCODE_REPLACE [];
 extern const char MSG_BGCODE_CONVERTING [];
+extern const char MSG_BGCODE_PRINT_IN [];
+extern const char MSG_BGCODE_LEFT [];
 extern const char MSG_BGCODE_NO_SPACE [];
 extern const char MSG_BGCODE_FAILED [];
 extern const char MSG_SD_REMOVED [];

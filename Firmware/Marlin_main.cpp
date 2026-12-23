@@ -5797,7 +5797,7 @@ void process_commands()
     (same 8.3 name, extension GCO; an existing one is replaced). Refused during a print and, without P, while a
     heater is on: the heaters are off while it converts and stay off. Reports the result and time on the serial
     line. With P or C and a space (what the SD menu sends): progress on the display, the .bgcode is removed
-    after a good conversion; P then prints the G-code.
+    after a good conversion; P then prints the G-code. Pressing the knob cancels and keeps the .bgcode.
     #### Usage
 
         M1100 NAME.BGC
@@ -5811,7 +5811,7 @@ void process_commands()
         if ((a[0] == 'P' || a[0] == 'C') && a[1] == ' ') { // a file name may start with P or C too
             char gco[13];
             const bool print = a[0] == 'P'; // the conversion may borrow the command queue
-            lcd_bgcode_start();
+            lcd_bgcode_start(a + 2, print);
             const uint8_t r = card.bgcode_convert(a + 1, true, gco);
             lcd_bgcode_converted(r, gco, print);
         } else card.bgcode_convert(a);

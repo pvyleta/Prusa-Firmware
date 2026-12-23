@@ -54,6 +54,8 @@ struct __attribute__((may_alias)) State {
     bool lent;           // conversion mode: interrupts and heaters off, RAM lent out
     bool menu;           // M1100 P: percentage on the display
     uint8_t pct;
+    uint8_t btn;         // the knob: 0 not seen released yet, 1 released, 2 pressed at the last look, 3 cancel
+    uint32_t t0;
     uint32_t in_size;
     // conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
     // writes that return while the card still programs the block
@@ -109,6 +111,13 @@ static bool __attribute__((noinline)) stack_ok() {
 static bool __attribute__((noinline)) keepalive() {
     if (bgs.lent) {
         wdt_reset(); // nothing else runs in conversion mode
+        if (bgs.menu) { // pressed twice in a row, a few ms apart: cancel
+            if (READ(BTN_ENC)) bgs.btn = 1;
+            else if (bgs.btn && ++bgs.btn >= 3) {
+                bgs.btn = 3;
+                return false;
+            }
+        }
         return stack_ok();
     }
     if (_millis() - bgs.keepalive >= 100) {
@@ -165,7 +174,16 @@ bool io_out_write(const uint8_t *src, uint16_t n) {
 bool io_progress(uint32_t pos) {
     if (bgs.menu) {
         const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((bgs.in_size >> 8) + 1));
-        if (pct != bgs.pct) lcd_bgcode_progress(bgs.pct = pct);
+        if (pct != bgs.pct) {
+            bgs.pct = pct;
+            // the time left at the speed so far; before 3 % the estimate from the start stays
+            uint8_t min = 0;
+            if (pct >= 3) {
+                const uint32_t m = ((_millis() - bgs.t0) / pct * (100 - pct) + 59999) / 60000;
+                min = m > 99 ? 99 : m ? m : 1;
+            }
+            lcd_bgcode_progress(pct, min);
+        }
     }
     return keepalive();
 }
@@ -587,6 +605,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     bgcode::Stats st;
     bgs.menu = menu;
     bgs.pct = 0xFF;
+    bgs.btn = 0;
     bgs.in_size = in.fileSize();
     uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
     bgs.stack_bad = false;
@@ -594,7 +613,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         paint = BG_DIAG ? SP - 16 : bgs.hi + STACK_GUARD; // below the stack pointer, nothing lives
         for (uint8_t *p = (uint8_t *)bgs.hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
     }
-    uint32_t t0 = _millis();
+    uint32_t t0 = bgs.t0 = _millis();
 #if BG_DIAG
     memset(s_t, 0, sizeof(s_t));
     GPIOR0 = 1;
@@ -607,6 +626,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
+    if (menu && bgs.btn == 3) r = bgcode::ERR_ABORT;
     bgs.menu = false;
     in.close();
     if (bgs.out_raw && !bgs.card->writeStatus() && r == bgcode::OK) r = bgcode::ERR_WRITE; // blocks went out unconfirmed

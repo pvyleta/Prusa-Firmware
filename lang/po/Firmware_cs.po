@@ -2758,14 +2758,20 @@ msgstr "Převod dokončen"
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Převod selhal. Binární G-code zůstává."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Převádím\n"
-"Tip: vypněte binární G-code ve sliceru a tisk začne hned."
+msgid "Converting"
+msgstr "Převádím"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Tisk za:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Zbývá:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

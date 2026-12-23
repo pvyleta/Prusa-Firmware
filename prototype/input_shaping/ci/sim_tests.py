@@ -427,33 +427,39 @@ def sd_many_script(d, mk404):
 
 # sha256 of what libbgcode makes of tests/sd_bgmenu.bgcode (42,019 B, heatshrink 12/4 + MeatPack with comments)
 BGMENU_SHA = '7a9ec961fe1b736109e7e441208fce7255b1dc462082dc8a27957a75363d3260'
+BGONLY_N = 12
 
 def sd_bgmenu_script(d, mk404, only=False):
     """A .bgcode picked in the SD menu: the time estimate and three choices. Cancel leads back to the list and keeps
     the file; Convert and print converts it (percentage), removes the .bgcode and starts the print of the G-code.
-    only: with the filament sensor on and no filament, Convert and print asks first (Cancel: back to the list), then
-    Convert only, which prints nothing."""
+    only: with the filament sensor on and no filament, Convert and print asks first (Cancel: back to the list); then
+    Convert only, which prints nothing, cancelled once with the knob. The G-code BGONLY_N times, to have time for it."""
     sd_image(d, {}, mk404)
     data = open(os.path.join(MK, 'tests', 'sd_bgmenu.bgcode'), 'rb').read()
-    if only: data = data[:10] + data[1589:]  # without the file's and the printer's metadata
+    if only:  # without the file's and the printer's metadata; the first G-code block starts where the thumbnails end
+        i = data.index(b'\x01\0\3\0', 1774)
+        data = data[:10] + data[1589:i] + data[i:] * BGONLY_N
     open(os.path.join(d, 'bgmenu.bgcode'), 'wb').write(data)
     subprocess.run(['mcopy', '-i', os.path.join(d, 'Prusa_MK3S_SDcard.bin'), os.path.join(d, 'bgmenu.bgcode'), '::bgmenu.bgcode'], check=True)
-    # which filament the file is for; the file of the other run doesn't tell
-    told = [] if only else ['LCD::WaitForText(PLA 210/60,0)', 'LCD::WaitForText(Must convert: 1 min,0)']
+    # converting; which filament the file is for, but the file of the other run doesn't tell
+    conv = ['Encoder::PressAndRelease()', 'LCD::WaitForText(Converting,0)', 'LCD::WaitForText(%s,1)' % ('Time left:' if only else 'Printing in:')] + \
+        ([] if only else ['LCD::WaitForText(PLA 210/60,2)']) + ['LCD::WaitForText(>Cancel,3)']
     ask = ['Encoder::PressAndRelease()', 'LCD::WaitForText(Must convert: 1 min,0)',
            'LCD::WaitForText(>Convert and print,1)', 'Board::WaitMs(300)']
+    menu = [l.replace('>Print from SD', 'Print from') for l in SD_MENU] + \
+        ['Encoder::TwistCW()', 'LCD::WaitForText(>bgmenu.bgcode,-1)']
+    pick_only = ['Encoder::TwistCW()', 'LCD::WaitForText(>Convert only,2)', 'Board::WaitMs(300)']
     return ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
         ['EEPROM::Poke(4094,0)', 'EEPROM::Poke(3849,0)'] + (['EEPROM::Poke(3943,1)', 'EEPROM::Poke(3400,1)'] if only else []) + \
         ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + (['IRSensor::Set(5)', 'Board::WaitMs(500)'] if only else []) + \
-        [l.replace('>Print from SD', 'Print from') for l in SD_MENU] + \
-        ['Encoder::TwistCW()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask + \
-        ['Encoder::TwistCW()', 'LCD::WaitForText(>Convert only,2)', 'Board::WaitMs(300)',
-         'Encoder::TwistCW()', 'LCD::WaitForText(>Cancel,3)', 'Board::WaitMs(300)', 'Encoder::PressAndRelease()',
-         'LCD::WaitForText(>bgmenu.bgcode,-1)', 'Serial0::SendGCode(M118 E1 kept)', 'Serial0::WaitForLineContains(kept)'] + ask + told + \
+        menu + ask + pick_only + \
+        ['Encoder::TwistCW()', 'LCD::WaitForText(>Cancel,3)', 'Board::WaitMs(300)', 'Encoder::PressAndRelease()',
+         'LCD::WaitForText(>bgmenu.bgcode,-1)', 'Serial0::SendGCode(M118 E1 kept)', 'Serial0::WaitForLineContains(kept)'] + ask + \
         (['Encoder::PressAndRelease()', 'LCD::WaitForText(There is no filament,0)', 'LCD::WaitForText(>Cancel,3)',
-          'Board::WaitMs(300)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask +
-         ['Encoder::TwistCW()', 'LCD::WaitForText(>Convert only,2)', 'Board::WaitMs(300)'] if only else []) + \
-        ['Encoder::PressAndRelease()', 'LCD::WaitForText(Converting,0)', 'Serial0::WaitForLineContains(bgcode: result)',
+          'Board::WaitMs(300)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask + pick_only + conv +
+         ['Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'Serial0::WaitForLineContains(bgcode: result 6)',
+          'Board::WaitMs(1500)'] + menu + ask + pick_only if only else []) + \
+        conv + ['Serial0::WaitForLineContains(bgcode: result 0)',
          *(['LCD::WaitForText(Conversion finished,3)', 'Board::WaitMs(3000)'] if only else
            ['Serial0::WaitForLineContains(bgmenu start)']),
          'Serial0::SendGCode(M118 E1 printing)', 'Serial0::WaitForLineContains(printing)',
@@ -525,7 +531,9 @@ def run1(name, hexes, mk404):
         if test.startswith('sd_bgmenu') and os.path.exists(img):  # what is on the card afterwards, for the checks
             ls = subprocess.run(['mdir', '-b', '-i', img, '::'], capture_output=True, text=True).stdout
             gco = subprocess.run(['mtype', '-i', img, '::BGMENU~1.GCO'], capture_output=True).stdout
-            open(os.path.join(d, 'sd.txt'), 'w').write('%s\nsha256 %s\n' % (ls, hashlib.sha256(gco).hexdigest()))
+            n = BGONLY_N if test.endswith('_only') else 1  # every repetition must be the same text
+            open(os.path.join(d, 'sd.txt'), 'w').write('%s\nsha256 %s\n' % (ls, ' '.join(
+                sorted({hashlib.sha256(gco[i * len(gco) // n:(i + 1) * len(gco) // n]).hexdigest() for i in range(n)}))))
         for f in ('Prusa_MK3S_SDcard.bin',):
             if os.path.exists(os.path.join(d, f)): os.remove(os.path.join(d, f))
         raw = open(os.path.join(d, 'run.log'), 'rb').read().replace(b'\0', b'').decode(errors='replace')
@@ -1118,10 +1126,10 @@ def main():
         sd = open(p).read() if os.path.exists(p) else ''
         r = re.findall(r'bgcode: result (\d+) ([^\s,]+)', L)
         only = RUNS[n][1].endswith('_only')
-        check('sd', '%s: .bgcode converted from the menu, %s' % (n, 'nothing printed' if only else 'print started'),
-              n in done and r == [('0', 'BGMENU~1.GCO')] and ('bgmenu start' in L) != only, '; '.join(' '.join(x) for x in r) or 'see out/%s/clean.log' % n)
+        check('sd', '%s: .bgcode converted from the menu, %s' % (n, 'cancelled once, nothing printed' if only else 'print started'),
+              n in done and r == [('6', 'BGMENU~1.GCO')] * only + [('0', 'BGMENU~1.GCO')] and ('bgmenu start' in L) != only, '; '.join(' '.join(x) for x in r) or 'see out/%s/clean.log' % n)
         check('sd', '%s: G-code = libbgcode, .bgcode removed' % n,
-              ('sha256 ' + BGMENU_SHA) in sd and 'BGC' not in sd.upper().replace('BGMENU~1.GCO', ''),
+              ('sha256 ' + BGMENU_SHA + '\n') in sd and 'BGC' not in sd.upper().replace('BGMENU~1.GCO', ''),
               ' '.join(sd.split()) or 'no card listing')
 
     # --- pause, stop and filament change in mid-print; G80 on the daily build ---

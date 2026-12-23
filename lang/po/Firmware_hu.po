@@ -2783,14 +2783,20 @@ msgstr "Átalakítás kész"
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Az átalakítás sikertelen. A bináris G-kód megmarad."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Átalakítás\n"
-"Tipp: kapcsolja ki a bináris G-kódot a szeletelőben."
+msgid "Converting"
+msgstr "Átalakítás"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Nyomtatásig:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Hátravan:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431
