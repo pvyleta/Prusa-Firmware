@@ -101,7 +101,7 @@ static struct
 
     uint8_t serial;
     bool enabled;
-} log_buf;
+} log_buf BG_LEND; // saved while M1100 converts
 
 static void log_usr(); // user log handler
 static void log_isr(); // isr log handler

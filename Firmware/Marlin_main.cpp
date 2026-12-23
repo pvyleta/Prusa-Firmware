@@ -1366,12 +1366,6 @@ void setup()
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
 
-<<<<<<< HEAD
-	// Before the SD card is mounted: sorting its files shows texts.
-	bool lang_ok = lang_init();
-
-=======
->>>>>>> e25add877df7bee673d57e5e2f849a81e7bd861b
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
 	card.mount();
@@ -5801,16 +5795,26 @@ void process_commands()
 
 #ifdef BGCODE
     /*!
-    ### M1100 - Convert binary G-code (BGCODE builds, proof of concept)
+    ### M1100 - Convert binary G-code (BGCODE builds)
     Converts a PrusaSlicer binary G-code file in the current SD folder to plain G-code next to it
-    (same 8.3 name, extension GCO). Only while idle; reports the time and card accesses on the serial line.
+    (same 8.3 name, extension GCO; an existing one is replaced). Only while idle; reports the result and
+    time on the serial line. With P (what the SD menu sends): progress on the display, the .bgcode is removed
+    after a good conversion and the G-code is printed.
     #### Usage
 
-        M1100 NAME.BGC
+        M1100 [P]NAME.BGC
     */
-    case 1100:
-        card.bgcode_convert(strchr_pointer + 5);
-    break;
+    case 1100: {
+        // M1100 P<name>: from the SD menu (lcd_bgcode_ask()): progress on the display, then print the G-code
+        const char *a = strchr_pointer + 5;
+        while (*a == ' ') ++a;
+        if (*a == 'P') {
+            char gco[13];
+            lcd_bgcode_start();
+            const uint8_t r = card.bgcode_convert(a + 1, true, gco);
+            lcd_bgcode_converted(r, gco);
+        } else card.bgcode_convert(a);
+    } break;
 #ifdef BG_UPLOAD
     // test builds only (printer-test/bgcode): M1101 O<size> NAME / D<base64> / R<offset> / C
     case 1101:

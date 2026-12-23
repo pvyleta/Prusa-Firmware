@@ -30,6 +30,11 @@ enum Result : uint8_t {
     ERR_UNSUPPORTED, // compression/encoding not supported (e.g. Deflate G-code)
     ERR_ABORT,       // io_progress() asked to stop
     ERR_STACK,       // conversion mode: the stack reached the lent RAM
+    // firmware glue (bgcode_sd.cpp)
+    ERR_RAM,         // the RAM to lend is not free
+    ERR_SPACE,       // the output (or the temp file) could not be created: card full or fragmented
+    ERR_BUSY,        // printing, or the SD card not ready
+    ERR_OPEN,        // the .bgcode could not be opened
 };
 
 static const uint8_t MAX_SLOTS = 8;

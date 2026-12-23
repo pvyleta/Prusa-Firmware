@@ -18,10 +18,22 @@
 #include "mesh_bed_leveling.h"
 #include "ConfigurationStore.h"
 #include "bglend.h"
+#include "ultralcd.h"
 
 // SdBaseFile::read() is protected (SdFile reads through its G-code filter); the converter needs raw reads.
 struct BgFile : public SdBaseFile {
     using SdBaseFile::read;
+    // new 8.3 name in the same folder: only the directory entry's name changes (SdBaseFile::rename() makes a
+    // new entry and costs 1 KB of flash)
+    bool rename83(const char *name) {
+        uint8_t n[11];
+        const char *p;
+        if (!make83Name(name, n, &p) || !sync()) return false;
+        dir_t *d = cacheDirEntry(1); // SdVolume::CACHE_FOR_WRITE (private there)
+        if (!d) return false;
+        memcpy(d->name, n, 11);
+        return sync();
+    }
 };
 
 #define BG_NOINIT
@@ -30,7 +42,10 @@ static SdBaseFile *s_out BG_NOINIT;
 static Sd2Card *s_card BG_NOINIT;
 static uint32_t s_tmp_bgn BG_NOINIT;          // first raw block of the temp file
 static uint32_t s_keepalive BG_NOINIT;
-static bool s_lent BG_NOINIT;                 // conversion mode: interrupts and heaters off, RAM lent out
+static bool s_lent BG_NOINIT;
+static bool s_menu;               // M1100 P: percentage on the display
+static uint8_t s_pct;
+static uint32_t s_in_size;                 // conversion mode: interrupts and heaters off, RAM lent out
 // conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
 // writes that return while the card still programs the block
 static bool s_in_raw BG_NOINIT, s_out_raw BG_NOINIT;
@@ -123,7 +138,11 @@ bool io_out_write(const uint8_t *src, uint16_t n) {
     }
     return s_out->write(src, n) == (int16_t)n;
 }
-bool io_progress(uint32_t) {
+bool io_progress(uint32_t pos) {
+    if (s_menu) {
+        const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((s_in_size >> 8) + 1));
+        if (pct != s_pct) lcd_bgcode_progress(s_pct = pct);
+    }
     return keepalive();
 }
 } // namespace bgcode
@@ -390,37 +409,55 @@ static uint32_t text_bound(BgFile &in) {
     return pos == size ? bound : 0;
 }
 
-void CardReader::bgcode_convert(const char *name) {
+void bgcode_out_name(const char *name, char *gco) {
+    uint8_t i = 0;
+    while (name[i] && name[i] != '.' && i < 8) { gco[i] = name[i]; ++i; }
+    strcpy_P(gco + i, PSTR(".GCO"));
+}
+static const char out_name[] PROGMEM = "BGOUT.TMP"; // the G-code until it is complete
+static void remove_stale(SdBaseFile *dir, const char *pname) {
+    char n[10];
+    strcpy_P(n, pname);
+    SdBaseFile f;
+    if (f.open(dir, n, O_WRITE)) f.remove(); // left by a power cut or a pulled card
+}
+uint32_t CardReader::bgcode_size(const char *name) {
+    SdBaseFile f;
+    if (!f.open(curDir, name, O_READ)) return 0;
+    const uint32_t n = f.fileSize();
+    f.close();
+    return n;
+}
+uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     while (*name == ' ') ++name;
     st_synchronize(); // the planner and the shaper's delay lines empty
+    char oname[13], tname[10], wname[10];
+    bgcode_out_name(name, oname);
+    if (gco) strcpy(gco, oname);
     if (!mounted || sdprinting || isFileOpen() || blocks_queued()) {
         SERIAL_ECHOLNPGM("bgcode: busy");
-        return;
+        return bgcode::ERR_BUSY;
     }
-    // output name: same 8.3 base, extension GCO
-    char oname[13], tname[10];
-    uint8_t i = 0;
-    while (name[i] && name[i] != '.' && i < 8) { oname[i] = name[i]; ++i; }
-    strcpy_P(oname + i, PSTR(".GCO"));
     strcpy_P(tname, tmp_name);
+    strcpy_P(wname, out_name);
 
-    BgFile in;
-    SdBaseFile out, tmp;
+    BgFile in, out;
+    SdBaseFile tmp;
     if (!in.open(curDir, name, O_READ)) {
         SERIAL_ECHOLNPGM("bgcode: open failed");
-        return;
+        return bgcode::ERR_OPEN;
     }
-    tmp.open(curDir, tname, O_WRITE); // stale temp file from an aborted run
-    if (tmp.isOpen()) tmp.remove();
+    remove_stale(curDir, tmp_name);
+    remove_stale(curDir, out_name);
     uint32_t end_blk;
     uint8_t step = 1;
     if (tmp.createContiguous(curDir, tname, (uint32_t)TMP_BLOCKS * 512) && ++step && tmp.contiguousRange(&s_tmp_bgn, &end_blk)
-        && ++step && out.open(curDir, oname, O_CREAT | O_WRITE | O_TRUNC)) step = 0;
+        && ++step && out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) step = 0;
     if (step) {
         printf_P(PSTR("bgcode: create failed %d\n"), step);
         in.close();
         if (tmp.isOpen()) tmp.remove();
-        return;
+        return bgcode::ERR_SPACE;
     }
     s_in = &in;
     s_out = &out;
@@ -437,15 +474,15 @@ void CardReader::bgcode_convert(const char *name) {
     uint32_t bound = s_in_raw ? text_bound(in) : 0;
     if (bound) {
         out.remove();
-        if (out.createContiguous(curDir, oname, bound) && out.contiguousRange(&s_out_blk, &e)) {
+        if (out.createContiguous(curDir, wname, bound) && out.contiguousRange(&s_out_blk, &e)) {
             s_out_end = e + 1;
             s_out_bytes = 0;
             s_out_raw = true;
-        } else if (!out.isOpen() && !out.open(curDir, oname, O_CREAT | O_WRITE | O_TRUNC)) {
+        } else if (!out.isOpen() && !out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) {
             SERIAL_ECHOLNPGM("bgcode: create failed");
             in.close();
             tmp.remove();
-            return;
+            return bgcode::ERR_SPACE;
         }
     }
 #if BG_DIAG
@@ -453,14 +490,16 @@ void CardReader::bgcode_convert(const char *name) {
 #endif
     bool full = lend_ram(ram, spill, !s_out_raw);
     if (!full) { // the slow path, with the temp file and buffered writes
+        const bool no_room = bound && !s_out_raw; // without raw output the text buffer needs 256 B more
         if (s_out_raw) out.truncate(0);
         s_in_raw = s_out_raw = false;
 #if !BG_GENERIC
         in.close();
         out.remove();
         tmp.remove();
-        SERIAL_ECHOLNPGM("bgcode: result 8, not enough RAM");
-        return;
+        const uint8_t r = no_room ? bgcode::ERR_SPACE : bgcode::ERR_RAM; // no contiguous room on the card
+        printf_P(PSTR("bgcode: result %d %s\n"), r, oname);
+        return r;
 #endif
     }
     bool restart = false;
@@ -490,6 +529,9 @@ void CardReader::bgcode_convert(const char *name) {
     }
 #endif
     bgcode::Stats st;
+    s_menu = menu;
+    s_pct = 0xFF;
+    s_in_size = in.fileSize();
     uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
     s_stack_bad = false;
     if (full) {
@@ -508,10 +550,16 @@ void CardReader::bgcode_convert(const char *name) {
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
+    s_menu = false;
     in.close();
     if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
-    if (r == bgcode::OK) out.close();
-    else out.remove(); // no half-converted G-code on the card
+    // the G-code gets its name only when it is complete and every block's checksum passed
+    if (r == bgcode::OK) {
+        SdBaseFile old;
+        if (old.open(curDir, oname, O_WRITE) && !old.remove()) r = bgcode::ERR_WRITE;
+        if (r == bgcode::OK && (!out.rename83(oname) || !out.close())) r = bgcode::ERR_WRITE;
+    }
+    if (r != bgcode::OK) out.remove(); // no half-converted G-code on the card
     if (full) {
         if (!restart) restart = !restore_ram();
         if (!restart) {
@@ -524,6 +572,8 @@ void CardReader::bgcode_convert(const char *name) {
     else memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
 #endif
     if (!restart) tmp.remove();
+    if (r == bgcode::OK && menu && !in.open(curDir, name, O_WRITE) | !in.remove()) // the G-code replaces it
+        SERIAL_ECHOLNPGM("bgcode: could not remove the .bgcode");
 #if BG_DIAG
     printf_P(PSTR("bgcode: result %d %s, %lu ms, blocks %lu, in %lu, tmp w %lu, miss %lu, text %lu B\n"), r,
              oname, t1 - t0, st.gcode_blocks, st.in_reads, st.tmp_writes, st.miss_reads, st.out_bytes);
@@ -541,6 +591,7 @@ void CardReader::bgcode_convert(const char *name) {
         for (uint32_t t = _millis(); _millis() - t < 20;) wdt_reset(); // let the last line go out
         softReset();
     }
+    return r;
 }
 
 #ifdef BG_UPLOAD

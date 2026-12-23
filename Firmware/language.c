@@ -439,7 +439,6 @@ void txt_cpy(char* d, const char* s, uint8_t n)
 	strncpy(d, b, n);
 }
 
-<<<<<<< HEAD
 BG_LEND static char txt_ram_buf[4][TXT_LEN + 1];
 #ifdef BGCODE
 // filled anew by every txt_ram() call: idle while the converter runs
@@ -449,11 +448,6 @@ void lang_bg_lend(bg_lend_fn f) { f(txt_ram_buf, sizeof(txt_ram_buf), BG_IDLE); 
 const char* txt_ram(const char* s)
 {
 	char (*const buf)[TXT_LEN + 1] = txt_ram_buf;
-=======
-const char* txt_ram(const char* s)
-{
-	static char buf[4][TXT_LEN + 1];
->>>>>>> e25add877df7bee673d57e5e2f849a81e7bd861b
 	static uint8_t k;
 	k = (k + 1) & 3;
 	txt_get(buf[k], s, TXT_LEN);

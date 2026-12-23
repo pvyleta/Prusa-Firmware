@@ -137,7 +137,7 @@ int extrude_min_temp = EXTRUDE_MINTEMP;
 
 #ifdef LIN_ADVANCE
 float extruder_advance_K = LA_K_DEF;
-float position_float[NUM_AXIS];
+BG_LEND float position_float[NUM_AXIS]; // bglend.h: saved while M1100 converts
 #endif
 
 // Request the next block to start at zero E count

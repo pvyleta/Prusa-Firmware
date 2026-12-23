@@ -17,7 +17,7 @@ Files:
   `./host in.bgcode out.gcode [slots]` (prints card access counts).
 - `avr_bench.cpp` + `bench_host.c`: exact AVR cycle count of the converter alone in simavr (I/O free), with
   a per-function profile.
-- `mk404-sd-write.patch`: MK404's SD card never sent the data-response token after a block write, so every
+- `../input_shaping/ci/mk404-sd-write.patch` (CI applies it too): MK404's SD card never sent the data-response token after a block write, so every
   SD write (also M28) failed in the simulator. Needed for any write test.
 - `mk404-prof.patch`: (on top of the CI patches) cycle profile by GPIOR0 tag, printed as `PROF tag cycles`
   at exit; `bgcode_sd.cpp` tags decoder / input / temp writes / back-reference reads / output / keepalive.

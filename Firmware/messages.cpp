@@ -425,6 +425,11 @@ extern const char MSG_CALIBRATING_HOME [] PROGMEM_I1 = ISTR("Calibrating home");
 extern const char MSG_CHECKING_FILE [] PROGMEM_I1 = ISTR("Checking file"); ////MSG_CHECKING_FILE c=17
 extern const char MSG_FILE_INCOMPLETE [] PROGMEM_I1 = ISTR("File incomplete."); ////MSG_FILE_INCOMPLETE c=20 r=3
 extern const char MSG_BGCODE_UNSUPPORTED [] PROGMEM_I1 = ISTR("Binary G-code is not supported. Turn it off in the slicer."); ////MSG_BGCODE_UNSUPPORTED c=20 r=4
+extern const char MSG_BGCODE_CONVERT_ASK [] PROGMEM_I1 = ISTR("Binary G-code must\nbe converted first:\nabout %u min. Start?"); ////MSG_BGCODE_CONVERT_ASK c=20 r=3
+extern const char MSG_BGCODE_REPLACE [] PROGMEM_I1 = ISTR("A G-code file with the same name exists. Replace it?"); ////MSG_BGCODE_REPLACE c=20 r=3
+extern const char MSG_BGCODE_CONVERTING [] PROGMEM_I1 = ISTR("Converting\nTip: turn off binary G-code in the slicer to print at once."); ////MSG_BGCODE_CONVERTING c=20 r=4
+extern const char MSG_BGCODE_NO_SPACE [] PROGMEM_I1 = ISTR("Not enough free space on the SD card. The binary G-code is kept."); ////MSG_BGCODE_NO_SPACE c=20 r=4
+extern const char MSG_BGCODE_FAILED [] PROGMEM_I1 = ISTR("Conversion failed. The binary G-code is kept."); ////MSG_BGCODE_FAILED c=20 r=4
 extern const char MSG_SD_REMOVED [] PROGMEM_I1 = ISTR("Card removed"); ////MSG_SD_REMOVED c=20
 extern const char MSG_NEW_FIRMWARE_AVAILABLE [] PROGMEM_I1 = ISTR("New firmware version available:"); ////MSG_NEW_FIRMWARE_AVAILABLE c=20 r=2
 extern const char MSG_NEW_FIRMWARE_PLEASE_UPGRADE [] PROGMEM_I1 = ISTR("Please upgrade."); ////MSG_NEW_FIRMWARE_PLEASE_UPGRADE c=20

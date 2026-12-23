@@ -96,7 +96,7 @@ The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' a
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 --shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
 --check-only checks the out/ directories they left. Exit code 0 when every check passed."""
-import argparse, os, re, subprocess, sys, time
+import argparse, hashlib, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -211,6 +211,8 @@ RUNS = {
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
     'dailylang_none': ('dailylang', 'lang_none.txt', []),
     'dailylang_kill': ('dailylang', 'lang_kill.txt', []),
+    # the release firmware converts a .bgcode picked in the SD menu (BGCODE)
+    'dailylang_sdbgmenu': ('dailylang', 'sd_bgmenu', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
@@ -255,7 +257,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_sdbgmenu': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -298,7 +300,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
+COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sdbgmenu': 40,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -422,7 +424,30 @@ def sd_many_script(d, mk404):
         ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1)', 'LCD::WaitForText(Some files will not,0)',
          'Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(Sorting files,-1)', 'Board::Quit()']
 
+# sha256 of what libbgcode makes of tests/sd_bgmenu.bgcode (42,019 B, heatshrink 12/4 + MeatPack with comments)
+BGMENU_SHA = '7a9ec961fe1b736109e7e441208fce7255b1dc462082dc8a27957a75363d3260'
+
+def sd_bgmenu_script(d, mk404):
+    """A .bgcode picked in the SD menu: the question with the time estimate, No leads back to the list and keeps
+    the file; Yes converts it (percentage), removes the .bgcode and starts the print of the G-code."""
+    sd_image(d, {}, mk404)
+    subprocess.run(['mcopy', '-i', os.path.join(d, 'Prusa_MK3S_SDcard.bin'),
+                    os.path.join(MK, 'tests', 'sd_bgmenu.bgcode'), '::bgmenu.bgcode'], check=True)
+    ask = ['Encoder::PressAndRelease()', 'LCD::WaitForText(Binary G-code must,0)',
+           'LCD::WaitForText(about 1 min. Start?,2)', 'Board::WaitMs(300)']
+    return ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(4094,0)', 'EEPROM::Poke(3849,0)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + \
+        [l.replace('>Print from SD', 'Print from') for l in SD_MENU] + \
+        ['Encoder::TwistCW()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask + \
+        ['Encoder::TwistCW()', 'Board::WaitMs(300)', 'Encoder::PressAndRelease()',   # No
+         'LCD::WaitForText(>bgmenu.bgcode,-1)', 'Serial0::SendGCode(M118 E1 kept)', 'Serial0::WaitForLineContains(kept)'] + ask + \
+        ['Encoder::PressAndRelease()', 'LCD::WaitForText(Converting,0)',            # Yes
+         'Serial0::WaitForLineContains(bgcode: result)', 'Serial0::WaitForLineContains(bgmenu start)',
+         'Serial0::SendGCode(M118 E1 printing)', 'Serial0::WaitForLineContains(printing)',
+         'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
 SCRIPTS = {'sd_bgcode': sd_bgcode_script,
+           'sd_bgmenu': sd_bgmenu_script,
            'sd_many': sd_many_script,
            'homecheck_X': lambda d, mk404: home_check_script('X', False),
            'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
@@ -483,6 +508,10 @@ def run1(name, hexes, mk404):
             subprocess.run(['mcopy', '-i', img, sd, '::pp.gco'], check=True)
         with open(os.path.join(d, 'run.log'), 'wb') as f:
             subprocess.run(cmd, cwd=d, stdout=f, stderr=subprocess.STDOUT)
+        if test == 'sd_bgmenu' and os.path.exists(img):  # what is on the card afterwards, for the checks
+            ls = subprocess.run(['mdir', '-b', '-i', img, '::'], capture_output=True, text=True).stdout
+            gco = subprocess.run(['mtype', '-i', img, '::BGMENU~1.GCO'], capture_output=True).stdout
+            open(os.path.join(d, 'sd.txt'), 'w').write('%s\nsha256 %s\n' % (ls, hashlib.sha256(gco).hexdigest()))
         for f in ('Prusa_MK3S_SDcard.bin',):
             if os.path.exists(os.path.join(d, f)): os.remove(os.path.join(d, f))
         raw = open(os.path.join(d, 'run.log'), 'rb').read().replace(b'\0', b'').decode(errors='replace')
@@ -1067,6 +1096,16 @@ def main():
         check('sd', '%s: .bgcode listed, refused with a message' % n, n in done, 'see out/%s/clean.log' % n)
         L = log(n)
         check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
+
+    for n in [n for n in runs if RUNS[n][1] == 'sd_bgmenu']:
+        L = log(n); p = os.path.join(MK, 'out', n, 'sd.txt')
+        sd = open(p).read() if os.path.exists(p) else ''
+        r = re.findall(r'bgcode: result (\d+) ([^\s,]+)', L)
+        check('sd', '%s: .bgcode converted from the menu, print started' % n,
+              n in done and r == [('0', 'BGMENU~1.GCO')] and 'bgmenu start' in L, '; '.join(' '.join(x) for x in r) or 'see out/%s/clean.log' % n)
+        check('sd', '%s: G-code = libbgcode, .bgcode removed' % n,
+              ('sha256 ' + BGMENU_SHA) in sd and 'BGC' not in sd.upper().replace('BGMENU~1.GCO', ''),
+              ' '.join(sd.split()) or 'no card listing')
 
     # --- pause, stop and filament change in mid-print; G80 on the daily build ---
     def last_count(n):

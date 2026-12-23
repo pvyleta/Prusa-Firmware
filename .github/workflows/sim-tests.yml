@@ -98,8 +98,11 @@ jobs:
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
           builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2,-DFARM_MODE=OFF"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
-            # the owner's daily build
-            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
+            # the owner's daily build. With the .bgcode converter its English build (texts in the flash) does not fit
+            # the 248K the bootloader leaves: 256K for the simulator, the released MULTILANG hex is checked below
+            daily="-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
+            grep -q "option(BGCODE" CMakeLists.txt && daily="$daily,-DBGCODE=ON,-DTEXT_REGION_LENGTH=256K"
+            builds="$builds daily:$daily"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
@@ -126,6 +129,11 @@ jobs:
           if ! wait ${p%%:*}; then echo "::error::build ${p#*:} failed"; cat build_${p#*:}.log; fail=1; fi
         done
         [ $fail = 0 ]
+        if [ -d build_daily ]; then
+          size=$(avr-size -A build_daily/build_gen/MK3S/MK3S_lang_base | awk '$1 == ".text" || $1 == ".data" { s += $2 } END { print s }')
+          echo "daily build with all languages (the release firmware): flash $size B of 253952" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le 253952 ]
+        fi
         if [ -d build_lean ]; then
           # 256 KB minus the 8 KB bootloader
           size=$(avr-size -A build_lean/build_gen/MK3S/MK3S_ENGLISH | awk '$1 == ".text" || $1 == ".data" { s += $2 } END { print s }')
@@ -141,7 +149,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch') }}-ubuntu-24.04-boot
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch') }}-ubuntu-24.04-boot
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -152,6 +160,8 @@ jobs:
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-mscnt.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-heater-settemp.patch"
+        # its SD card never answered a block write: the .bgcode conversion writes the G-code
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-sd-write.patch"
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-masked-irq.patch"
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
           -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"

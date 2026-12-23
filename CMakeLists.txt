@@ -65,7 +65,7 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 # call, about 1.2 KB of flash). Fits only where flash is free, e.g. MMU_SUPPORT=OFF (the daily build).
 # BGCODE: M1100 converts PrusaSlicer binary G-code on the SD card to plain G-code (proof of concept, bgcode.cpp)
 set(TEXT_REGION_LENGTH 248K CACHE STRING "Flash for the application; 248K leaves the bootloader its 8K")
-option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 (proof of concept)" OFF)
+option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)

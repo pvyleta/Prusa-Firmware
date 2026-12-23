@@ -4,6 +4,7 @@
 #include "language.h"
 #include "lcd.h"
 #include "mesh_bed_calibration.h"
+#include "bglend.h"
 #include "mesh_bed_leveling.h"
 #include "stepper.h"
 #include "ultralcd.h"
@@ -16,8 +17,9 @@
 #define DBG(args...) printf_P(args)
 
 uint8_t world2machine_correction_mode;
-float   world2machine_rotation_and_skew[2][2];
-float   world2machine_rotation_and_skew_inv[2][2];
+// bglend.h: saved while M1100 converts
+BG_LEND float world2machine_rotation_and_skew[2][2];
+BG_LEND float world2machine_rotation_and_skew_inv[2][2];
 float   world2machine_shift[2];
 
 // Weight of the Y coordinate for the least squares fitting of the bed induction sensor targets.
