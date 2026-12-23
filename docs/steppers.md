@@ -42,10 +42,12 @@ to 8 slow touches. A good home takes as long as before. If 5 touches agree with 
 phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
 `homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
 
-On an MK3S with 0.9° motors, 21 homes on the old firmware stalled at three spots on X and two on Y, 0.08 mm (one full
-motor step) apart. In the simulator, homes from such spots end at the same place.
+Measured on an MK3S with 0.9° motors, 21 cold homes per axis. Before, X stalled at three spots and Y at two, 0.08 mm (one
+full motor step) apart, and X was not lined up. With the check, every home ended at the stored phase: X took one slow
+touch each time, Y one in 16 homes, two in 4 and three in 1. The motor slipped two or three periods (0.64 or 0.96 mm) at
+the stop. The carriage position itself was not measured.
 
-Status: sim only (MK404, both motor types, with the stall spots and slips seen on the printer).
+Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
 
 ## Linearity correction
 

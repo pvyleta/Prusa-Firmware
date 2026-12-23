@@ -28,7 +28,7 @@ the LCD, with screenshots: [Menus and settings](menus.md).
 | Chopper timing per axis, stored | Custom steppers > X/Y/Z/E chopper | On the printer |
 | Run / hold current per axis and chopper PWM sync, stored | Custom steppers; Tune during a print | On the printer |
 | Linearity correction with stock or constant-torque wave | Settings > Lin. correction | On the printer |
-| X/Y homing checks each touch, tries again on a mismatch and always lines up with the same motor phase | automatic, once the selftest has passed | Sim only |
+| X/Y homing checks each touch, tries again on a mismatch and always lines up with the same motor phase | automatic, once the selftest has passed | On the printer (0.9° motors) |
 | Crash detection tuning tools | `TMC_` G-codes | On the printer |
 
 See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning](crash-detection.md).
