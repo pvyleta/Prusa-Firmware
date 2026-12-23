@@ -72,23 +72,24 @@ jobs:
             exit 0
           fi
           # Every push also gets a check that CodeRabbit skips at once ("manual review required"): not the review asked
-          # for. The limit gets no check, only a mark in CodeRabbit's summary comment, which it edits in place.
+          # for. The limit gets no check, only a mark in CodeRabbit's summary comment, which it edits in place: the head
+          # commit named there tells this push's notice from an earlier one.
           review='[.check_runs[]
             | select(.app.slug == "coderabbitai" and .status == "completed" and .started_at >= env.SINCE)
             | select((.conclusion == "skipped" and (.output.title // "" | contains("manual review required"))) | not)
             | .conclusion][0] // empty'
           limited='[.[]
             | select(.user.login == "coderabbitai[bot]" and .updated_at >= env.SINCE)
-            | select(.body | contains("rate limited by coderabbit.ai"))][0].html_url // empty'
+            | select(.body | contains("rate limited by coderabbit.ai") and contains(env.HEAD_SHA))][0].html_url // empty'
           deadline=$(( $(date -d "$SINCE" +%s) + 15 * 60 ))
           while :; do
             # A failed request counts as no answer yet.
-            done=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=all&per_page=100" --jq "$review") || done=
+            done=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=all&per_page=100" --jq "$review") || done=
             if [ -n "$done" ]; then
               echo "CodeRabbit finished: $done"
               exit 0
             fi
-            over=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?since=$SINCE&per_page=100" --jq "$limited") || over=
+            over=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?since=$SINCE&per_page=100" --jq "$limited") || over=
             if [ -n "$over" ]; then
               echo "::warning::CodeRabbit's review limit is reached, so this push gets no review from it: $over"
               exit 0
