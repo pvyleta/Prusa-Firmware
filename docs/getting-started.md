@@ -18,8 +18,9 @@ title: Getting started
 `ninja -C build MK3S_MULTILANG` builds all languages into `build/build_gen/MK3S/MK3S_MULTILANG.hex` (not the "Full"
 build with the MMU on: it only fits in English). All its texts, English too, come from the printer's external flash,
 which PrusaSlicer's firmware updater writes along with the firmware. If the printer shows "Text missing", the external
-flash does not match the firmware: flash the same file again with PrusaSlicer. After flashing the printer speaks
-English and asks for the language again if another one was set.
+flash does not match the firmware: flash the same file again with PrusaSlicer. After flashing, the printer copies
+the language that was set before and restarts. It asks for the language only if it is not in the new firmware, or
+after the first update from a firmware that did not store it.
 Details and what does not combine: [Build options and combinations](build-options.md).
 
 The printer calls itself "Prusa i3 MK3.5ish" (status screen, `M115` `MACHINE_TYPE`). It still starts with

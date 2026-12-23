@@ -192,6 +192,10 @@ extern uint8_t lang_xfl_check(uint8_t lang);
 /** @brief shown for a text which is not available, and when there is no usable catalog */
 extern const char MSG_LANG_MISSING[];
 
+/** @brief a firmware update brings English: copy the language set before (EEPROM_LANG_CODE) again.
+ *  Restarts the printer, returns if that language is not available. */
+extern void lang_restore(void);
+
 /** @brief selects language, eeprom is updated in case of success */
 extern uint8_t lang_select(uint8_t lang);
 /** @return total number of languages (primary + all in xflash) */

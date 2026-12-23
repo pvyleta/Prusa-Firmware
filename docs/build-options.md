@@ -44,8 +44,8 @@ build) and the planner speed-ups of #131 (fast square root, about 0.7 KB in ever
   makes new tones at low speed. Only usable inside a speed band (`M594 … F S H`).
 - Any `FTS_` option without `FTS_STEPPER`.
 - All languages (`MK3S_MULTILANG`) with `FTS_STEPPER`, `FTS_EVENT`, `FTS_HARMONICS` and the MMU: 3.3 KB too big.
-  A multi-language build is 2.2 to 2.7 KB bigger than the English one. Free in the other builds (2026-12): stock stepper 17.4 KB,
-  `FTS_STEPPER` 1.6 KB, with `FTS_EVENT` 3.4 KB, with `FTS_FINE` and `FTS_HARMONICS` 2.0 KB, daily build 8.4 KB.
+  A multi-language build is 2.2 to 2.7 KB bigger than the English one. Free in the other builds (2026-12): stock stepper 17.2 KB,
+  `FTS_STEPPER` 1.5 KB, with `FTS_EVENT` 3.3 KB, with `FTS_FINE` and `FTS_HARMONICS` 1.9 KB, daily build 8.2 KB.
 
 ## Runtime rules
 

@@ -164,6 +164,7 @@ RUNS = {
     # every language, English too, is copied from the external flash to the internal flash, long messages
     # are read from the external flash (_TX, lang-build.py --xflash). LANG_HEX: with damaged catalogs
     'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
+    'dailylang_update': ('dailylang', 'lang_update.txt', []),
     'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
     'dailylang_stale_set': ('dailylang', 'lang_stale_set.txt', []),
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
@@ -204,7 +205,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_switch': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -350,7 +351,7 @@ def run1(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         cmd = ['timeout', '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
-        if name == 'dailylang_switch':  # the bootloader (next to MK404) writes the language to the internal flash
+        if name in ('dailylang_switch', 'dailylang_update'):  # the bootloader (next to MK404) writes the language to the internal flash
             cmd += ['--bootloader-file', os.path.join(os.path.dirname(os.path.abspath(mk404)), 'stk500boot_v2_mega2560.hex')]
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
@@ -1263,9 +1264,10 @@ def main():
     # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before
     for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
                     ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
+                    ('dailylang_update', 'after flashing with Czech set: Czech is copied again without asking'),
                     ('dailylang_stale', 'catalogs of another firmware: English menu, long text "Text missing..."'),
                     ('dailylang_stale_set', 'the same with another language, then none, set: the menu asks, English is taken'),
-                    ('dailylang_badcs', 'damaged Czech catalog: refused, English stays'),
+                    ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
                     ('dailylang_none', 'no language data: "Text missing...", then the printer works')):
         if n in runs:
             t = log(n)

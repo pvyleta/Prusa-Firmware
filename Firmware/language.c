@@ -192,8 +192,8 @@ static void lang_load(void)
 uint8_t lang_is_loaded(void) { return lang_table != 0; }
 
 // EEPROM_LANG and lang_selected are LANG_ID_PRI for English and LANG_ID_SEC for any other language
-// (as with English in the internal flash), so after flashing a new firmware, which brings English in
-// _SEC_LANG, the menu asks for the language again unless it was English.
+// (as with English in the internal flash), EEPROM_LANG_CODE says which one. After flashing a new firmware,
+// which brings English in _SEC_LANG, lang_restore() copies that language again.
 uint8_t lang_select(uint8_t lang)
 {
 	if (lang_table == 0) lang_load();
@@ -203,7 +203,22 @@ uint8_t lang_select(uint8_t lang)
 	if ((lang <= LANG_ID_SEC) ? (lang != id) : (lang_get_code(lang) != code)) return 0; // needs a copy
 	lang_selected = id;
 	eeprom_update_byte((unsigned char*)EEPROM_LANG, id);
+	eeprom_update_word((uint16_t*)EEPROM_LANG_CODE, code);
 	return 1;
+}
+
+void lang_restore(void)
+{
+	if (eeprom_read_byte((unsigned char*)EEPROM_LANG) != LANG_ID_SEC) return; // none set (M509)
+	uint16_t code = eeprom_read_word((uint16_t*)EEPROM_LANG_CODE);
+	uint8_t cnt = lang_get_count();
+	for (uint8_t lang = 2; lang < cnt; lang++)
+		if ((lang_get_code(lang) == code) && lang_xfl_check(lang))
+		{
+			// lang_select() stores it again after the copy: only one try, the menu asks if it fails
+			eeprom_update_word((uint16_t*)EEPROM_LANG_CODE, EEPROM_EMPTY_VALUE16);
+			lang_boot_update_start(lang);
+		}
 }
 
 #else //XFLASH
