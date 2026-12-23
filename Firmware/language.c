@@ -12,8 +12,8 @@
 #ifdef XFLASH
 #include "xflash.h"
 #include "xflash_layout.h"
-#include "bglend.h"
 #endif //XFLASH
+#include "bglend.h"
 
 // Currently active language selection.
 uint8_t lang_selected = 0;
