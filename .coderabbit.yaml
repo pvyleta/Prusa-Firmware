@@ -14,6 +14,8 @@ reviews:
   commit_status: false
   request_changes_workflow: false
   review_status: true
+  # Its summary would go into the pull request's description, which the Claude review reads as the owner's words.
+  high_level_summary: false
   poem: false
   in_progress_fortune: false
   suggested_reviewers: false
