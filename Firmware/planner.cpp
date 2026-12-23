@@ -400,19 +400,6 @@ static __attribute__((noinline)) trapezoid_t trapezoid_steps(const block_t *bloc
   return t;
 }
 
-// The time-sliced stepper runs this block (flag fixed when it is planned). It reads no linear
-// advance fields of the stock interrupt (adv_comp, advance_rate, advance_step_loops,
-// final_adv_steps, max_adv_steps): its pressure advance runs in its generator.
-static inline bool block_fts(const block_t *block)
-{
-#ifdef FTS_STEPPER
-  return block->flag & BLOCK_FLAG_FTS;
-#else
-  (void)block;
-  return false;
-#endif
-}
-
 #ifdef FTS_STEPPER
 // A block of the time-sliced stepper with all its rates below 2^16 gets only its entry and exit
 // rates from the planner: the step counts are a function of these two (trapezoid_steps()), and
@@ -1348,7 +1335,7 @@ Having the real displacement of the head, we can calculate the total movement le
         if (e_D_ratio > 3.0)
             block->use_advance_lead = false;
 #ifdef FTS_STEPPER
-        // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance smooths the
+        // No E jerk cap on the acceleration while pressure advance is smoothed: the generator's pressure advance smooths the
         // E speed over M572 W (40 ms by default), so E does not see the jump stock LA makes; as Klipper and
         // Buddy, which have no such cap. With M572 W0 (no smoothing) the cap stays.
         else if (e_D_ratio > 0 && !st_fts_pa_smoothed()) {

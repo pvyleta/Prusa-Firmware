@@ -645,7 +645,7 @@ def main():
         bad, dist, dur = same_motion('stock_print', n, False)
         check('pressure', '%s: Shaper off: XY path and net steps = stock' % n, not bad and dist <= 1.0,
               '; '.join(bad) or 'net steps equal, XY path within %.1f step, duration %+.1f ms' % (dist, dur * 1e3))
-        k = re.findall(r'Advance K=([0-9.]+)', log(n))[:2]
+        k = re.findall(r'Advance K=(\d+\.\d+)', log(n))[:2]
         check('pressure', '%s: M900 K%g then K30: K stays %g' % (n, PA_K, PA_K),
               [float(v) for v in k] == [PA_K] * 2 and 'K out of allowed range!' in log(n), 'K echoes %s' % k)
     if 'fts0_print' in minsp and 'fts_paoff' in minsp:
