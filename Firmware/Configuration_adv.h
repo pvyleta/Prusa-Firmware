@@ -290,6 +290,13 @@
   #define LA_K_DEF    0        // Default K factor (Unit: mm compression per 1mm/s extruder speed)
   #define LA_K_MAX    10       // Maximum acceptable K factor (exclusive, see notes in planner.cpp:plan_buffer_line)
   #define LA_LA10_MIN LA_K_MAX // Lin. Advance 1.0 threshold value (inclusive)
+  #ifdef FTS_STEPPER
+    // Print moves run on the time-sliced stepper, which turns K into pressure advance (fts_core.h): no LA 1.5
+    // in the stock interrupt (homing, probing), and no guessing of LA 1.0 K values (10 and up are refused).
+    #define LA_NOCOMPAT
+  #else
+    #define LA_STOCK         // Linear advance 1.5 in the stock stepper interrupt
+  #endif
   //#define LA_FLOWADJ         // Adjust LA along with flow/M221 for uniform width
   //#define LA_NOCOMPAT        // Disable Linear Advance 1.0 compatibility
   //#define LA_LIVE_K          // Allow adjusting K in the Tune menu

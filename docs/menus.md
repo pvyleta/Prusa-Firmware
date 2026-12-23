@@ -101,7 +101,7 @@ in the EEPROM, no `M500` needed. More in [Input shaping](input-shaping.md).
 
 | Item | What it does | Values | Same as G-code |
 |---|---|---|---|
-| Shaper | On: print moves run on the new stepper (shaper, pressure advance). Off: stock stepper and stock Linear Advance | On (default) / Off | `M960 S1` / `S0` |
+| Shaper | Turns the shaping on or off. Print moves stay on the new stepper, and pressure advance works with both | On (default) / Off | `M960 S1` / `S0` |
 | Type | The shaper. A click moves to the next one, from 3HUMP back to ZV | ZV, MZV, ZVD, EI, 2HUMP, 3HUMP. None (the default on a fresh EEPROM) only with `M960 T0` or `M502` | `M960 T1`…`T6` |
 | X Hz, Y Hz | Resonance frequency per axis. 0 = no shaping on that axis; 0.1 to 4.9 is raised to 5 | 0.0 - 200.0 Hz, default 0 | `M960 X… Y…` |
 | Tone cancel | Cancels the motors' hum at the speeds where it is loudest. Only in builds with `FTS_HARMONICS` | Off (default) / On | `M594 E1` / `E0` |

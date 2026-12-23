@@ -2001,8 +2001,9 @@ static void gcode_M74() {
     float fy = fts_freq_y();
     uint8_t r = 0;
     if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f) {
-        const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0;
-        while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], fts_shaper_type, fy)) == 2 && fy + 0.5f < fts_y_now)
+        const uint8_t ty = fts_shaper_active_type();
+        const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? ty : 0;
+        while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], ty, fy)) == 2 && fy + 0.5f < fts_y_now)
             fy += 0.5f;
     }
     if (r == 1) fts_y_now = fy;
@@ -2018,10 +2019,7 @@ static void gcode_M74() {
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
 static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
-    res_fit_t fit[2];
-#ifdef EXP_A4
-    const uint16_t w = 0;
-#else
+    bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
 #endif
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
@@ -2058,9 +2056,11 @@ static void gcode_M957() {
             lcd_update_enable(true);
             return;
         }
-        res_fit(amp, RES_POINTS, &fit[axis]);
-        f[axis] = fit[axis].freq10 * 0.1f;
-        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit[axis].vibr);
+        res_fit_t fit;
+        res_fit(amp, RES_POINTS, &fit);
+        f[axis] = fit.freq10 * 0.1f;
+        odd |= fit.freq10 < 350 || fit.freq10 > 700;
+        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit.vibr);
     }
     lcd_clear();
     if (w) {
@@ -2080,16 +2080,13 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
-    bool odd = false;
-    for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%s%S%s"), (double)f[X_AXIS], (double)f[Y_AXIS],
-        odd ? _TR(MSG_RES_CHECK_BELTS) : "", odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
         fts_shaper_freq[Y_AXIS] = f[Y_AXIS];
-        st_fts_set_enabled(true);
+        fts_shaper_on = true;
         fts_shaper_apply();
         fts_shaper_store();
     }
@@ -2098,6 +2095,7 @@ static void gcode_M957() {
 #endif //FTS_EXCITE
 
 #ifdef FTS_STEPPER
+bool fts_shaper_on = true;
 uint8_t fts_shaper_type = 0;
 float fts_shaper_freq[2] = { 0, 0 };
 
@@ -2105,14 +2103,15 @@ float fts_shaper_freq[2] = { 0, 0 };
 static bool fts_shaping_xy; // a shaper runs on both X and Y
 
 void fts_shaper_apply() {
+    const uint8_t type = fts_shaper_active_type();
 #ifdef FTS_EXCITE
     const float fy = fts_y_now = fts_freq_y(); // lower with the print's weight (M74)
 #else
     const float fy = fts_shaper_freq[Y_AXIS];
 #endif
-    const bool ok = st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
-                                      fy > 0 ? fts_shaper_type : 0, fy);
-    fts_shaping_xy = ok && fts_shaper_type && fts_shaper_freq[X_AXIS] > 0 && fy > 0;
+    const bool ok = st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? type : 0, fts_shaper_freq[X_AXIS],
+                                      fy > 0 ? type : 0, fy);
+    fts_shaping_xy = ok && type && fts_shaper_freq[X_AXIS] > 0 && fy > 0;
     if (!ok) {
         SERIAL_ERROR_START;
         SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
@@ -2132,7 +2131,7 @@ void fts_shaper_store() {
 #ifdef FTS_HARMONICS
     fts_hc_store();
 #endif //FTS_HARMONICS
-    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, st_fts_enabled() ? 1 : 0);
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, fts_shaper_on);
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_TYPE, fts_shaper_type);
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
@@ -2159,8 +2158,8 @@ void fts_shaper_load() {
     const uint16_t m = eeprom_read_word((uint16_t*)EEPROM_FTS_CARRIAGE_G);
     fts_carriage_g = m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX ? m : FTS_CARRIAGE_G_DEF;
 #endif
-    // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
-    if (en <= 1) st_fts_set_enabled(en == 1);
+    // on by default; only a stored 0/1 changes it
+    if (en <= 1) fts_shaper_on = en == 1;
     // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
     if (stored || had_shaper) fts_shaper_apply();
 #ifdef FTS_HARMONICS
@@ -2169,7 +2168,7 @@ void fts_shaper_load() {
 }
 
 void fts_shaper_print() {
-    printf_P(PSTR("%SInput shaping:\n%S  M960 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+    printf_P(PSTR("%SInput shaping:\n%S  M960 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, fts_shaper_on,
              fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_HARMONICS
     fts_hc_print();
@@ -2178,7 +2177,7 @@ void fts_shaper_print() {
 
 static inline void gcode_M960() {
     bool changed = false;
-    if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
+    if (code_seen('S')) { fts_shaper_on = code_value_uint8() != 0; changed = true; }
     // Values that could not be stored are refused
     if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_LAST) { fts_shaper_type = t; changed = true; } }
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
@@ -2188,7 +2187,7 @@ static inline void gcode_M960() {
         }
     if (changed) fts_shaper_apply();
     SERIAL_ECHO_START;
-    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
+    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), fts_shaper_on, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_EVENT
     st_fts_ev_report();
@@ -3298,7 +3297,7 @@ static void gcode_G80()
     // probe. The probing itself (down to the PINDA) is the stock code on the stock interrupt.
     constexpr float MBL_FAST_TRAVEL_FEEDRATE = 200; // mm/s, still capped by M203
     constexpr float MBL_FAST_TRAVEL_ACCEL = 3000;   // mm/s^2, X and Y not capped by M201
-    const bool fast_travel = st_fts_enabled() && fts_shaping_xy
+    const bool fast_travel = fts_shaping_xy
 #ifdef TMC2130
         && tmc2130_mode == TMC2130_MODE_NORMAL
 #endif
@@ -7824,7 +7823,7 @@ void process_commands()
     {
         Config_ResetDefault();
 #ifdef FTS_STEPPER
-        st_fts_set_enabled(true);
+        fts_shaper_on = true;
         fts_shaper_type = 0;
         fts_shaper_freq[X_AXIS] = fts_shaper_freq[Y_AXIS] = 0;
 #ifdef FTS_EXCITE
@@ -8526,7 +8525,7 @@ void process_commands()
     Was M593 up to and including 3.15.0 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
 
     #### Parameters
-    - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
+    - `S` - 1: shaping on (default), 0: shaping off, type and frequencies are kept. Pressure advance works with both
     - `T` - Shaper type for X and Y: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI
     - `X` - Resonance frequency of the X axis in Hz: 0 (no shaper) or 5 to 500
     - `Y` - Resonance frequency of the Y axis in Hz: 0 (no shaper) or 5 to 500

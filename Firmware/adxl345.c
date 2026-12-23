@@ -41,34 +41,34 @@ static void bus_stop(void) {
     line_release(SDA_BIT); half();
 }
 
+// One clock pulse: returns the data line's level (0 or not) while the clock was high.
+static __attribute__((noinline)) uint8_t bus_clock(void) {
+    half();
+    line_release(SCL_BIT); half();
+    const uint8_t sda = PINH & SDA_BIT;
+    line_low(SCL_BIT);
+    return sda;
+}
+
 // Returns 0 if the device acknowledged.
 static uint8_t bus_write(uint8_t b) {
     for (uint8_t i = 0; i < 8; ++i, b <<= 1) {
         if (b & 0x80) line_release(SDA_BIT); else line_low(SDA_BIT);
-        half();
-        line_release(SCL_BIT); half();
-        line_low(SCL_BIT);
+        bus_clock();
     }
-    line_release(SDA_BIT); half();
-    line_release(SCL_BIT); half();
-    const uint8_t nack = PINH & SDA_BIT;
-    line_low(SCL_BIT);
-    return nack;
+    line_release(SDA_BIT);
+    return bus_clock();
 }
 
 static uint8_t bus_read(uint8_t ack) {
     uint8_t b = 0;
     line_release(SDA_BIT);
     for (uint8_t i = 0; i < 8; ++i) {
-        half();
-        line_release(SCL_BIT); half();
-        b = (uint8_t)(b << 1) | ((PINH & SDA_BIT) ? 1 : 0);
-        line_low(SCL_BIT);
+        b <<= 1;
+        if (bus_clock()) b |= 1;
     }
     if (ack) line_low(SDA_BIT);
-    half();
-    line_release(SCL_BIT); half();
-    line_low(SCL_BIT);
+    bus_clock();
     line_release(SDA_BIT);
     return b;
 }

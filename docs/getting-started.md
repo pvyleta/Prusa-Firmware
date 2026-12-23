@@ -53,8 +53,8 @@ Where each of these settings is on the LCD, with screenshots: [Menus and setting
 2. If you built with `FTS_STEPPER`: set your resonance frequencies in Settings > Input shaping, or
    with `M960 T2 X<Hz> Y<Hz>` and `M500`. Without frequencies the new stepper runs with no shaper.
 3. Your slicer's `M900 K` value means the same on the new stepper. Pressure advance and power panic
-   recovery on the new stepper have only run in the simulator so far: `M900 K0` turns pressure advance off,
-   and `M960 S0` puts print moves back on the stock stepper with stock Linear Advance.
+   recovery on the new stepper have only run in the simulator so far: `M900 K0` turns pressure advance off
+   and `M960 S0` the shaping. To print on the stock stepper, build without `FTS_STEPPER`.
 
 ## Going back to stock firmware
 
