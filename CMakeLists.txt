@@ -198,6 +198,16 @@ string(REGEX MATCH "0x[0-9]+" MAX_SIZE_HEX "${MAX_SIZE_LINE}")
 math(EXPR LANG_MAX_SIZE "${MAX_SIZE_HEX}" OUTPUT_FORMAT DECIMAL)
 message("Language maximum size (from config.h): ${LANG_MAX_SIZE} bytes")
 
+# Reserved area on printers with external flash (copied part of the catalog only, see
+# LANG_SIZE_RESERVED_XFLASH in Firmware/config.h): fits the largest language of the build
+if(MMU_SUPPORT)
+  set(LANG_MAX_SIZE_XFLASH 8192)
+else()
+  set(LANG_MAX_SIZE_XFLASH 4096)
+endif()
+add_compile_definitions(LANG_SIZE_RESERVED_XFLASH=${LANG_MAX_SIZE_XFLASH})
+message("Language maximum copied size, external flash: ${LANG_MAX_SIZE_XFLASH} bytes")
+
 # Ditto, this in xflash_layout.h but needs invocation of the preprocessor... :-/
 set(LANG_BIN_MAX 249856)
 
@@ -574,6 +584,24 @@ function(fw_add_variant variant_name)
   add_custom_target(check_lang_${variant_name})
   add_dependencies(check_lang check_lang_${variant_name})
 
+  # Messages that stay in the external flash (printers with xflash, see _TX in Firmware/language.h)
+  string(FIND ${variant_name} "MK3" HAS_XFLASH)
+  set(LANG_XFLASH_LIST ${LANG_TMP_DIR}/xflash_messages.txt)
+  add_custom_command(
+    OUTPUT ${LANG_XFLASH_LIST}
+    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-xflash-list.py ${CMAKE_SOURCE_DIR}/Firmware ${LANG_XFLASH_LIST}
+    DEPENDS ${FW_LANG_BASE} ${CMAKE_SOURCE_DIR}/lang/lang-xflash-list.py
+    COMMENT "Listing ${variant_name} external flash messages"
+    )
+  if(${HAS_XFLASH} GREATER_EQUAL 0)
+    set(LANG_BUILD_XFLASH_ARGS --xflash ${LANG_XFLASH_LIST} --max-copy ${LANG_MAX_SIZE_XFLASH})
+    # the whole catalog only has to fit the external flash; the copied part is checked by lang-build.py
+    set(LANG_BIN_CHECK_MAX 262144)
+  else()
+    set(LANG_BUILD_XFLASH_ARGS "")
+    set(LANG_BIN_CHECK_MAX ${LANG_MAX_SIZE})
+  endif()
+
   # Build language catalogs
   set(LANG_BINS "")
   foreach(LANG IN LISTS SELECTED_LANGUAGES)
@@ -595,18 +623,17 @@ function(fw_add_variant variant_name)
       OUTPUT ${LANG_BIN}
       # Check po file for errors _only_
       COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-check.py --errors-only --map ${LANG_MAP} ${PO_FILE}
-      # Build the catalog
-      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-build.py ${LANG_MAP} ${PO_FILE} ${LANG_BIN}
+      # Build the catalog (with external flash: lang-build.py checks the copied size)
+      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-build.py ${LANG_BUILD_XFLASH_ARGS} ${LANG_MAP} ${PO_FILE} ${LANG_BIN}
       # Check bin size
-      COMMAND ${CMAKE_COMMAND} -DLANG_MAX_SIZE=${LANG_MAX_SIZE} -DLANG_FILE=${LANG_BIN} -P
+      COMMAND ${CMAKE_COMMAND} -DLANG_MAX_SIZE=${LANG_BIN_CHECK_MAX} -DLANG_FILE=${LANG_BIN} -P
               ${PROJECT_CMAKE_DIR}/Check_lang_size.cmake
-      DEPENDS ${LANG_MAP} ${PO_FILE}
+      DEPENDS ${LANG_MAP} ${PO_FILE} ${LANG_XFLASH_LIST}
       COMMENT "Generating ${variant_name}_${LANG}.bin"
       )
     list(APPEND LANG_BINS ${LANG_BIN})
   endforeach()
 
-  string(FIND ${variant_name} "MK3" HAS_XFLASH)
   if(${HAS_XFLASH} GREATER_EQUAL 0)
     # X-Flash based build (catalogs appended to patched binary)
     set(FW_LANG_FINAL "${variant_name}_MULTILANG")

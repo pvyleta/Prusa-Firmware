@@ -43,7 +43,9 @@ build) and the planner speed-ups of #131 (fast square root, about 0.7 KB in ever
 - `FTS_HARMONICS` without `FTS_EVENT` or `FTS_FINE`: the 62.5 µs grid mixes with the step shifts and
   makes new tones at low speed. Only usable inside a speed band (`M594 … F S H`).
 - Any `FTS_` option without `FTS_STEPPER`.
-- Multi-language builds with `FTS_STEPPER`: they do not fit in flash.
+- Multi-language builds with `FTS_STEPPER` and the MMU: they do not fit in flash. With `-DMMU_SUPPORT=OFF
+  -DFARM_MODE=OFF` they do: the daily build (`FTS_EVENT`, `FTS_HARMONICS`, `ACCEL_ADXL345`, `FW_SIZE_OPT=1`)
+  as `MK3S_MULTILANG` is 253,026 B, 926 B free (2026-12).
 
 ## Runtime rules
 

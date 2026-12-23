@@ -903,7 +903,7 @@ void CardReader::presort(bool quiet) {
 		// If you use folders to organize, 20 may be enough
 		if (fileCnt > SDSORT_LIMIT) {
 			if ((sdSort != SD_SORT_NONE) && !farm_mode && !quiet) {
-				lcd_show_fullscreen_message_and_wait_P(_T(MSG_FILE_CNT));
+				lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FILE_CNT));
 			}
 			fileCnt = SDSORT_LIMIT;
 		}

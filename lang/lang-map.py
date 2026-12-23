@@ -6,7 +6,7 @@ import struct
 import sys
 import zlib
 
-from lib.io import warn
+from lib.io import warn, fatal
 
 
 def warn_sym(name, start, size, msg):
@@ -106,6 +106,12 @@ def main():
     elf = elftools.elf.elffile.ELFFile(open(args.elf, "rb"))
     symtab = elf.get_section_by_name('.symtab')
     syms = get_lang_symbols(elf, symtab)
+
+    # pointers at or above LANG_XVP_BASE (Firmware/language.h) mean text in the external flash:
+    # all data in the internal flash must lie below (it precedes the code, which starts at __ctors_start)
+    ctors = symtab.get_symbol_by_name('__ctors_start')
+    if ctors is not None and ctors[0].entry.st_value >= 0xC000:
+        fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches LANG_XVP_BASE 0xc000')
     pri_sym = get_sig_sym(symtab, syms)
 
     # do one additional pass to check for symbols containing the same data
