@@ -3738,7 +3738,7 @@ static void menu_setlang(uint8_t lang)
 #ifdef XFLASH
 		if (!lang_xfl_check(lang))
 		{
-			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
+			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
 			if (!lang_is_loaded()) // nothing to select from: do not hold the printer in the menu
 			{
 				lcd_return_to_status();
@@ -3776,7 +3776,12 @@ static void lcd_community_language_menu()
 static void lcd_language_menu()
 {
 	MENU_BEGIN();
-	if (lang_is_selected()) MENU_ITEM_BACK_P(_T(MSG_SETTINGS)); //
+#if (LANG_MODE != 0) && defined(XFLASH)
+	if (lang_is_selected() || !lang_xfl_match()) // no match: a way out that keeps the language setting
+#else
+	if (lang_is_selected())
+#endif
+		MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
 	uint8_t cnt = lang_get_count();
 #ifdef XFLASH
 	if (cnt == 2) //clear xflash: only the language in the internal flash
@@ -3970,14 +3975,6 @@ void lcd_wizard() {
 void lcd_language()
 {
 	lcd_update_enable(true);
-#ifdef XFLASH
-	if (!lang_is_loaded() && (lang_get_count() <= 2))
-	{
-		// no catalog in either flash (only the MULTILANG hex has them)
-		lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
-		return;
-	}
-#endif //XFLASH
 	menu_goto(lcd_language_menu, 0, true, true);
 	lcd_timeoutToStatus.stop(); //infinite timeout
 	while ((menu_menu != lcd_status_screen) && (!lang_is_selected()))
@@ -4538,46 +4535,45 @@ do\
 }\
 while (0)
 
-static void lcd_nozzle_diameter_cycle(void) {
-    uint16_t nDiameter;
-    switch(oNozzleDiameter){
-    case ClNozzleDiameter::_Diameter_250:
-        oNozzleDiameter=ClNozzleDiameter::_Diameter_400;
-        nDiameter=400;
-        break;
-    case ClNozzleDiameter::_Diameter_400:
-        oNozzleDiameter=ClNozzleDiameter::_Diameter_600;
-        nDiameter=600;
-        break;
-    case ClNozzleDiameter::_Diameter_600:
-        oNozzleDiameter=ClNozzleDiameter::_Diameter_800;
-        nDiameter=800;
-        break;
-    case ClNozzleDiameter::_Diameter_800:
-        oNozzleDiameter=ClNozzleDiameter::_Diameter_250;
-        nDiameter=250;
-        break;
-    default:
-        oNozzleDiameter=ClNozzleDiameter::_Diameter_400;
-        nDiameter=400;
-    }
-    eeprom_update_byte_notify((uint8_t*)EEPROM_NOZZLE_DIAMETER,(uint8_t)oNozzleDiameter);
-    eeprom_update_word_notify((uint16_t*)EEPROM_NOZZLE_DIAMETER_uM,nDiameter);
+// Nozzle diameters offered in the menu, in the order they cycle
+struct NozzleDiameterItem {
+    ClNozzleDiameter diameter;
+    char text[5];
+};
+static const NozzleDiameterItem nozzle_diameters[] PROGMEM = {
+    { ClNozzleDiameter::_Diameter_200, "0.20" },
+    { ClNozzleDiameter::_Diameter_250, "0.25" },
+    { ClNozzleDiameter::_Diameter_300, "0.30" },
+    { ClNozzleDiameter::_Diameter_400, "0.40" },
+    { ClNozzleDiameter::_Diameter_500, "0.50" },
+    { ClNozzleDiameter::_Diameter_600, "0.60" },
+    { ClNozzleDiameter::_Diameter_800, "0.80" },
+};
+static constexpr uint8_t nozzle_diameters_count = sizeof(nozzle_diameters) / sizeof(nozzle_diameters[0]);
+
+/// Index of the set diameter in nozzle_diameters, nozzle_diameters_count when it is undefined or unknown
+static uint8_t nozzle_diameter_index() {
+    uint8_t i = 0;
+    while (i < nozzle_diameters_count && pgm_read_byte(&nozzle_diameters[i].diameter) != (uint8_t)oNozzleDiameter) i++;
+    return i;
 }
 
-#define SETTINGS_NOZZLE \
-do\
-{\
-    switch(oNozzleDiameter)\
-    {\
-        case ClNozzleDiameter::_Diameter_250: MENU_ITEM_TOGGLE_P(_T(MSG_NOZZLE_DIAMETER), PSTR("0.25"), lcd_nozzle_diameter_cycle); break;\
-        case ClNozzleDiameter::_Diameter_Undef: \
-        case ClNozzleDiameter::_Diameter_400: MENU_ITEM_TOGGLE_P(_T(MSG_NOZZLE_DIAMETER), PSTR("0.40"), lcd_nozzle_diameter_cycle); break;\
-        case ClNozzleDiameter::_Diameter_600: MENU_ITEM_TOGGLE_P(_T(MSG_NOZZLE_DIAMETER), PSTR("0.60"), lcd_nozzle_diameter_cycle); break;\
-        case ClNozzleDiameter::_Diameter_800: MENU_ITEM_TOGGLE_P(_T(MSG_NOZZLE_DIAMETER), PSTR("0.80"), lcd_nozzle_diameter_cycle); break;\
-    }\
-}\
-while (0)
+static void lcd_nozzle_diameter_cycle(void) {
+    uint8_t i = nozzle_diameter_index();
+    uint8_t diameter = (uint8_t)ClNozzleDiameter::_Diameter_400; // from undefined or unknown
+    if (i < nozzle_diameters_count) {
+        if (++i == nozzle_diameters_count) i = 0;
+        diameter = pgm_read_byte(&nozzle_diameters[i].diameter);
+    }
+    oNozzleDiameter = (ClNozzleDiameter)diameter;
+    eeprom_update_byte_notify((uint8_t*)EEPROM_NOZZLE_DIAMETER, diameter);
+    eeprom_update_word_notify((uint16_t*)EEPROM_NOZZLE_DIAMETER_uM, diameter * 10u);
+}
+
+static void menu_item_nozzle_diameter() {
+    const uint8_t i = nozzle_diameter_index();
+    MENU_ITEM_TOGGLE_P(_T(MSG_NOZZLE_DIAMETER), i < nozzle_diameters_count ? nozzle_diameters[i].text : PSTR("0.40"), lcd_nozzle_diameter_cycle);
+}
 
 static void lcd_check_update_RAM(ClCheckMode * oCheckSetting) {
     switch(*oCheckSetting) {
@@ -4698,7 +4694,7 @@ void lcd_hw_setup_menu(void)                      // can not be "static"
     MENU_ITEM_BACK_P(_T(bSettings?MSG_SETTINGS:MSG_BACK)); // i.e. default menu-item / menu-item after checking mismatch
 
     MENU_ITEM_SUBMENU_P(_T(MSG_STEEL_SHEETS), sheets_menu);
-    SETTINGS_NOZZLE;
+    menu_item_nozzle_diameter();
     MENU_ITEM_FUNCTION_P(_T(MSG_NOZZLE_CNG_MENU),nozzle_change);
     MENU_ITEM_SUBMENU_P(_T(MSG_CHECKS), lcd_checking_menu);
 
@@ -5722,7 +5718,7 @@ static void lcd_main_menu()
                 MENU_ITEM_FUNCTION_E(EEPROM_Sheets_base->s[sheet], eeprom_switch_to_next_sheet);
             }
 #ifdef QUICK_NOZZLE_CHANGE
-            SETTINGS_NOZZLE;
+            menu_item_nozzle_diameter();
 #endif //QUICK_NOZZLE_CHANGE
 
         }

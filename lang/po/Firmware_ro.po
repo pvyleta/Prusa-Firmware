@@ -34,7 +34,7 @@ msgstr "nivel %s așteptat"
 
 #. MSG_CANCEL c=9
 #: ../../Firmware/messages.cpp:30 ../../Firmware/ultralcd.cpp:1997
-#: ../../Firmware/ultralcd.cpp:3321 ../../Firmware/ultralcd.cpp:3914
+#: ../../Firmware/ultralcd.cpp:3321 ../../Firmware/ultralcd.cpp:3919
 msgid "Cancel"
 msgstr "Anulează"
 
@@ -44,7 +44,7 @@ msgid "Adjusting Z"
 msgstr "Ajustare Z"
 
 #. MSG_SELFTEST_CHECK_ALLCORRECT c=20
-#: ../../Firmware/messages.cpp:425 ../../Firmware/ultralcd.cpp:7377
+#: ../../Firmware/messages.cpp:425 ../../Firmware/ultralcd.cpp:7373
 msgid "All correct"
 msgstr "Totul OK"
 
@@ -54,12 +54,12 @@ msgid "All is done. Happy printing!"
 msgstr "Totul este OK. Distracție plăcută!"
 
 #. MSG_SORT_ALPHA c=8
-#: ../../Firmware/messages.cpp:174 ../../Firmware/ultralcd.cpp:4883
+#: ../../Firmware/messages.cpp:174 ../../Firmware/ultralcd.cpp:4879
 msgid "Alphabet"
 msgstr "Alfabet"
 
 #. MSG_ALWAYS c=6
-#: ../../Firmware/messages.cpp:19 ../../Firmware/ultralcd.cpp:4420
+#: ../../Firmware/messages.cpp:19 ../../Firmware/ultralcd.cpp:4417
 msgid "Always"
 msgstr "Mereu"
 
@@ -74,28 +74,28 @@ msgid "Are left and right Z-carriages all up?"
 msgstr "Este axa Z aliniată sus?"
 
 #. MSG_SOUND_BLIND c=7
-#: ../../Firmware/messages.cpp:179 ../../Firmware/ultralcd.cpp:4533
+#: ../../Firmware/messages.cpp:179 ../../Firmware/ultralcd.cpp:4530
 msgid "Assist"
 msgstr "Asist."
 
 #. MSG_AUTO c=6
-#: ../../Firmware/messages.cpp:193 ../../Firmware/ultralcd.cpp:6048
+#: ../../Firmware/messages.cpp:193 ../../Firmware/ultralcd.cpp:6044
 msgid "Auto"
 msgstr "Auto"
 
 #. MSG_AUTO_HOME c=18
-#: ../../Firmware/messages.cpp:20 ../../Firmware/ultralcd.cpp:4952
-#: ../../Firmware/ultralcd.cpp:5947
+#: ../../Firmware/messages.cpp:20 ../../Firmware/ultralcd.cpp:4948
+#: ../../Firmware/ultralcd.cpp:5943
 msgid "Auto home"
 msgstr "Auto home"
 
 #. MSG_AUTO_POWER c=10
-#: ../../Firmware/messages.cpp:131 ../../Firmware/ultralcd.cpp:4494
+#: ../../Firmware/messages.cpp:131 ../../Firmware/ultralcd.cpp:4491
 msgid "Auto power"
 msgstr "Put. auto"
 
 #. MSG_AUTOLOAD_FILAMENT c=18
-#: ../../Firmware/messages.cpp:393 ../../Firmware/ultralcd.cpp:5757
+#: ../../Firmware/messages.cpp:393 ../../Firmware/ultralcd.cpp:5753
 msgid "AutoLoad filament"
 msgstr "Înc.auto filament"
 
@@ -126,37 +126,37 @@ msgstr "Lungime axă"
 #. MSG_BACK c=18
 #: ../../Firmware/messages.cpp:75 ../../Firmware/ultralcd.cpp:2789
 #: ../../Firmware/ultralcd.cpp:2822 ../../Firmware/ultralcd.cpp:2976
-#: ../../Firmware/ultralcd.cpp:4371 ../../Firmware/ultralcd.cpp:5890
-#: ../../Firmware/ultralcd.cpp:6045 ../../Firmware/ultralcd.cpp:7887
+#: ../../Firmware/ultralcd.cpp:4368 ../../Firmware/ultralcd.cpp:5886
+#: ../../Firmware/ultralcd.cpp:6041 ../../Firmware/ultralcd.cpp:7883
 msgid "Back"
 msgstr "Înapoi"
 
 #. MSG_BED c=13
-#: ../../Firmware/Marlin_main.cpp:5081 ../../Firmware/messages.cpp:23
-#: ../../Firmware/ultralcd.cpp:1405 ../../Firmware/ultralcd.cpp:4509
+#: ../../Firmware/Marlin_main.cpp:5096 ../../Firmware/messages.cpp:23
+#: ../../Firmware/ultralcd.cpp:1405 ../../Firmware/ultralcd.cpp:4506
 msgid "Bed"
 msgstr "Pat"
 
 #. MSG_BED_HEATING c=20
-#: ../../Firmware/Marlin_main.cpp:6332 ../../Firmware/messages.cpp:25
+#: ../../Firmware/Marlin_main.cpp:6347 ../../Firmware/messages.cpp:25
 #: ../../Firmware/ultralcd.cpp:540
 msgid "Bed Heating"
 msgstr "Patul se incălzește"
 
 #. MSG_BED_DONE c=20
-#: ../../Firmware/Marlin_main.cpp:6369 ../../Firmware/messages.cpp:24
+#: ../../Firmware/Marlin_main.cpp:6384 ../../Firmware/messages.cpp:24
 #: ../../Firmware/ultralcd.cpp:543
 msgid "Bed done"
 msgstr "Pat încălzit"
 
 #. MSG_BED_CORRECTION_MENU c=18
-#: ../../Firmware/messages.cpp:382 ../../Firmware/ultralcd.cpp:4964
+#: ../../Firmware/messages.cpp:382 ../../Firmware/ultralcd.cpp:4960
 msgid "Bed level correct"
 msgstr "Nivelare pat"
 
 #. MSG_BED_LEVELING_FAILED_POINT_LOW c=20 r=6
-#: ../../Firmware/Marlin_main.cpp:2715 ../../Firmware/Marlin_main.cpp:3452
-#: ../../Firmware/Marlin_main.cpp:3461
+#: ../../Firmware/Marlin_main.cpp:2730 ../../Firmware/Marlin_main.cpp:3467
+#: ../../Firmware/Marlin_main.cpp:3476
 #: ../../Firmware/mesh_bed_calibration.cpp:2868
 #: ../../Firmware/mesh_bed_calibration.cpp:2893 ../../Firmware/messages.cpp:26
 msgid ""
@@ -178,23 +178,23 @@ msgid "Belt status"
 msgstr "Status curele"
 
 #. MSG_BELTTEST c=18
-#: ../../Firmware/messages.cpp:379 ../../Firmware/ultralcd.cpp:4954
+#: ../../Firmware/messages.cpp:379 ../../Firmware/ultralcd.cpp:4950
 msgid "Belt test"
 msgstr "Test curele"
 
 #. MSG_RECOVER_PRINT c=20 r=3
-#: ../../Firmware/messages.cpp:95
+#: ../../Firmware/Marlin_main.cpp:1652 ../../Firmware/messages.cpp:95
 msgid "Blackout occurred. Recover print?"
 msgstr "Pană de curent. Continuați printul?"
 
 #. MSG_BRIGHT c=6
-#: ../../Firmware/messages.cpp:191 ../../Firmware/ultralcd.cpp:6048
+#: ../../Firmware/messages.cpp:191 ../../Firmware/ultralcd.cpp:6044
 msgid "Bright"
 msgstr "Maxim"
 
 #. MSG_BRIGHTNESS c=18
-#: ../../Firmware/messages.cpp:187 ../../Firmware/ultralcd.cpp:4894
-#: ../../Firmware/ultralcd.cpp:5967
+#: ../../Firmware/messages.cpp:187 ../../Firmware/ultralcd.cpp:4890
+#: ../../Firmware/ultralcd.cpp:5963
 msgid "Brightness"
 msgstr "Luminozitate ecran"
 
@@ -204,12 +204,12 @@ msgid "COMMUNICATION ERROR"
 msgstr "EROARE DE COMUNICARE"
 
 #. MSG_CALIBRATE_BED c=18
-#: ../../Firmware/messages.cpp:381 ../../Firmware/ultralcd.cpp:4958
+#: ../../Firmware/messages.cpp:381 ../../Firmware/ultralcd.cpp:4954
 msgid "Calibrate XYZ"
 msgstr "Calibrare XYZ"
 
 #. MSG_HOMEYZ c=18
-#: ../../Firmware/messages.cpp:62 ../../Firmware/ultralcd.cpp:4960
+#: ../../Firmware/messages.cpp:62 ../../Firmware/ultralcd.cpp:4956
 msgid "Calibrate Z"
 msgstr "Calibrare Z"
 
@@ -223,7 +223,7 @@ msgstr ""
 "butonul când este gata."
 
 #. MSG_CALIBRATE_Z_AUTO c=20 r=2
-#: ../../Firmware/Marlin_main.cpp:2672 ../../Firmware/messages.cpp:31
+#: ../../Firmware/Marlin_main.cpp:2687 ../../Firmware/messages.cpp:31
 #: ../../Firmware/ultralcd.cpp:592
 msgid "Calibrating Z"
 msgstr "Calibrare Z"
@@ -238,12 +238,12 @@ msgstr ""
 "butonul când este gata."
 
 #. MSG_CALIBRATING_HOME c=20
-#: ../../Firmware/messages.cpp:426 ../../Firmware/ultralcd.cpp:7379
+#: ../../Firmware/messages.cpp:426 ../../Firmware/ultralcd.cpp:7375
 msgid "Calibrating home"
 msgstr "Calibrare home"
 
 #. MSG_CALIBRATION c=18
-#: ../../Firmware/messages.cpp:79 ../../Firmware/ultralcd.cpp:5770
+#: ../../Firmware/messages.cpp:79 ../../Firmware/ultralcd.cpp:5766
 msgid "Calibration"
 msgstr "Calibrare"
 
@@ -267,18 +267,18 @@ msgstr ""
 "întâi."
 
 #. MSG_SD_REMOVED c=20
-#: ../../Firmware/messages.cpp:430 ../../Firmware/ultralcd.cpp:7808
+#: ../../Firmware/messages.cpp:430 ../../Firmware/ultralcd.cpp:7804
 msgid "Card removed"
 msgstr "Card scos"
 
 #. MSG_CNG_SDCARD c=18
-#: ../../Firmware/messages.cpp:389 ../../Firmware/ultralcd.cpp:5707
+#: ../../Firmware/messages.cpp:389 ../../Firmware/ultralcd.cpp:5703
 msgid "Change SD card"
 msgstr "Schimbă card SD"
 
 #. MSG_FILAMENTCHANGE c=18
-#: ../../Firmware/messages.cpp:51 ../../Firmware/ultralcd.cpp:5637
-#: ../../Firmware/ultralcd.cpp:5941
+#: ../../Firmware/messages.cpp:51 ../../Firmware/ultralcd.cpp:5633
+#: ../../Firmware/ultralcd.cpp:5937
 msgid "Change filament"
 msgstr "Schimbă filamentul"
 
@@ -293,55 +293,55 @@ msgid "Changed correctly"
 msgstr "Schimbat corect"
 
 #. MSG_CHECKING_X c=20
-#: ../../Firmware/messages.cpp:33 ../../Firmware/ultralcd.cpp:6385
-#: ../../Firmware/ultralcd.cpp:7369
+#: ../../Firmware/messages.cpp:33 ../../Firmware/ultralcd.cpp:6381
+#: ../../Firmware/ultralcd.cpp:7365
 msgid "Checking X axis"
 msgstr "Verificare axa X"
 
 #. MSG_CHECKING_Y c=20
-#: ../../Firmware/messages.cpp:34 ../../Firmware/ultralcd.cpp:6395
-#: ../../Firmware/ultralcd.cpp:7370
+#: ../../Firmware/messages.cpp:34 ../../Firmware/ultralcd.cpp:6391
+#: ../../Firmware/ultralcd.cpp:7366
 msgid "Checking Y axis"
 msgstr "Verificare axa Y"
 
 #. MSG_SELFTEST_CHECK_Z c=20
-#: ../../Firmware/messages.cpp:423 ../../Firmware/ultralcd.cpp:7371
+#: ../../Firmware/messages.cpp:423 ../../Firmware/ultralcd.cpp:7367
 msgid "Checking Z axis"
 msgstr "Verificare axa Z"
 
 #. MSG_SELFTEST_CHECK_BED c=20
-#: ../../Firmware/messages.cpp:107 ../../Firmware/ultralcd.cpp:7372
+#: ../../Firmware/messages.cpp:107 ../../Firmware/ultralcd.cpp:7368
 msgid "Checking bed"
 msgstr "Verificare pat"
 
 #. MSG_SELFTEST_CHECK_ENDSTOPS c=20
-#: ../../Firmware/messages.cpp:422 ../../Firmware/ultralcd.cpp:7368
+#: ../../Firmware/messages.cpp:422 ../../Firmware/ultralcd.cpp:7364
 msgid "Checking endstops"
 msgstr "Verif. endstop-uri"
 
 #. MSG_CHECKING_FILE c=17
-#: ../../Firmware/messages.cpp:427 ../../Firmware/ultralcd.cpp:7464
+#: ../../Firmware/messages.cpp:427 ../../Firmware/ultralcd.cpp:7460
 msgid "Checking file"
 msgstr "Verif. fișier"
 
 #. MSG_SELFTEST_CHECK_HOTEND c=20
-#: ../../Firmware/messages.cpp:424 ../../Firmware/ultralcd.cpp:7374
+#: ../../Firmware/messages.cpp:424 ../../Firmware/ultralcd.cpp:7370
 msgid "Checking hotend"
 msgstr "Verificare hotend"
 
 #. MSG_SELFTEST_CHECK_FSENSOR c=20
-#: ../../Firmware/messages.cpp:108 ../../Firmware/ultralcd.cpp:7375
-#: ../../Firmware/ultralcd.cpp:7376
+#: ../../Firmware/messages.cpp:108 ../../Firmware/ultralcd.cpp:7371
+#: ../../Firmware/ultralcd.cpp:7372
 msgid "Checking sensors"
 msgstr "Verificare senzori"
 
 #. MSG_CHECKS c=18
-#: ../../Firmware/messages.cpp:373 ../../Firmware/ultralcd.cpp:4703
+#: ../../Firmware/messages.cpp:373 ../../Firmware/ultralcd.cpp:4699
 msgid "Checks"
 msgstr "Verificări"
 
 #. MSG_TM_ACK_ERROR c=18
-#: ../../Firmware/messages.cpp:204 ../../Firmware/ultralcd.cpp:5688
+#: ../../Firmware/messages.cpp:204 ../../Firmware/ultralcd.cpp:5684
 msgid "Clear TM error"
 msgstr "Ștergeți eroare TM"
 
@@ -351,13 +351,13 @@ msgid "Color not correct"
 msgstr "Culoare greșită"
 
 #. MSG_COMMUNITY_MADE c=18
-#: ../../Firmware/messages.cpp:35 ../../Firmware/ultralcd.cpp:3809
+#: ../../Firmware/messages.cpp:35 ../../Firmware/ultralcd.cpp:3814
 msgid "Community made"
 msgstr "De la comunitate"
 
 #. MSG_CONTINUE_SHORT c=5
 #: ../../Firmware/messages.cpp:185 ../../Firmware/ultralcd.cpp:3321
-#: ../../Firmware/ultralcd.cpp:4393
+#: ../../Firmware/ultralcd.cpp:4390
 msgid "Cont."
 msgstr "Cont."
 
@@ -379,8 +379,8 @@ msgid "Crash"
 msgstr "Coliz."
 
 #. MSG_CRASHDETECT c=13
-#: ../../Firmware/messages.cpp:40 ../../Firmware/ultralcd.cpp:4470
-#: ../../Firmware/ultralcd.cpp:4482
+#: ../../Firmware/messages.cpp:40 ../../Firmware/ultralcd.cpp:4467
+#: ../../Firmware/ultralcd.cpp:4479
 msgid "Crash det."
 msgstr "Det.coliziune"
 
@@ -402,13 +402,13 @@ msgstr ""
 
 #. MSG_CUT_FILAMENT c=16
 #: ../../Firmware/messages.cpp:73 ../../Firmware/mmu2_reporting.cpp:381
-#: ../../Firmware/ultralcd.cpp:5230 ../../Firmware/ultralcd.cpp:5742
+#: ../../Firmware/ultralcd.cpp:5226 ../../Firmware/ultralcd.cpp:5738
 msgid "Cut filament"
 msgstr "Taie filamentul"
 
 #. MSG_CUTTER c=9
-#: ../../Firmware/messages.cpp:155 ../../Firmware/ultralcd.cpp:4415
-#: ../../Firmware/ultralcd.cpp:4420 ../../Firmware/ultralcd.cpp:4425
+#: ../../Firmware/messages.cpp:155 ../../Firmware/ultralcd.cpp:4412
+#: ../../Firmware/ultralcd.cpp:4417 ../../Firmware/ultralcd.cpp:4422
 msgid "Cutter"
 msgstr "Cutter"
 
@@ -418,7 +418,7 @@ msgid "Date:"
 msgstr "Data:"
 
 #. MSG_DIM c=6
-#: ../../Firmware/messages.cpp:192 ../../Firmware/ultralcd.cpp:6048
+#: ../../Firmware/messages.cpp:192 ../../Firmware/ultralcd.cpp:6044
 msgid "Dim"
 msgstr "Minim"
 
@@ -428,7 +428,7 @@ msgid "Disable"
 msgstr "Dezactiv"
 
 #. MSG_DISABLE_STEPPERS c=18
-#: ../../Firmware/messages.cpp:376 ../../Firmware/ultralcd.cpp:4822
+#: ../../Firmware/messages.cpp:376 ../../Firmware/ultralcd.cpp:4818
 msgid "Disable steppers"
 msgstr "Oprire steppere"
 
@@ -465,29 +465,29 @@ msgid "Done"
 msgstr "Gata"
 
 #. MSG_EXTRUDER_CORRECTION c=13
-#: ../../Firmware/messages.cpp:328 ../../Firmware/ultralcd.cpp:4324
+#: ../../Firmware/messages.cpp:328 ../../Firmware/ultralcd.cpp:4321
 msgid "E-correct"
 msgstr "E-corecție"
 
 #. MSG_WAVE_ALGORITHM c=13
-#: ../../Firmware/messages.cpp:329 ../../Firmware/ultralcd.cpp:4313
-#: ../../Firmware/ultralcd.cpp:4315
+#: ../../Firmware/messages.cpp:329 ../../Firmware/ultralcd.cpp:4310
+#: ../../Firmware/ultralcd.cpp:4312
 msgid "Algorithm"
 msgstr "Algoritm"
 
 #. MSG_ALGORITHM_DEFAULT c=13
-#: ../../Firmware/messages.cpp:330 ../../Firmware/ultralcd.cpp:4315
+#: ../../Firmware/messages.cpp:330 ../../Firmware/ultralcd.cpp:4312
 msgid "Default"
 msgstr "Impl."
 
 #. MSG_ALGORITHM_CONST_TQ c=13
-#: ../../Firmware/messages.cpp:331 ../../Firmware/ultralcd.cpp:4313
+#: ../../Firmware/messages.cpp:331 ../../Firmware/ultralcd.cpp:4310
 msgid "Const tq"
 msgstr "Cpl.cst."
 
 #. MSG_CUSTOM_STEPPERS c=18
 #: ../../Firmware/messages.cpp:332 ../../Firmware/ultralcd.cpp:2738
-#: ../../Firmware/ultralcd.cpp:4712 ../../Firmware/ultralcd.cpp:5960
+#: ../../Firmware/ultralcd.cpp:4708 ../../Firmware/ultralcd.cpp:5956
 msgid "Custom steppers"
 msgstr "Motoare person."
 
@@ -566,7 +566,7 @@ msgstr "EROARE:"
 
 #. MSG_EJECT_FROM_MMU c=16
 #: ../../Firmware/messages.cpp:72 ../../Firmware/mmu2_reporting.cpp:385
-#: ../../Firmware/ultralcd.cpp:5221 ../../Firmware/ultralcd.cpp:5739
+#: ../../Firmware/ultralcd.cpp:5217 ../../Firmware/ultralcd.cpp:5735
 msgid "Eject from MMU"
 msgstr "Scoateți din MMU"
 
@@ -610,20 +610,20 @@ msgid "Extruder info"
 msgstr "Info. extruder"
 
 #. MSG_FSENSOR_AUTOLOAD c=13
-#: ../../Firmware/messages.cpp:57 ../../Firmware/ultralcd.cpp:4378
-#: ../../Firmware/ultralcd.cpp:4385
+#: ../../Firmware/messages.cpp:57 ../../Firmware/ultralcd.cpp:4375
+#: ../../Firmware/ultralcd.cpp:4382
 msgid "F. autoload"
 msgstr "Autoload fil."
 
 #. MSG_FSENSOR_JAM_DETECTION c=13
-#: ../../Firmware/messages.cpp:58 ../../Firmware/ultralcd.cpp:4380
-#: ../../Firmware/ultralcd.cpp:4387
+#: ../../Firmware/messages.cpp:58 ../../Firmware/ultralcd.cpp:4377
+#: ../../Firmware/ultralcd.cpp:4384
 msgid "F. jam detect"
 msgstr "F. blocaj det"
 
 #. MSG_FSENSOR_RUNOUT c=13
-#: ../../Firmware/messages.cpp:56 ../../Firmware/ultralcd.cpp:4377
-#: ../../Firmware/ultralcd.cpp:4384
+#: ../../Firmware/messages.cpp:56 ../../Firmware/ultralcd.cpp:4374
+#: ../../Firmware/ultralcd.cpp:4381
 msgid "F. runout"
 msgstr "Fil. epuizat"
 
@@ -661,8 +661,8 @@ msgid "FINDA FILAM. STUCK"
 msgstr "FINDA FILAM. BLOCAT"
 
 #. MSG_FS_ACTION c=10
-#: ../../Firmware/messages.cpp:184 ../../Firmware/ultralcd.cpp:4393
-#: ../../Firmware/ultralcd.cpp:4396
+#: ../../Firmware/messages.cpp:184 ../../Firmware/ultralcd.cpp:4390
+#: ../../Firmware/ultralcd.cpp:4393
 msgid "FS Action"
 msgstr "Acțiune FS"
 
@@ -687,12 +687,12 @@ msgid "FW RUNTIME ERROR"
 msgstr "Eroare FW RUNTIME"
 
 #. MSG_FAIL_STATS c=18
-#: ../../Firmware/messages.cpp:395 ../../Firmware/ultralcd.cpp:5777
+#: ../../Firmware/messages.cpp:395 ../../Firmware/ultralcd.cpp:5773
 msgid "Fail stats"
 msgstr "Statistici erori"
 
 #. MSG_MMU_FAIL_STATS c=18
-#: ../../Firmware/messages.cpp:396 ../../Firmware/ultralcd.cpp:5780
+#: ../../Firmware/messages.cpp:396 ../../Firmware/ultralcd.cpp:5776
 msgid "Fail stats MMU"
 msgstr "Stat. erori MMU"
 
@@ -702,19 +702,19 @@ msgid "False triggering"
 msgstr "Detecție eronată"
 
 #. MSG_FAN_SPEED c=14
-#: ../../Firmware/messages.cpp:46 ../../Firmware/ultralcd.cpp:4511
+#: ../../Firmware/messages.cpp:46 ../../Firmware/ultralcd.cpp:4508
 msgid "Fan speed"
 msgstr "Viteză vent."
 
 #. MSG_SELFTEST_FAN c=20
-#: ../../Firmware/messages.cpp:104 ../../Firmware/ultralcd.cpp:7237
-#: ../../Firmware/ultralcd.cpp:7365 ../../Firmware/ultralcd.cpp:7366
-#: ../../Firmware/ultralcd.cpp:7367
+#: ../../Firmware/messages.cpp:104 ../../Firmware/ultralcd.cpp:7233
+#: ../../Firmware/ultralcd.cpp:7361 ../../Firmware/ultralcd.cpp:7362
+#: ../../Firmware/ultralcd.cpp:7363
 msgid "Fan test"
 msgstr "Test ventilator"
 
 #. MSG_FANS_CHECK c=13
-#: ../../Firmware/messages.cpp:44 ../../Firmware/ultralcd.cpp:4515
+#: ../../Firmware/messages.cpp:44 ../../Firmware/ultralcd.cpp:4512
 msgid "Fans check"
 msgstr "Verif. vent."
 
@@ -751,8 +751,8 @@ msgstr "Epuizări Fil."
 
 #. MSG_FSENSOR c=12
 #: ../../Firmware/messages.cpp:59 ../../Firmware/ultralcd.cpp:3598
-#: ../../Firmware/ultralcd.cpp:4373 ../../Firmware/ultralcd.cpp:4826
-#: ../../Firmware/ultralcd.cpp:5950
+#: ../../Firmware/ultralcd.cpp:4370 ../../Firmware/ultralcd.cpp:4822
+#: ../../Firmware/ultralcd.cpp:5946
 msgid "Fil. sensor"
 msgstr "Senzor Fil."
 
@@ -767,7 +767,7 @@ msgid "Filament not loaded"
 msgstr "Fil. nu e încărcat"
 
 #. MSG_SELFTEST_FILAMENT_SENSOR c=17
-#: ../../Firmware/messages.cpp:110 ../../Firmware/ultralcd.cpp:7394
+#: ../../Firmware/messages.cpp:110 ../../Firmware/ultralcd.cpp:7390
 msgid "Filament sensor"
 msgstr "Senz. de filament"
 
@@ -799,7 +799,7 @@ msgstr ""
 " nu este nimic blocat in tubul PTFE. Verifică dacă senz. funcț. corect."
 
 #. MSG_FILAMENT_USED c=19
-#: ../../Firmware/Marlin_main.cpp:6099 ../../Firmware/messages.cpp:267
+#: ../../Firmware/Marlin_main.cpp:6114 ../../Firmware/messages.cpp:267
 #: ../../Firmware/ultralcd.cpp:2389
 msgid "Filament used"
 msgstr "Filament folosit"
@@ -812,13 +812,13 @@ msgstr "Fișier incomplet. Continuă oricum?"
 #. MSG_FINISHING_MOVEMENTS c=20
 #: ../../Firmware/messages.cpp:53
 #: ../../Firmware/mmu2_progress_converter.cpp:43
-#: ../../Firmware/ultralcd.cpp:5398 ../../Firmware/ultralcd.cpp:5820
+#: ../../Firmware/ultralcd.cpp:5394 ../../Firmware/ultralcd.cpp:5816
 msgid "Finishing movements"
 msgstr "Finalizare mișcări"
 
 #. MSG_V2_CALIBRATION c=18
-#: ../../Firmware/messages.cpp:151 ../../Firmware/ultralcd.cpp:4950
-#: ../../Firmware/ultralcd.cpp:5522
+#: ../../Firmware/messages.cpp:151 ../../Firmware/ultralcd.cpp:4946
+#: ../../Firmware/ultralcd.cpp:5518
 msgid "First layer cal."
 msgstr "Cal. first layer"
 
@@ -830,7 +830,7 @@ msgstr ""
 "probleme de asamblare."
 
 #. MSG_FLOW c=15
-#: ../../Firmware/messages.cpp:399 ../../Firmware/ultralcd.cpp:5935
+#: ../../Firmware/messages.cpp:399 ../../Firmware/ultralcd.cpp:5931
 msgid "Flow"
 msgstr "Flow"
 
@@ -844,8 +844,8 @@ msgstr ""
 "prusa.io/nozzle-mk3s"
 
 #. MSG_SELFTEST_PART_FAN c=20
-#: ../../Firmware/messages.cpp:101 ../../Firmware/ultralcd.cpp:7243
-#: ../../Firmware/ultralcd.cpp:7248
+#: ../../Firmware/messages.cpp:101 ../../Firmware/ultralcd.cpp:7239
+#: ../../Firmware/ultralcd.cpp:7244
 msgid "Front print fan?"
 msgstr "Vent. print?"
 
@@ -894,8 +894,8 @@ msgstr ""
 "G-code pregătit pentru firmware mai nou. Vă rugăm actualizați firmware-ul."
 
 #. MSG_HW_SETUP c=18
-#: ../../Firmware/messages.cpp:127 ../../Firmware/ultralcd.cpp:4637
-#: ../../Firmware/ultralcd.cpp:4655 ../../Firmware/ultralcd.cpp:4853
+#: ../../Firmware/messages.cpp:127 ../../Firmware/ultralcd.cpp:4633
+#: ../../Firmware/ultralcd.cpp:4651 ../../Firmware/ultralcd.cpp:4849
 msgid "HW Setup"
 msgstr "Setup HW"
 
@@ -905,18 +905,18 @@ msgid "Heater/Thermistor"
 msgstr "Încălzitor/Termistor"
 
 #. MSG_HEATING c=20
-#: ../../Firmware/Marlin_main.cpp:6278 ../../Firmware/messages.cpp:60
+#: ../../Firmware/Marlin_main.cpp:6293 ../../Firmware/messages.cpp:60
 #: ../../Firmware/ultralcd.cpp:532
 msgid "Heating"
 msgstr "Încălzire"
 
 #. MSG_BED_HEATING_SAFETY_DISABLED c=20 r=4
-#: ../../Firmware/messages.cpp:230
+#: ../../Firmware/Marlin_main.cpp:9971 ../../Firmware/messages.cpp:230
 msgid "Heating disabled by safety timer."
 msgstr "Încălzirea dezactivată de timer-ul de siguranță"
 
 #. MSG_HEATING_COMPLETE c=20
-#: ../../Firmware/Marlin_main.cpp:6307 ../../Firmware/messages.cpp:61
+#: ../../Firmware/Marlin_main.cpp:6322 ../../Firmware/messages.cpp:61
 #: ../../Firmware/ultralcd.cpp:535
 msgid "Heating done."
 msgstr "Încălzirea gata."
@@ -942,8 +942,8 @@ msgstr ""
 "automate și calibrările?"
 
 #. MSG_HIGH_POWER c=10
-#: ../../Firmware/messages.cpp:130 ../../Firmware/ultralcd.cpp:4488
-#: ../../Firmware/ultralcd.cpp:4497
+#: ../../Firmware/messages.cpp:130 ../../Firmware/ultralcd.cpp:4485
+#: ../../Firmware/ultralcd.cpp:4494
 msgid "High power"
 msgstr "Put. max"
 
@@ -960,7 +960,7 @@ msgstr "Hotend la 280C! Vârf schimbat și strâns conf. specificației?"
 
 #. MSG_HOTEND_FAN_SPEED c=15
 #: ../../Firmware/messages.cpp:47 ../../Firmware/ultralcd.cpp:1120
-#: ../../Firmware/ultralcd.cpp:7385
+#: ../../Firmware/ultralcd.cpp:7381
 msgid "Hotend fan:"
 msgstr "Vent. hotend:"
 
@@ -1009,12 +1009,12 @@ msgid "Improving bed calibration point"
 msgstr "Îmbunătățirea punctului de calibrare al patului"
 
 #. MSG_INFO_SCREEN c=18
-#: ../../Firmware/messages.cpp:143 ../../Firmware/ultralcd.cpp:5605
+#: ../../Firmware/messages.cpp:143 ../../Firmware/ultralcd.cpp:5601
 msgid "Info screen"
 msgstr "Ecran informații"
 
 #. MSG_INIT_SDCARD c=18
-#: ../../Firmware/messages.cpp:391 ../../Firmware/ultralcd.cpp:5714
+#: ../../Firmware/messages.cpp:391 ../../Firmware/ultralcd.cpp:5710
 msgid "Init. SD card"
 msgstr "Init. card SD"
 
@@ -1071,8 +1071,8 @@ msgid "Left"
 msgstr "Stânga"
 
 #. MSG_SELFTEST_HOTEND_FAN c=20
-#: ../../Firmware/messages.cpp:102 ../../Firmware/ultralcd.cpp:7243
-#: ../../Firmware/ultralcd.cpp:7248
+#: ../../Firmware/messages.cpp:102 ../../Firmware/ultralcd.cpp:7239
+#: ../../Firmware/ultralcd.cpp:7244
 msgid "Left hotend fan?"
 msgstr "Vent. hotend?"
 
@@ -1082,46 +1082,46 @@ msgid "Left side [µm]"
 msgstr "Stânga [µm]"
 
 #. MSG_BL_HIGH c=12
-#: ../../Firmware/messages.cpp:188 ../../Firmware/ultralcd.cpp:6046
+#: ../../Firmware/messages.cpp:188 ../../Firmware/ultralcd.cpp:6042
 msgid "Level Bright"
 msgstr "Lum. maxim"
 
 #. MSG_BL_LOW c=12
-#: ../../Firmware/messages.cpp:189 ../../Firmware/ultralcd.cpp:6047
+#: ../../Firmware/messages.cpp:189 ../../Firmware/ultralcd.cpp:6043
 msgid "Level Dimmed"
 msgstr "Lum. minim"
 
 #. MSG_LIN_CORRECTION c=18
-#: ../../Firmware/messages.cpp:377 ../../Firmware/ultralcd.cpp:4859
+#: ../../Firmware/messages.cpp:377 ../../Firmware/ultralcd.cpp:4855
 msgid "Lin. correction"
 msgstr "Corecție lin."
 
 #. MSG_BABYSTEP_Z c=18
-#: ../../Firmware/messages.cpp:21 ../../Firmware/ultralcd.cpp:4869
-#: ../../Firmware/ultralcd.cpp:5634
+#: ../../Firmware/messages.cpp:21 ../../Firmware/ultralcd.cpp:4865
+#: ../../Firmware/ultralcd.cpp:5630
 msgid "Live adjust Z"
 msgstr "Reglare Z live"
 
 #. MSG_LOAD_ALL c=18
-#: ../../Firmware/messages.cpp:206 ../../Firmware/ultralcd.cpp:5169
-#: ../../Firmware/ultralcd.cpp:5256
+#: ../../Firmware/messages.cpp:206 ../../Firmware/ultralcd.cpp:5165
+#: ../../Firmware/ultralcd.cpp:5252
 msgid "Load All"
 msgstr "Încarcă toate"
 
 #. MSG_LOAD_FILAMENT c=16
-#: ../../Firmware/messages.cpp:68 ../../Firmware/ultralcd.cpp:5171
-#: ../../Firmware/ultralcd.cpp:5209 ../../Firmware/ultralcd.cpp:5258
-#: ../../Firmware/ultralcd.cpp:5749 ../../Firmware/ultralcd.cpp:5763
+#: ../../Firmware/messages.cpp:68 ../../Firmware/ultralcd.cpp:5167
+#: ../../Firmware/ultralcd.cpp:5205 ../../Firmware/ultralcd.cpp:5254
+#: ../../Firmware/ultralcd.cpp:5745 ../../Firmware/ultralcd.cpp:5759
 msgid "Load filament"
 msgstr "Încarcă filament"
 
 #. MSG_LOAD_TO_NOZZLE c=18
-#: ../../Firmware/messages.cpp:392 ../../Firmware/ultralcd.cpp:5737
+#: ../../Firmware/messages.cpp:392 ../../Firmware/ultralcd.cpp:5733
 msgid "Load to nozzle"
 msgstr "Încarcă la vârf"
 
 #. MSG_LOADING_TEST c=18
-#: ../../Firmware/messages.cpp:69 ../../Firmware/ultralcd.cpp:4840
+#: ../../Firmware/messages.cpp:69 ../../Firmware/ultralcd.cpp:4836
 msgid "Loading Test"
 msgstr "Test încărcare"
 
@@ -1131,10 +1131,10 @@ msgid "Loading color"
 msgstr "Încărcare culoare"
 
 #. MSG_LOADING_FILAMENT c=20
-#: ../../Firmware/Marlin_main.cpp:4059 ../../Firmware/messages.cpp:70
+#: ../../Firmware/Marlin_main.cpp:4074 ../../Firmware/messages.cpp:70
 #: ../../Firmware/mmu2_progress_converter.cpp:51
 #: ../../Firmware/mmu2_reporting.cpp:393 ../../Firmware/ultralcd.cpp:2210
-#: ../../Firmware/ultralcd.cpp:4024
+#: ../../Firmware/ultralcd.cpp:4021
 msgid "Loading filament"
 msgstr "Încărcare filament"
 
@@ -1144,8 +1144,8 @@ msgid "Loose pulley"
 msgstr "Fulie slăbită"
 
 #. MSG_SOUND_LOUD c=7
-#: ../../Firmware/messages.cpp:177 ../../Firmware/ultralcd.cpp:4524
-#: ../../Firmware/ultralcd.cpp:4536
+#: ../../Firmware/messages.cpp:177 ../../Firmware/ultralcd.cpp:4521
+#: ../../Firmware/ultralcd.cpp:4533
 msgid "Loud"
 msgstr "Tare"
 
@@ -1160,7 +1160,7 @@ msgid "MMU Firmware internal error, please reset the MMU."
 msgstr "Eroare internă MMU, vă rog resetați MMU."
 
 #. MSG_MMU_MODE c=8
-#: ../../Firmware/messages.cpp:170 ../../Firmware/ultralcd.cpp:4430
+#: ../../Firmware/messages.cpp:170 ../../Firmware/ultralcd.cpp:4427
 msgid "MMU Mode"
 msgstr "Mod MMU"
 
@@ -1208,17 +1208,17 @@ msgid "MMU connected"
 msgstr "MMU conectat"
 
 #. MSG_MAGNETS_COMP c=13
-#: ../../Firmware/messages.cpp:183 ../../Firmware/ultralcd.cpp:6021
+#: ../../Firmware/messages.cpp:183 ../../Firmware/ultralcd.cpp:6017
 msgid "Magnets comp."
 msgstr "Comp. magneți"
 
 #. MSG_MAIN c=18
 #: ../../Firmware/messages.cpp:74 ../../Firmware/ultralcd.cpp:1141
 #: ../../Firmware/ultralcd.cpp:1299 ../../Firmware/ultralcd.cpp:1341
-#: ../../Firmware/ultralcd.cpp:1645 ../../Firmware/ultralcd.cpp:4815
-#: ../../Firmware/ultralcd.cpp:4946 ../../Firmware/ultralcd.cpp:5168
-#: ../../Firmware/ultralcd.cpp:5202 ../../Firmware/ultralcd.cpp:5255
-#: ../../Firmware/ultralcd.cpp:5930
+#: ../../Firmware/ultralcd.cpp:1645 ../../Firmware/ultralcd.cpp:4811
+#: ../../Firmware/ultralcd.cpp:4942 ../../Firmware/ultralcd.cpp:5164
+#: ../../Firmware/ultralcd.cpp:5198 ../../Firmware/ultralcd.cpp:5251
+#: ../../Firmware/ultralcd.cpp:5926
 msgid "Main"
 msgstr "Meniu principal"
 
@@ -1233,23 +1233,23 @@ msgid "Measuring reference height of calibration point"
 msgstr "Măsurare distanță de referință pentru punctul de calib."
 
 #. MSG_MESH c=12
-#: ../../Firmware/messages.cpp:180 ../../Firmware/ultralcd.cpp:6017
+#: ../../Firmware/messages.cpp:180 ../../Firmware/ultralcd.cpp:6013
 msgid "Mesh"
 msgstr "Mesh"
 
 #. MSG_MESH_BED_LEVELING c=18
-#: ../../Firmware/messages.cpp:181 ../../Firmware/ultralcd.cpp:4856
-#: ../../Firmware/ultralcd.cpp:4962
+#: ../../Firmware/messages.cpp:181 ../../Firmware/ultralcd.cpp:4852
+#: ../../Firmware/ultralcd.cpp:4958
 msgid "Mesh Bed Leveling"
 msgstr "Calibrare mesh"
 
 #. MSG_MODE c=6
-#: ../../Firmware/Marlin_main.cpp:8772 ../../Firmware/messages.cpp:129
-#: ../../Firmware/ultralcd.cpp:4464 ../../Firmware/ultralcd.cpp:4468
-#: ../../Firmware/ultralcd.cpp:4476 ../../Firmware/ultralcd.cpp:4480
-#: ../../Firmware/ultralcd.cpp:4488 ../../Firmware/ultralcd.cpp:4491
-#: ../../Firmware/ultralcd.cpp:4494 ../../Firmware/ultralcd.cpp:4497
-#: ../../Firmware/ultralcd.cpp:6048
+#: ../../Firmware/Marlin_main.cpp:8787 ../../Firmware/messages.cpp:129
+#: ../../Firmware/ultralcd.cpp:4461 ../../Firmware/ultralcd.cpp:4465
+#: ../../Firmware/ultralcd.cpp:4473 ../../Firmware/ultralcd.cpp:4477
+#: ../../Firmware/ultralcd.cpp:4485 ../../Firmware/ultralcd.cpp:4488
+#: ../../Firmware/ultralcd.cpp:4491 ../../Firmware/ultralcd.cpp:4494
+#: ../../Firmware/ultralcd.cpp:6044
 msgid "Mode"
 msgstr "Mod"
 
@@ -1259,7 +1259,7 @@ msgid "Mode change in progress..."
 msgstr "Schimbare mod în progres..."
 
 #. MSG_MODEL c=8
-#: ../../Firmware/messages.cpp:159 ../../Firmware/ultralcd.cpp:4639
+#: ../../Firmware/messages.cpp:159 ../../Firmware/ultralcd.cpp:4635
 msgid "Model"
 msgstr "Model"
 
@@ -1300,7 +1300,7 @@ msgid "Move Z"
 msgstr "Mișcare Z"
 
 #. MSG_MOVE_AXIS c=18
-#: ../../Firmware/messages.cpp:375 ../../Firmware/ultralcd.cpp:4821
+#: ../../Firmware/messages.cpp:375 ../../Firmware/ultralcd.cpp:4817
 msgid "Move axis"
 msgstr "Mișcare axe"
 
@@ -1311,11 +1311,11 @@ msgid "Moving selector"
 msgstr "Mișcare selector"
 
 #. MSG_NA c=3
-#: ../../Firmware/Marlin_main.cpp:4277 ../../Firmware/menu.cpp:174
+#: ../../Firmware/Marlin_main.cpp:4292 ../../Firmware/menu.cpp:174
 #: ../../Firmware/messages.cpp:154 ../../Firmware/ultralcd.cpp:2526
 #: ../../Firmware/ultralcd.cpp:2570 ../../Firmware/ultralcd.cpp:3564
-#: ../../Firmware/ultralcd.cpp:4377 ../../Firmware/ultralcd.cpp:4378
-#: ../../Firmware/ultralcd.cpp:4380 ../../Firmware/ultralcd.cpp:6021
+#: ../../Firmware/ultralcd.cpp:4374 ../../Firmware/ultralcd.cpp:4375
+#: ../../Firmware/ultralcd.cpp:4377 ../../Firmware/ultralcd.cpp:6017
 msgid "N/A"
 msgstr "N/A"
 
@@ -1327,32 +1327,32 @@ msgstr "Vers. de firmware nouă disponibilă:"
 #. MSG_NO c=4
 #: ../../Firmware/messages.cpp:83 ../../Firmware/ultralcd.cpp:2300
 #: ../../Firmware/ultralcd.cpp:2304 ../../Firmware/ultralcd.cpp:3310
-#: ../../Firmware/ultralcd.cpp:4726 ../../Firmware/ultralcd.cpp:4899
-#: ../../Firmware/ultralcd.cpp:6221
+#: ../../Firmware/ultralcd.cpp:4722 ../../Firmware/ultralcd.cpp:4895
+#: ../../Firmware/ultralcd.cpp:6217
 msgid "No"
 msgstr "Nu"
 
 #. MSG_NO_CARD c=18
-#: ../../Firmware/messages.cpp:390 ../../Firmware/ultralcd.cpp:5712
+#: ../../Firmware/messages.cpp:390 ../../Firmware/ultralcd.cpp:5708
 msgid "No SD card"
 msgstr "Card SD lipsă"
 
 #. MSG_NO_MOVE c=20
-#: ../../Firmware/Marlin_main.cpp:5612 ../../Firmware/messages.cpp:229
+#: ../../Firmware/Marlin_main.cpp:5627 ../../Firmware/messages.cpp:229
 msgid "No move."
 msgstr "Fară mișcare."
 
 #. MSG_NONE c=8
-#: ../../Firmware/messages.cpp:156 ../../Firmware/ultralcd.cpp:4621
-#: ../../Firmware/ultralcd.cpp:4630 ../../Firmware/ultralcd.cpp:4794
-#: ../../Firmware/ultralcd.cpp:4884
+#: ../../Firmware/messages.cpp:156 ../../Firmware/ultralcd.cpp:4617
+#: ../../Firmware/ultralcd.cpp:4626 ../../Firmware/ultralcd.cpp:4790
+#: ../../Firmware/ultralcd.cpp:4880
 msgid "None"
 msgstr "N/A"
 
 #. MSG_NORMAL c=7
-#: ../../Firmware/Marlin_main.cpp:8774 ../../Firmware/messages.cpp:133
-#: ../../Firmware/ultralcd.cpp:4430 ../../Firmware/ultralcd.cpp:4468
-#: ../../Firmware/ultralcd.cpp:4879
+#: ../../Firmware/Marlin_main.cpp:8789 ../../Firmware/messages.cpp:133
+#: ../../Firmware/ultralcd.cpp:4427 ../../Firmware/ultralcd.cpp:4465
+#: ../../Firmware/ultralcd.cpp:4875
 msgid "Normal"
 msgstr "Normal"
 
@@ -1362,7 +1362,7 @@ msgid "Not connected"
 msgstr "Nu este conectat"
 
 #. MSG_SELFTEST_FAN_NO c=19
-#: ../../Firmware/messages.cpp:105 ../../Firmware/ultralcd.cpp:7256
+#: ../../Firmware/messages.cpp:105 ../../Firmware/ultralcd.cpp:7252
 msgid "Not spinning"
 msgstr "Nu se rotește"
 
@@ -1384,20 +1384,18 @@ msgstr "Acum înlăturați printul de test de pe suprafața de print."
 
 #. MSG_NOZZLE c=10
 #: ../../Firmware/messages.cpp:84 ../../Firmware/ultralcd.cpp:1404
-#: ../../Firmware/ultralcd.cpp:4506 ../../Firmware/ultralcd.cpp:4638
+#: ../../Firmware/ultralcd.cpp:4503 ../../Firmware/ultralcd.cpp:4634
 msgid "Nozzle"
 msgstr "Vârf"
 
 #. MSG_NOZZLE_CNG_MENU c=18
-#: ../../Firmware/messages.cpp:207 ../../Firmware/ultralcd.cpp:4702
-#: ../../Firmware/ultralcd.cpp:4854
+#: ../../Firmware/messages.cpp:207 ../../Firmware/ultralcd.cpp:4698
+#: ../../Firmware/ultralcd.cpp:4850
 msgid "Nozzle change"
 msgstr "Schimbare vârf"
 
 #. MSG_NOZZLE_DIAMETER c=10
-#: ../../Firmware/messages.cpp:169 ../../Firmware/ultralcd.cpp:4573
-#: ../../Firmware/ultralcd.cpp:4575 ../../Firmware/ultralcd.cpp:4576
-#: ../../Firmware/ultralcd.cpp:4577
+#: ../../Firmware/messages.cpp:169 ../../Firmware/ultralcd.cpp:4575
 msgid "Nozzle d."
 msgstr "Diam. vârf"
 
@@ -1409,15 +1407,15 @@ msgstr "OK"
 
 #. MSG_OFF c=3
 #: ../../Firmware/SpoolJoin.cpp:25 ../../Firmware/messages.cpp:152
-#: ../../Firmware/mmu2.cpp:65 ../../Firmware/ultralcd.cpp:4373
-#: ../../Firmware/ultralcd.cpp:4384 ../../Firmware/ultralcd.cpp:4385
-#: ../../Firmware/ultralcd.cpp:4387 ../../Firmware/ultralcd.cpp:4410
-#: ../../Firmware/ultralcd.cpp:4425 ../../Firmware/ultralcd.cpp:4470
-#: ../../Firmware/ultralcd.cpp:4515 ../../Firmware/ultralcd.cpp:4793
-#: ../../Firmware/ultralcd.cpp:4798 ../../Firmware/ultralcd.cpp:4830
-#: ../../Firmware/ultralcd.cpp:4863 ../../Firmware/ultralcd.cpp:4866
-#: ../../Firmware/ultralcd.cpp:5834 ../../Firmware/ultralcd.cpp:6021
-#: ../../Firmware/ultralcd.cpp:7890 ../../Firmware/ultralcd.cpp:7894
+#: ../../Firmware/mmu2.cpp:65 ../../Firmware/ultralcd.cpp:4370
+#: ../../Firmware/ultralcd.cpp:4381 ../../Firmware/ultralcd.cpp:4382
+#: ../../Firmware/ultralcd.cpp:4384 ../../Firmware/ultralcd.cpp:4407
+#: ../../Firmware/ultralcd.cpp:4422 ../../Firmware/ultralcd.cpp:4467
+#: ../../Firmware/ultralcd.cpp:4512 ../../Firmware/ultralcd.cpp:4789
+#: ../../Firmware/ultralcd.cpp:4794 ../../Firmware/ultralcd.cpp:4826
+#: ../../Firmware/ultralcd.cpp:4859 ../../Firmware/ultralcd.cpp:4862
+#: ../../Firmware/ultralcd.cpp:5830 ../../Firmware/ultralcd.cpp:6017
+#: ../../Firmware/ultralcd.cpp:7886 ../../Firmware/ultralcd.cpp:7890
 msgid "Off"
 msgstr "Off"
 
@@ -1428,25 +1426,25 @@ msgstr "Setări vechi detectate. PID, Esteps etc. implicite vor fi setate."
 
 #. MSG_ON c=3
 #: ../../Firmware/SpoolJoin.cpp:23 ../../Firmware/messages.cpp:153
-#: ../../Firmware/mmu2.cpp:63 ../../Firmware/ultralcd.cpp:4373
-#: ../../Firmware/ultralcd.cpp:4384 ../../Firmware/ultralcd.cpp:4385
-#: ../../Firmware/ultralcd.cpp:4387 ../../Firmware/ultralcd.cpp:4410
-#: ../../Firmware/ultralcd.cpp:4415 ../../Firmware/ultralcd.cpp:4470
-#: ../../Firmware/ultralcd.cpp:4515 ../../Firmware/ultralcd.cpp:4793
-#: ../../Firmware/ultralcd.cpp:4798 ../../Firmware/ultralcd.cpp:4830
-#: ../../Firmware/ultralcd.cpp:4863 ../../Firmware/ultralcd.cpp:4866
-#: ../../Firmware/ultralcd.cpp:6021 ../../Firmware/ultralcd.cpp:7890
-#: ../../Firmware/ultralcd.cpp:7894
+#: ../../Firmware/mmu2.cpp:63 ../../Firmware/ultralcd.cpp:4370
+#: ../../Firmware/ultralcd.cpp:4381 ../../Firmware/ultralcd.cpp:4382
+#: ../../Firmware/ultralcd.cpp:4384 ../../Firmware/ultralcd.cpp:4407
+#: ../../Firmware/ultralcd.cpp:4412 ../../Firmware/ultralcd.cpp:4467
+#: ../../Firmware/ultralcd.cpp:4512 ../../Firmware/ultralcd.cpp:4789
+#: ../../Firmware/ultralcd.cpp:4794 ../../Firmware/ultralcd.cpp:4826
+#: ../../Firmware/ultralcd.cpp:4859 ../../Firmware/ultralcd.cpp:4862
+#: ../../Firmware/ultralcd.cpp:6017 ../../Firmware/ultralcd.cpp:7886
+#: ../../Firmware/ultralcd.cpp:7890
 msgid "On"
 msgstr "On"
 
 #. MSG_SOUND_ONCE c=7
-#: ../../Firmware/messages.cpp:178 ../../Firmware/ultralcd.cpp:4527
+#: ../../Firmware/messages.cpp:178 ../../Firmware/ultralcd.cpp:4524
 msgid "Once"
 msgstr "O dată"
 
 #. MSG_PAUSED_THERMAL_ERROR c=20
-#: ../../Firmware/Marlin_main.cpp:10171 ../../Firmware/messages.cpp:200
+#: ../../Firmware/Marlin_main.cpp:10186 ../../Firmware/messages.cpp:200
 msgid "PAUSED THERMAL ERROR"
 msgstr "OPRIT THERMAL ERROR"
 
@@ -1462,7 +1460,7 @@ msgid "PID cal. finished"
 msgstr "Calibrare PID gata"
 
 #. MSG_PID_EXTRUDER c=17
-#: ../../Firmware/messages.cpp:383 ../../Firmware/ultralcd.cpp:4965
+#: ../../Firmware/messages.cpp:383 ../../Firmware/ultralcd.cpp:4961
 msgid "PID calibration"
 msgstr "Calibrare PID"
 
@@ -1472,9 +1470,9 @@ msgid "PINDA Heating"
 msgstr "Încălzire PINDA"
 
 #. MSG_PINDA_CALIBRATION c=13
-#: ../../Firmware/Marlin_main.cpp:5193 ../../Firmware/Marlin_main.cpp:5295
+#: ../../Firmware/Marlin_main.cpp:5208 ../../Firmware/Marlin_main.cpp:5310
 #: ../../Firmware/messages.cpp:139 ../../Firmware/ultralcd.cpp:617
-#: ../../Firmware/ultralcd.cpp:4863 ../../Firmware/ultralcd.cpp:4972
+#: ../../Firmware/ultralcd.cpp:4859 ../../Firmware/ultralcd.cpp:4968
 msgid "PINDA cal."
 msgstr "Cal. PINDA"
 
@@ -1504,13 +1502,13 @@ msgid "Parking selector"
 msgstr "Parcare selector"
 
 #. MSG_PAUSE c=5
-#: ../../Firmware/messages.cpp:186 ../../Firmware/ultralcd.cpp:4396
+#: ../../Firmware/messages.cpp:186 ../../Firmware/ultralcd.cpp:4393
 msgid "Pause"
 msgstr "Pauză"
 
 #. MSG_PAUSE_PRINT c=18
-#: ../../Firmware/messages.cpp:86 ../../Firmware/ultralcd.cpp:5662
-#: ../../Firmware/ultralcd.cpp:5664
+#: ../../Firmware/messages.cpp:86 ../../Firmware/ultralcd.cpp:5658
+#: ../../Firmware/ultralcd.cpp:5660
 msgid "Pause print"
 msgstr "Pauză print"
 
@@ -1544,7 +1542,7 @@ msgid "Please check the IR sensor connection, unload filament if present."
 msgstr "Verificați senzorul IR, scoateți filamentul dacă există."
 
 #. MSG_SELFTEST_PLEASECHECK c=20
-#: ../../Firmware/messages.cpp:408 ../../Firmware/ultralcd.cpp:7126
+#: ../../Firmware/messages.cpp:408 ../../Firmware/ultralcd.cpp:7122
 msgid "Please check:"
 msgstr "Verificați:"
 
@@ -1626,7 +1624,7 @@ msgid "Please upgrade."
 msgstr "Vă rugăm actualizați"
 
 #. MSG_PLEASE_WAIT c=20
-#: ../../Firmware/Marlin_main.cpp:3977 ../../Firmware/Marlin_main.cpp:8209
+#: ../../Firmware/Marlin_main.cpp:3992 ../../Firmware/Marlin_main.cpp:8224
 #: ../../Firmware/messages.cpp:89 ../../Firmware/ultralcd.cpp:2201
 #: ../../Firmware/ultralcd.cpp:2215
 msgid "Please wait"
@@ -1639,7 +1637,7 @@ msgid "Power failures"
 msgstr "Err. alimentare"
 
 #. MSG_PREHEAT c=18
-#: ../../Firmware/messages.cpp:388 ../../Firmware/ultralcd.cpp:5647
+#: ../../Firmware/messages.cpp:388 ../../Firmware/ultralcd.cpp:5643
 msgid "Preheat"
 msgstr "Preîncălzire"
 
@@ -1696,23 +1694,23 @@ msgstr "Print anulat"
 
 #. MSG_PRINT_FAN_SPEED c=15
 #: ../../Firmware/messages.cpp:48 ../../Firmware/ultralcd.cpp:1120
-#: ../../Firmware/ultralcd.cpp:7388
+#: ../../Firmware/ultralcd.cpp:7384
 msgid "Print fan:"
 msgstr "Vent. print:"
 
 #. MSG_CARD_MENU c=18
-#: ../../Firmware/messages.cpp:32 ../../Firmware/ultralcd.cpp:5704
+#: ../../Firmware/messages.cpp:32 ../../Firmware/ultralcd.cpp:5700
 msgid "Print from SD"
 msgstr "Printare de pe SD"
 
 #. MSG_PRINT_PAUSED c=20
-#: ../../Firmware/Marlin_main.cpp:4039 ../../Firmware/messages.cpp:87
+#: ../../Firmware/Marlin_main.cpp:4054 ../../Firmware/messages.cpp:87
 #: ../../Firmware/ultralcd.cpp:824
 msgid "Print paused"
 msgstr "Print oprit"
 
 #. MSG_PRINT_TIME c=19
-#: ../../Firmware/Marlin_main.cpp:6100 ../../Firmware/messages.cpp:268
+#: ../../Firmware/Marlin_main.cpp:6115 ../../Firmware/messages.cpp:268
 #: ../../Firmware/ultralcd.cpp:2390
 msgid "Print time"
 msgstr "Durată print"
@@ -1763,7 +1761,7 @@ msgid "QUEUE FULL"
 msgstr "QUEUE PLIN"
 
 #. MSG_RPI_PORT c=13
-#: ../../Firmware/messages.cpp:175 ../../Firmware/ultralcd.cpp:4866
+#: ../../Firmware/messages.cpp:175 ../../Firmware/ultralcd.cpp:4862
 msgid "RPi port"
 msgstr "Port RPi"
 
@@ -1778,7 +1776,7 @@ msgid "Recovering print"
 msgstr "Recuperare print"
 
 #. MSG_RENAME c=18
-#: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5524
+#: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5520
 msgid "Rename"
 msgstr "Redenumește"
 
@@ -1793,18 +1791,18 @@ msgstr ""
 
 #. MSG_RESET c=14
 #: ../../Firmware/messages.cpp:98 ../../Firmware/ultralcd.cpp:2981
-#: ../../Firmware/ultralcd.cpp:5525
+#: ../../Firmware/ultralcd.cpp:5521
 msgid "Reset"
 msgstr "Reset."
 
 #. MSG_CALIBRATE_BED_RESET c=18
-#: ../../Firmware/messages.cpp:385 ../../Firmware/ultralcd.cpp:4969
+#: ../../Firmware/messages.cpp:385 ../../Firmware/ultralcd.cpp:4965
 msgid "Reset XYZ calibr."
 msgstr "Reset. calibr. XYZ"
 
 #. MSG_RESUME_PRINT c=18
 #: ../../Firmware/Marlin_main.cpp:657 ../../Firmware/messages.cpp:99
-#: ../../Firmware/ultralcd.cpp:5677 ../../Firmware/ultralcd.cpp:5679
+#: ../../Firmware/ultralcd.cpp:5673 ../../Firmware/ultralcd.cpp:5675
 msgid "Resume print"
 msgstr "Continuă print"
 
@@ -1850,8 +1848,8 @@ msgstr ""
 " de la început."
 
 #. MSG_SD_CARD c=8
-#: ../../Firmware/messages.cpp:171 ../../Firmware/ultralcd.cpp:4877
-#: ../../Firmware/ultralcd.cpp:4879
+#: ../../Firmware/messages.cpp:171 ../../Firmware/ultralcd.cpp:4873
+#: ../../Firmware/ultralcd.cpp:4875
 msgid "SD card"
 msgstr "Card SD"
 
@@ -1866,7 +1864,7 @@ msgid "SELECTOR CANNOT MOVE"
 msgstr "SELECTOR NU SE MIȘCĂ"
 
 #. MSG_STOPPED c=20
-#: ../../Firmware/Marlin_main.cpp:10197 ../../Firmware/messages.cpp:138
+#: ../../Firmware/Marlin_main.cpp:10212 ../../Firmware/messages.cpp:138
 msgid "STOPPED."
 msgstr "OPRIT."
 
@@ -1876,7 +1874,7 @@ msgid "Searching bed calibration point"
 msgstr "Se caută punctele de calibrare"
 
 #. MSG_SELECT c=18
-#: ../../Firmware/messages.cpp:386 ../../Firmware/ultralcd.cpp:5517
+#: ../../Firmware/messages.cpp:386 ../../Firmware/ultralcd.cpp:5513
 msgid "Select"
 msgstr "Selectează"
 
@@ -1890,15 +1888,15 @@ msgstr ""
 "ecran."
 
 #. MSG_SELECT_FILAMENT c=20
-#: ../../Firmware/Marlin_main.cpp:3908 ../../Firmware/Tcodes.cpp:34
-#: ../../Firmware/messages.cpp:64 ../../Firmware/ultralcd.cpp:3913
-#: ../../Firmware/ultralcd.cpp:7215
+#: ../../Firmware/Marlin_main.cpp:3923 ../../Firmware/Tcodes.cpp:34
+#: ../../Firmware/messages.cpp:64 ../../Firmware/ultralcd.cpp:3918
+#: ../../Firmware/ultralcd.cpp:7211
 msgid "Select filament:"
 msgstr "Select. filamentul:"
 
 #. MSG_SELECT_LANGUAGE c=18
 #: ../../Firmware/messages.cpp:122 ../../Firmware/ultralcd.cpp:3764
-#: ../../Firmware/ultralcd.cpp:4872
+#: ../../Firmware/ultralcd.cpp:4868
 msgid "Select language"
 msgstr "Selectați limba"
 
@@ -1920,28 +1918,28 @@ msgid "Selecting fil. slot"
 msgstr "Selectare slot fil."
 
 #. MSG_SELFTEST_OK c=20
-#: ../../Firmware/messages.cpp:406 ../../Firmware/ultralcd.cpp:6708
+#: ../../Firmware/messages.cpp:406 ../../Firmware/ultralcd.cpp:6704
 msgid "Selftest OK"
 msgstr "Testare automată OK"
 
 #. MSG_SELFTEST_START c=20
-#: ../../Firmware/messages.cpp:405 ../../Firmware/ultralcd.cpp:6491
+#: ../../Firmware/messages.cpp:405 ../../Firmware/ultralcd.cpp:6487
 msgid "Selftest start"
 msgstr "Start Autotestare"
 
 #. MSG_SELFTEST c=18
-#: ../../Firmware/messages.cpp:380 ../../Firmware/ultralcd.cpp:4956
+#: ../../Firmware/messages.cpp:380 ../../Firmware/ultralcd.cpp:4952
 msgid "Selftest"
 msgstr "Testare automată"
 
 #. MSG_SELFTEST_ERROR c=20
-#: ../../Firmware/messages.cpp:407 ../../Firmware/ultralcd.cpp:7125
+#: ../../Firmware/messages.cpp:407 ../../Firmware/ultralcd.cpp:7121
 msgid "Selftest error!"
 msgstr "Err. test. automată!"
 
 #. MSG_SELFTEST_FAILED c=20
-#: ../../Firmware/messages.cpp:103 ../../Firmware/ultralcd.cpp:6713
-#: ../../Firmware/ultralcd.cpp:7179 ../../Firmware/ultralcd.cpp:7378
+#: ../../Firmware/messages.cpp:103 ../../Firmware/ultralcd.cpp:6709
+#: ../../Firmware/ultralcd.cpp:7175 ../../Firmware/ultralcd.cpp:7374
 msgid "Selftest failed"
 msgstr "Autotestare eșuată"
 
@@ -1968,9 +1966,9 @@ msgstr "Setați temperatura:"
 
 #. MSG_SETTINGS c=18
 #: ../../Firmware/messages.cpp:112 ../../Firmware/ultralcd.cpp:3633
-#: ../../Firmware/ultralcd.cpp:3779 ../../Firmware/ultralcd.cpp:4307
-#: ../../Firmware/ultralcd.cpp:4792 ../../Firmware/ultralcd.cpp:5769
-#: ../../Firmware/ultralcd.cpp:6012 ../../Firmware/ultralcd.cpp:6058
+#: ../../Firmware/ultralcd.cpp:3784 ../../Firmware/ultralcd.cpp:4304
+#: ../../Firmware/ultralcd.cpp:4788 ../../Firmware/ultralcd.cpp:5765
+#: ../../Firmware/ultralcd.cpp:6008 ../../Firmware/ultralcd.cpp:6054
 msgid "Settings"
 msgstr "Setări"
 
@@ -1986,7 +1984,7 @@ msgid "Sheet"
 msgstr "Suprafață"
 
 #. MSG_SHEET_OFFSET c=20 r=4
-#: ../../Firmware/messages.cpp:305 ../../Firmware/ultralcd.cpp:3905
+#: ../../Firmware/messages.cpp:305 ../../Firmware/ultralcd.cpp:3910
 msgid ""
 "Sheet %.7s\n"
 "Z offset: %+1.3fmm\n"
@@ -1999,13 +1997,13 @@ msgstr ""
 "%cReset."
 
 #. MSG_SHOW_END_STOPS c=18
-#: ../../Firmware/messages.cpp:384 ../../Firmware/ultralcd.cpp:4967
+#: ../../Firmware/messages.cpp:384 ../../Firmware/ultralcd.cpp:4963
 msgid "Show end stops"
 msgstr "Stare endstop-uri"
 
 #. MSG_SILENT c=7
-#: ../../Firmware/Marlin_main.cpp:8774 ../../Firmware/messages.cpp:132
-#: ../../Firmware/ultralcd.cpp:4491 ../../Firmware/ultralcd.cpp:4530
+#: ../../Firmware/Marlin_main.cpp:8789 ../../Firmware/messages.cpp:132
+#: ../../Firmware/ultralcd.cpp:4488 ../../Firmware/ultralcd.cpp:4527
 msgid "Silent"
 msgstr "Silenț."
 
@@ -2029,8 +2027,8 @@ msgid "Some problem encountered, Z-leveling enforced ..."
 msgstr "A fost întâmpinată o problemă, calibrarea Z a fost inițiată..."
 
 #. MSG_SORT c=7
-#: ../../Firmware/messages.cpp:172 ../../Firmware/ultralcd.cpp:4882
-#: ../../Firmware/ultralcd.cpp:4883 ../../Firmware/ultralcd.cpp:4884
+#: ../../Firmware/messages.cpp:172 ../../Firmware/ultralcd.cpp:4878
+#: ../../Firmware/ultralcd.cpp:4879 ../../Firmware/ultralcd.cpp:4880
 msgid "Sort"
 msgstr "Sortare"
 
@@ -2040,19 +2038,19 @@ msgid "Sorting files"
 msgstr "Sortare fișiere..."
 
 #. MSG_SOUND c=9
-#: ../../Firmware/messages.cpp:176 ../../Firmware/ultralcd.cpp:4524
-#: ../../Firmware/ultralcd.cpp:4527 ../../Firmware/ultralcd.cpp:4530
-#: ../../Firmware/ultralcd.cpp:4533 ../../Firmware/ultralcd.cpp:4536
+#: ../../Firmware/messages.cpp:176 ../../Firmware/ultralcd.cpp:4521
+#: ../../Firmware/ultralcd.cpp:4524 ../../Firmware/ultralcd.cpp:4527
+#: ../../Firmware/ultralcd.cpp:4530 ../../Firmware/ultralcd.cpp:4533
 msgid "Sound"
 msgstr "Sunet"
 
 #. MSG_SPEED c=15
-#: ../../Firmware/messages.cpp:398 ../../Firmware/ultralcd.cpp:5931
+#: ../../Firmware/messages.cpp:398 ../../Firmware/ultralcd.cpp:5927
 msgid "Speed"
 msgstr "Viteză"
 
 #. MSG_SELFTEST_FAN_YES c=19
-#: ../../Firmware/messages.cpp:106 ../../Firmware/ultralcd.cpp:7254
+#: ../../Firmware/messages.cpp:106 ../../Firmware/ultralcd.cpp:7250
 msgid "Spinning"
 msgstr "Se rotește"
 
@@ -2063,19 +2061,19 @@ msgstr ""
 "Temp. ambient. stabilă (21-26C) și o suprafață de lucru rigidă necesare."
 
 #. MSG_STATISTICS c=18
-#: ../../Firmware/messages.cpp:394 ../../Firmware/ultralcd.cpp:5774
+#: ../../Firmware/messages.cpp:394 ../../Firmware/ultralcd.cpp:5770
 msgid "Statistics"
 msgstr "Statistici"
 
 #. MSG_STEALTH c=7
-#: ../../Firmware/messages.cpp:134 ../../Firmware/ultralcd.cpp:4430
-#: ../../Firmware/ultralcd.cpp:4480
+#: ../../Firmware/messages.cpp:134 ../../Firmware/ultralcd.cpp:4427
+#: ../../Firmware/ultralcd.cpp:4477
 msgid "Stealth"
 msgstr "Silenț."
 
 #. MSG_STEEL_SHEETS c=18
-#: ../../Firmware/messages.cpp:77 ../../Firmware/ultralcd.cpp:4700
-#: ../../Firmware/ultralcd.cpp:5514
+#: ../../Firmware/messages.cpp:77 ../../Firmware/ultralcd.cpp:4696
+#: ../../Firmware/ultralcd.cpp:5510
 msgid "Steel sheets"
 msgstr "Suprafețe print"
 
@@ -2085,18 +2083,18 @@ msgid "Stop"
 msgstr "Stop"
 
 #. MSG_STOP_PRINT c=18
-#: ../../Firmware/messages.cpp:137 ../../Firmware/ultralcd.cpp:5684
-#: ../../Firmware/ultralcd.cpp:6213
+#: ../../Firmware/messages.cpp:137 ../../Firmware/ultralcd.cpp:5680
+#: ../../Firmware/ultralcd.cpp:6209
 msgid "Stop print"
 msgstr "Oprire print"
 
 #. MSG_STRICT c=8
-#: ../../Firmware/messages.cpp:158 ../../Firmware/ultralcd.cpp:4627
+#: ../../Firmware/messages.cpp:158 ../../Firmware/ultralcd.cpp:4623
 msgid "Strict"
 msgstr "Strict"
 
 #. MSG_SUPPORT c=18
-#: ../../Firmware/messages.cpp:397 ../../Firmware/ultralcd.cpp:5789
+#: ../../Firmware/messages.cpp:397 ../../Firmware/ultralcd.cpp:5785
 msgid "Support"
 msgstr "Informații"
 
@@ -2155,7 +2153,7 @@ msgid "Thermal model not calibrated yet."
 msgstr "Modelul termic nu este înca calibrat."
 
 #. MSG_TEMPERATURE c=18
-#: ../../Firmware/messages.cpp:374 ../../Firmware/ultralcd.cpp:4817
+#: ../../Firmware/messages.cpp:374 ../../Firmware/ultralcd.cpp:4813
 msgid "Temperature"
 msgstr "Temperatura"
 
@@ -2205,12 +2203,12 @@ msgstr ""
 "First steps, secțiunea Calibration flow."
 
 #. MSG_SORT_TIME c=8
-#: ../../Firmware/messages.cpp:173 ../../Firmware/ultralcd.cpp:4882
+#: ../../Firmware/messages.cpp:173 ../../Firmware/ultralcd.cpp:4878
 msgid "Time"
 msgstr "Dată"
 
 #. MSG_TIMEOUT c=12
-#: ../../Firmware/messages.cpp:190 ../../Firmware/ultralcd.cpp:6049
+#: ../../Firmware/messages.cpp:190 ../../Firmware/ultralcd.cpp:6045
 msgid "Timeout"
 msgstr "Timeout"
 
@@ -2227,20 +2225,20 @@ msgid "Total failures"
 msgstr "Total erori"
 
 #. MSG_TOTAL_FILAMENT c=19
-#: ../../Firmware/Marlin_main.cpp:6110 ../../Firmware/messages.cpp:269
+#: ../../Firmware/Marlin_main.cpp:6125 ../../Firmware/messages.cpp:269
 #: ../../Firmware/ultralcd.cpp:2411
 msgid "Total filament"
 msgstr "Filament total"
 
 #. MSG_TOTAL_PRINT_TIME c=19
-#: ../../Firmware/Marlin_main.cpp:6111 ../../Firmware/messages.cpp:270
+#: ../../Firmware/Marlin_main.cpp:6126 ../../Firmware/messages.cpp:270
 #: ../../Firmware/ultralcd.cpp:2412
 msgid "Total print time"
 msgstr "Durata totală print"
 
 #. MSG_TUNE c=8
 #: ../../Firmware/messages.cpp:128 ../../Firmware/mmu2/errors_list.h:372
-#: ../../Firmware/ultralcd.cpp:5645
+#: ../../Firmware/ultralcd.cpp:5641
 msgid "Tune"
 msgstr "Opțiuni"
 
@@ -2256,15 +2254,15 @@ msgstr "Descărc."
 
 #. MSG_UNLOAD_FILAMENT c=18
 #: ../../Firmware/messages.cpp:141 ../../Firmware/ultralcd.cpp:2231
-#: ../../Firmware/ultralcd.cpp:5738 ../../Firmware/ultralcd.cpp:5752
-#: ../../Firmware/ultralcd.cpp:5764
+#: ../../Firmware/ultralcd.cpp:5734 ../../Firmware/ultralcd.cpp:5748
+#: ../../Firmware/ultralcd.cpp:5760
 msgid "Unload filament"
 msgstr "Descarcă filam."
 
 #. MSG_UNLOADING_FILAMENT c=20
-#: ../../Firmware/Marlin_main.cpp:3891 ../../Firmware/messages.cpp:142
+#: ../../Firmware/Marlin_main.cpp:3906 ../../Firmware/messages.cpp:142
 #: ../../Firmware/mmu2_progress_converter.cpp:50
-#: ../../Firmware/ultralcd.cpp:5288
+#: ../../Firmware/ultralcd.cpp:5284
 msgid "Unloading filament"
 msgstr "Descărcare filament"
 
@@ -2310,7 +2308,7 @@ msgstr ""
 "modul silențios"
 
 #. MSG_USERWAIT c=20
-#: ../../Firmware/Marlin_main.cpp:5581 ../../Firmware/messages.cpp:228
+#: ../../Firmware/Marlin_main.cpp:5596 ../../Firmware/messages.cpp:228
 msgid "Wait for user..."
 msgstr "Se așteaptă..."
 
@@ -2325,7 +2323,7 @@ msgid "Waiting for nozzle and bed cooling"
 msgstr "Se așteaptă răcirea extruderului și a patului"
 
 #. MSG_WARN c=8
-#: ../../Firmware/messages.cpp:157 ../../Firmware/ultralcd.cpp:4624
+#: ../../Firmware/messages.cpp:157 ../../Firmware/ultralcd.cpp:4620
 msgid "Warn"
 msgstr "Avert."
 
@@ -2355,12 +2353,12 @@ msgid "Wiring error"
 msgstr "Eroare cablaj"
 
 #. MSG_WIZARD c=17
-#: ../../Firmware/messages.cpp:378 ../../Firmware/ultralcd.cpp:4947
+#: ../../Firmware/messages.cpp:378 ../../Firmware/ultralcd.cpp:4943
 msgid "Wizard"
 msgstr "Wizard"
 
 #. MSG_X_CORRECTION c=13
-#: ../../Firmware/messages.cpp:325 ../../Firmware/ultralcd.cpp:4320
+#: ../../Firmware/messages.cpp:325 ../../Firmware/ultralcd.cpp:4317
 msgid "X-correct"
 msgstr "Corecț. X"
 
@@ -2429,15 +2427,15 @@ msgid "Y distance from min"
 msgstr "Distanța Y de la min"
 
 #. MSG_Y_CORRECTION c=13
-#: ../../Firmware/messages.cpp:326 ../../Firmware/ultralcd.cpp:4321
+#: ../../Firmware/messages.cpp:326 ../../Firmware/ultralcd.cpp:4318
 msgid "Y-correct"
 msgstr "Corecț. Y"
 
 #. MSG_YES c=4
 #: ../../Firmware/messages.cpp:150 ../../Firmware/ultralcd.cpp:2300
 #: ../../Firmware/ultralcd.cpp:2304 ../../Firmware/ultralcd.cpp:3310
-#: ../../Firmware/ultralcd.cpp:4726 ../../Firmware/ultralcd.cpp:4899
-#: ../../Firmware/ultralcd.cpp:6222
+#: ../../Firmware/ultralcd.cpp:4722 ../../Firmware/ultralcd.cpp:4895
+#: ../../Firmware/ultralcd.cpp:6218
 msgid "Yes"
 msgstr "Da"
 
@@ -2447,12 +2445,12 @@ msgid "You can always resume the Wizard from Calibration -> Wizard."
 msgstr "Puteți oricând să reluați Wizard-ul din Calibrare -> Wizard."
 
 #. MSG_Z_CORRECTION c=13
-#: ../../Firmware/messages.cpp:327 ../../Firmware/ultralcd.cpp:4322
+#: ../../Firmware/messages.cpp:327 ../../Firmware/ultralcd.cpp:4319
 msgid "Z-correct"
 msgstr "Corecț. Z"
 
 #. MSG_Z_PROBE_NR c=14
-#: ../../Firmware/messages.cpp:182 ../../Firmware/ultralcd.cpp:6020
+#: ../../Firmware/messages.cpp:182 ../../Firmware/ultralcd.cpp:6016
 msgid "Z-probe nr."
 msgstr "Nr. Z-probe"
 
@@ -2559,7 +2557,7 @@ msgstr ""
 "Actualizați la versiunea 3.0.3."
 
 #. MSG_PRELOAD_TO_MMU c=17
-#: ../../Firmware/messages.cpp:67 ../../Firmware/ultralcd.cpp:5735
+#: ../../Firmware/messages.cpp:67 ../../Firmware/ultralcd.cpp:5731
 msgid "Preload to MMU"
 msgstr "Preîncărcare MMU"
 
@@ -2606,28 +2604,28 @@ msgid "Mesh bed leveling failed. Print canceled."
 msgstr "Nivelarea patului a eșuat. Print anulat."
 
 #. MSG_SET_READY c=18
-#: ../../Firmware/messages.cpp:114 ../../Firmware/ultralcd.cpp:5653
+#: ../../Firmware/messages.cpp:114 ../../Firmware/ultralcd.cpp:5649
 msgid "Set Ready"
 msgstr "Printer pregătit"
 
 #. MSG_SET_NOT_READY c=18
-#: ../../Firmware/messages.cpp:115 ../../Firmware/ultralcd.cpp:5651
+#: ../../Firmware/messages.cpp:115 ../../Firmware/ultralcd.cpp:5647
 msgid "Set not Ready"
 msgstr "Print. nu pregătit"
 
 #. MSG_HOSTPRINT c=18
-#: ../../Firmware/messages.cpp:117 ../../Firmware/ultralcd.cpp:5656
+#: ../../Firmware/messages.cpp:117 ../../Firmware/ultralcd.cpp:5652
 msgid "Print from host"
 msgstr "Print. de pe gazdă"
 
 #. MSG_REPRINT c=18
-#: ../../Firmware/messages.cpp:215 ../../Firmware/ultralcd.cpp:5626
-#: ../../Firmware/ultralcd.cpp:5628
+#: ../../Firmware/messages.cpp:215 ../../Firmware/ultralcd.cpp:5622
+#: ../../Firmware/ultralcd.cpp:5624
 msgid "Reprint"
 msgstr "Repetă print"
 
 #. MSG_SHUTDOWN_HOST c=18
-#: ../../Firmware/messages.cpp:120 ../../Firmware/ultralcd.cpp:5785
+#: ../../Firmware/messages.cpp:120 ../../Firmware/ultralcd.cpp:5781
 msgid "Shutdown host"
 msgstr "Oprește gazda"
 
@@ -2652,27 +2650,27 @@ msgid "Z calibration recommended. Run it now?"
 msgstr "Calibrarea Z este recomandată. Calibrează acum?"
 
 #. MSG_RES_CALIBRATE c=18
-#: ../../Firmware/messages.cpp:360 ../../Firmware/ultralcd.cpp:4802
+#: ../../Firmware/messages.cpp:360 ../../Firmware/ultralcd.cpp:4798
 msgid "Calibrate"
 msgstr "Calibrare"
 
 #. MSG_RES_CALIBRATE_X c=18
-#: ../../Firmware/messages.cpp:361 ../../Firmware/ultralcd.cpp:4803
+#: ../../Firmware/messages.cpp:361 ../../Firmware/ultralcd.cpp:4799
 msgid "Calibrate X"
 msgstr "Calibrare X"
 
 #. MSG_RES_CALIBRATE_Y c=18
-#: ../../Firmware/messages.cpp:362 ../../Firmware/ultralcd.cpp:4804
+#: ../../Firmware/messages.cpp:362 ../../Firmware/ultralcd.cpp:4800
 msgid "Calibrate Y"
 msgstr "Calibrare Y"
 
 #. MSG_CANCEL_OBJECT c=18
-#: ../../Firmware/messages.cpp:352 ../../Firmware/ultralcd.cpp:5944
+#: ../../Firmware/messages.cpp:352 ../../Firmware/ultralcd.cpp:5940
 msgid "Cancel object"
 msgstr "Anulează obiect"
 
 #. MSG_BED_CARRIAGE c=12
-#: ../../Firmware/Marlin_main.cpp:2047 ../../Firmware/messages.cpp:368
+#: ../../Firmware/Marlin_main.cpp:2062 ../../Firmware/messages.cpp:368
 msgid "Carriage"
 msgstr "Cărucior"
 
@@ -2687,17 +2685,17 @@ msgid "Failed, see serial log"
 msgstr "Eșuat, vezi jurnalul serial"
 
 #. MSG_INPUT_SHAPING c=18
-#: ../../Firmware/messages.cpp:349 ../../Firmware/ultralcd.cpp:4847
+#: ../../Firmware/messages.cpp:349 ../../Firmware/ultralcd.cpp:4843
 msgid "Input shaping"
 msgstr "Input shaping"
 
 #. MSG_RES_CHECK_BELTS c=20
-#: ../../Firmware/Marlin_main.cpp:2060 ../../Firmware/messages.cpp:370
+#: ../../Firmware/Marlin_main.cpp:2075 ../../Firmware/messages.cpp:370
 msgid "Not 35-70 Hz, belts?"
 msgstr "Nu 35-70Hz, curele?"
 
 #. MSG_OBJECT c=6
-#: ../../Firmware/messages.cpp:353 ../../Firmware/ultralcd.cpp:5893
+#: ../../Firmware/messages.cpp:353 ../../Firmware/ultralcd.cpp:5889
 msgid "Object"
 msgstr "Obiect"
 
@@ -2707,7 +2705,7 @@ msgid "Print"
 msgstr "Tipar"
 
 #. MSG_SAVE c=12
-#: ../../Firmware/Marlin_main.cpp:2047 ../../Firmware/Marlin_main.cpp:2060
+#: ../../Firmware/Marlin_main.cpp:2062 ../../Firmware/Marlin_main.cpp:2075
 #: ../../Firmware/messages.cpp:369
 msgid "Save?"
 msgstr "Salvați?"
@@ -2733,7 +2731,7 @@ msgid "Sensor on extruder"
 msgstr "Senzor pe extruder"
 
 #. MSG_SHAPER c=13
-#: ../../Firmware/messages.cpp:350 ../../Firmware/ultralcd.cpp:4793
+#: ../../Firmware/messages.cpp:350 ../../Firmware/ultralcd.cpp:4789
 msgid "Shaper"
 msgstr "Shaper"
 
@@ -2743,12 +2741,12 @@ msgid "Skip"
 msgstr "Omite"
 
 #. MSG_TONE_CANCEL c=13
-#: ../../Firmware/messages.cpp:357 ../../Firmware/ultralcd.cpp:4798
+#: ../../Firmware/messages.cpp:357 ../../Firmware/ultralcd.cpp:4794
 msgid "Tone cancel"
 msgstr "Anulare ton"
 
 #. MSG_SHAPER_TYPE c=8
-#: ../../Firmware/messages.cpp:351 ../../Firmware/ultralcd.cpp:4794
+#: ../../Firmware/messages.cpp:351 ../../Firmware/ultralcd.cpp:4790
 msgid "Type"
 msgstr "Tip"
 

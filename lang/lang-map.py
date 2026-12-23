@@ -61,10 +61,14 @@ def get_lang_symbols(elf, symtab):
     return syms
 
 
-def fw_signature(syms):
-    # any id which is stable when the translatable string do not change would do, so build it out of
-    # the firmware translation symbol table itself
+def fw_signature(syms, elf=None):
+    # Printers with internal flash only: any id which is stable when the translatable string do not change
+    # would do, so build it out of the firmware translation symbol table itself.
+    # With external flash (elf given) the texts must belong to exactly this firmware: also use the whole
+    # firmware, which includes its version and git commit (FW_COMMIT_HASH).
     data = b''
+    if elf is not None:
+        data = elf.get_section_by_name('.text').data() + elf.get_section_by_name('.data').data()
     for sym in syms:
         data += struct.pack("<HHH", sym['start'], sym['size'], sym['id'])
         data += sym['name'].encode('ascii') + b'\0'
@@ -72,9 +76,9 @@ def fw_signature(syms):
     return zlib.crc32(data)
 
 
-def get_sig_sym(symtab, syms):
+def get_sig_sym(symtab, syms, elf=None):
     pri_sym = symtab.get_symbol_by_name('_PRI_LANG_SIGNATURE')[0]
-    pri_sym_data = fw_signature(syms)
+    pri_sym_data = fw_signature(syms, elf)
     pri_sym = {'start': pri_sym.entry.st_value,
                'size': pri_sym.entry.st_size,
                'name': pri_sym.name,
@@ -130,7 +134,7 @@ def main():
     ctors = symtab.get_symbol_by_name('__ctors_start')
     if xflash and ctors[0].entry.st_value >= LANG_EXT_BASE:
         fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches LANG_EXT_BASE 0x{LANG_EXT_BASE:x}')
-    pri_sym = get_sig_sym(symtab, syms)
+    pri_sym = get_sig_sym(symtab, syms, elf if xflash else None)
 
     # do one additional pass to check for symbols containing the same data
     check_duplicate_data(syms)

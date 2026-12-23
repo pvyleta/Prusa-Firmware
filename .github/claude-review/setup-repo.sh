@@ -36,6 +36,7 @@ ruleset=$(cat <<'JSON'
       "strict_required_status_checks_policy": false,
       "required_status_checks": [
         {"context": "claude-review", "integration_id": 15368},
+        {"context": "coderabbit-wait", "integration_id": 15368},
         {"context": "sim-core", "integration_id": 15368},
         {"context": "sim-firmware", "integration_id": 15368}]}}
   ]

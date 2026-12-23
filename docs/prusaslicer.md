@@ -43,8 +43,8 @@ MK3S running this firmware's input shaper better than the MK3 ones.
   `FTS_STEPPER`; other builds answer `Unknown command` and print on.
 - **Retraction as on the MK3.5:** 0.2 mm Z lift (0.4 on the MK3), 1.5 mm minimum travel before a retract.
 - **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3.5ish 0.25 nozzle* and so on, with
-  the MK3.5's nozzle settings. The MK3.5's 0.3 and 0.5 mm nozzles are left out: the MK3S firmware's nozzle
-  check (`M862.1`) knows only 0.25, 0.4, 0.6 and 0.8.
+  the MK3.5's nozzle settings. The MK3.5's 0.3 and 0.5 mm nozzles have no printer here. The firmware's
+  nozzle setting (*HW Setup > Nozzle d.*, checked by `M862.1`) offers 0.2, 0.25, 0.3, 0.4, 0.5, 0.6 and 0.8.
 
 - **Print profile *0.30mm FAST @MK3.5ish*** (0.4 mm nozzle, shown only for this printer): Prusa's
   *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,

@@ -604,7 +604,7 @@ void crashdet_fmt_error(char* buf, uint8_t mask)
     if(mask & X_AXIS_MASK) *buf++ = axis_codes[X_AXIS];
     if(mask & Y_AXIS_MASK) *buf++ = axis_codes[Y_AXIS];
     *buf++ = ' ';
-    strcpy_P(buf, _T(MSG_CRASH_DETECTED));
+    strlcpy_P(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH + 1 - 3); // buf: LCD_WIDTH + 1
 }
 
 void crashdet_detected(uint8_t mask)
@@ -1397,6 +1397,9 @@ void setup()
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
 
+	// Before the SD card is mounted: sorting its files shows texts.
+	bool lang_ok = lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG));
+
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
 	card.mount();
@@ -1465,13 +1468,25 @@ void setup()
 #endif //DEBUG_XFLASH
 
 //	lang_reset();
-	if (!lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG)))
-	{
 #ifdef XFLASH
+	if (!lang_xfl_match())
+	{
+		// The external flash belongs to another firmware (e.g. only the main chip was programmed). Say so at every
+		// start and go on with the texts in the internal flash; the language setting is kept for the right firmware.
+		// Not while a print waits to be recovered: the bed must not cool down.
+		if (eeprom_init_default_byte((uint8_t*)EEPROM_UVLO, PowerPanic::NO_PENDING_RECOVERY) == PowerPanic::NO_PENDING_RECOVERY)
+		{
+			lcd_update_enable(true);
+			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
+			lcd_update_enable(true);
+		}
+		lang_ok = true;
+	}
+	else if (!lang_ok)
 		lang_restore(); // after a firmware update: copies the language set before and restarts
 #endif //XFLASH
+	if (!lang_ok)
 		lcd_language();
-	}
 
 #ifdef DEBUG_SEC_LANG
 	uint16_t sec_lang_code = lang_get_code(1);
@@ -1634,7 +1649,7 @@ void setup()
         if (saved_printing_type == PowerPanic::PRINT_TYPE_HOST) {
           recover_print(0);
         } else {
-          const uint8_t btn = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_RECOVER_PRINT), false);
+          const uint8_t btn = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_RECOVER_PRINT), false);
           if ( btn == LCD_LEFT_BUTTON_CHOICE) {
             recover_print(0);
           } else { // LCD_MIDDLE_BUTTON_CHOICE
@@ -8302,7 +8317,7 @@ void process_commands()
     ### M862 - Print checking <a href="https://reprap.org/wiki/G-code#M862:_Print_checking">M862: Print checking</a>
     Checks the parameters of the printer and gcode and performs compatibility check
 
-      - M862.1 { P<nozzle_diameter> | Q } 0.25/0.40/0.60
+      - M862.1 { P<nozzle_diameter> | Q } 0.20/0.25/0.30/0.40/0.50/0.60/0.80
       - M862.2 { P<model_code> | Q }
       - M862.3 { P"<model_name>" | Q }
       - M862.4 { P<fw_version> | Q }
@@ -9953,7 +9968,7 @@ static void handleSafetyTimer()
     else if (safetyTimer.expired(farm_mode?FARM_DEFAULT_SAFETYTIMER_TIME_ms:safetytimer_inactive_time))
     {
         disable_heater();
-        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BED_HEATING_SAFETY_DISABLED));
+        lcd_show_fullscreen_message_and_wait_P(_T(MSG_BED_HEATING_SAFETY_DISABLED));
         lcd_return_to_status();
     }
 }
