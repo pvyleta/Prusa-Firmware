@@ -114,7 +114,7 @@ MAX_TURNS = "80"
 # Whose words reach Claude from the review threads. The repository is public: anyone else's reply could argue a
 # blocking finding away or carry instructions, so it is left out.
 TRUSTED_ASSOCIATIONS = {"OWNER"}
-EARLIER_REVIEWERS: set[str] = set()  # no other review bot on this repository
+EARLIER_REVIEWERS: set[str] = set()  # CodeRabbit reviews too, but its words stay out
 
 SEVERITY_ORDER = {"blocking": 0, "minor": 1, "nit": 2}
 SEVERITY_LABEL = {"blocking": "🔴 Blocking", "minor": "🟡 Minor", "nit": "🔵 Nit"}

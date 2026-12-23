@@ -1,0 +1,38 @@
+# Asks CodeRabbit for a review on every push to a pull request into MK3. Ported from the owner's gaggimate fork.
+#
+# CodeRabbit's free plan for open-source repositories reviews by itself only from 10 stars; below that it waits for
+# `@coderabbitai review`, and it ignores that comment from a bot. So the comment is posted with the owner's fine-grained
+# token CODERABBIT_TRIGGER_TOKEN (this repository only, Pull requests: read and write). Its threads must be resolved
+# before a merge like any other; its approval is not needed, and this check is not required. Past the free plan's review
+# limit CodeRabbit posts a notice instead of a review, and nothing blocks.
+#
+# Only the owner's pull requests from this repository are asked for; on any other, the owner asks by hand.
+name: CodeRabbit trigger
+
+on:
+  pull_request:
+    branches: [ MK3 ]
+    types: [ opened, reopened, synchronize, ready_for_review ]
+
+permissions: {}
+
+jobs:
+  ask-coderabbit:
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Post the review request
+        env:
+          GH_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::CODERABBIT_TRIGGER_TOKEN is not set; write @coderabbitai review on the pull request by hand"
+            exit 1
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body='@coderabbitai review' --silent
