@@ -67,20 +67,9 @@
                                       // 0x3D00 Maximum 15616 bytes as it depends on xflash_layout.h
                                       // 16 Languages max. per group including stock
 
-// Printers with external flash (Einsy): the selected language is copied from the external flash into
-// this area, English too, except the full-screen messages, which are read from the external flash (_TX
-// in language.h). Sized to the largest copied part of all languages (2026-12: 7.9 KB with the MMU,
-// 4,013 B without); the build fails when a language does not fit (lang-build.py --max-copy) and says
-// how much it needs. CMake sets it (LANG_MAX_SIZE_XFLASH in CMakeLists.txt); the values here are the fallback.
-#ifndef LANG_SIZE_RESERVED_XFLASH
-#ifdef MMU_SUPPORT_DISABLED
-#define LANG_SIZE_RESERVED_XFLASH 0x1000
-#else
-#define LANG_SIZE_RESERVED_XFLASH 0x2000
-#endif
-#endif
+// Printers with external flash (Einsy) keep all languages there and need no reserved space.
 
-#if (LANG_SIZE_RESERVED % 256) || (LANG_SIZE_RESERVED_XFLASH % 256)
+#if (LANG_SIZE_RESERVED % 256)
   #error "LANG_SIZE_RESERVED should be a multiple of a page size"
 #endif
 

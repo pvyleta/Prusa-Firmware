@@ -6,6 +6,8 @@ import ast
 # same values as in Firmware/language.h (see there) and cmake/lang_ext.ld
 LANG_EXT_BASE = 0x8000
 LANG_EXT_ALIGN = 16
+# pointers from here on are text in the selected catalog, same value as in Firmware/language.h
+LANG_XVP_BASE = 0xC000
 
 def info(msg):
     print(os.path.basename(sys.argv[0]) + ": " + msg)

@@ -402,6 +402,12 @@ void serial_echopair_P(const char *s_P, double v)
 void serial_echopair_P(const char *s_P, unsigned long v)
     { serialprintPGM(s_P); SERIAL_ECHO(v); }
 
+// a text for the display, also one from the external flash
+static void serial_text(const char *s) {
+    char c;
+    for (s = txt_open_full(s); (c = txt_rd(s)); ++s) MYSERIAL.write(c);
+}
+
 void serialprintPGM(const char *str) {
     while(uint8_t ch = pgm_read_byte(str)) {
         MYSERIAL.write((char)ch);
@@ -604,7 +610,7 @@ void crashdet_fmt_error(char* buf, uint8_t mask)
     if(mask & X_AXIS_MASK) *buf++ = axis_codes[X_AXIS];
     if(mask & Y_AXIS_MASK) *buf++ = axis_codes[Y_AXIS];
     *buf++ = ' ';
-    strlcpy_P(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH + 1 - 3); // buf: LCD_WIDTH + 1
+    txt_get(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH - 3); // buf: LCD_WIDTH + 1
 }
 
 void crashdet_detected(uint8_t mask)
@@ -888,47 +894,6 @@ uint8_t check_printer_version()
 #ifdef XFLASH
 
 
-// language update from external flash
-#define LANGBOOT_BLOCKSIZE 0x1000u
-#define LANGBOOT_RAMBUFFER 0x0800
-
-void update_sec_lang_from_external_flash()
-{
-	if ((boot_app_magic == BOOT_APP_MAGIC) && (boot_app_flags & BOOT_APP_FLG_USER0))
-	{
-		uint8_t lang = boot_reserved >> 3;
-		uint8_t state = boot_reserved & 0x07;
-		lang_table_header_t header;
-		uint32_t src_addr;
-		// the texts in use are only replaced by a catalog that is complete and belongs to this firmware
-		if (lang_get_header(lang, &header, &src_addr) && (state || lang_xfl_check(lang)))
-		{
-			// only the part before the external flash messages is copied (lang-build.py --xflash)
-			const uint16_t copy_size = lang_xfl_copy_size(src_addr, &header);
-			lcd_puts_at_P(1,0,PSTR("Language update"));
-			for (uint8_t i = 0; i < state; i++)
-				lcd_print('.');
-			_delay(100);
-			boot_reserved = (boot_reserved & 0xF8) | ((state + 1) & 0x07);
-			if ((state * LANGBOOT_BLOCKSIZE) < copy_size)
-			{
-				cli();
-				uint16_t size = copy_size - state * LANGBOOT_BLOCKSIZE;
-				if (size > LANGBOOT_BLOCKSIZE) size = LANGBOOT_BLOCKSIZE;
-				xflash_rd_data(src_addr + state * LANGBOOT_BLOCKSIZE, (uint8_t*)LANGBOOT_RAMBUFFER, size);
-				bootapp_ram2flash(LANGBOOT_RAMBUFFER, _SEC_LANG_TABLE + state * LANGBOOT_BLOCKSIZE, size);
-			}
-			else
-			{
-				// lang_select() checks the data
-				eeprom_update_byte_notify((unsigned char *)EEPROM_LANG, (header.code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC);
-			}
-		}
-	}
-	boot_app_magic = 0;
-}
-
-
 #ifdef DEBUG_XFLASH
 
 uint8_t lang_xflash_enum_codes(uint16_t* codes)
@@ -1098,7 +1063,7 @@ void setup()
 	{
 		optiboot_status = optiboot_xflash_enter();
 #if (LANG_MODE != 0) //secondary language support
-        update_sec_lang_from_external_flash();
+        boot_app_magic = 0;
 #endif //(LANG_MODE != 0)
 	}
 #else
@@ -1157,7 +1122,7 @@ void setup()
 
 	//SERIAL_ECHOPAIR("Active sheet before:", static_cast<unsigned long int>(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet))));
 
-#ifdef DEBUG_SEC_LANG
+#if defined(DEBUG_SEC_LANG) && !defined(XFLASH)
 	lang_table_header_t header;
 	uint32_t src_addr = 0x00000;
 	if (lang_get_header(1, &header, &src_addr))
@@ -1372,6 +1337,9 @@ void setup()
     if (!xflash_success)
         xflash_err_msg();
 
+    // Before anything shows a translated text (kill message, sorting of the SD card) and after factory_reset()
+    bool lang_ok = lang_init();
+
     // report kill() events
     fw_kill_init();
 
@@ -1396,9 +1364,6 @@ void setup()
 
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
-
-	// Before the SD card is mounted: sorting its files shows texts.
-	bool lang_ok = lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG));
 
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
@@ -1469,10 +1434,10 @@ void setup()
 
 //	lang_reset();
 #ifdef XFLASH
-	if (!lang_xfl_match())
+	if (!lang_is_loaded())
 	{
 		// The external flash belongs to another firmware (e.g. only the main chip was programmed). Say so at every
-		// start and go on with the texts in the internal flash; the language setting is kept for the right firmware.
+		// start and go on without texts; the language setting is kept for the right firmware.
 		// Not while a print waits to be recovered: the bed must not cool down.
 		if (eeprom_init_default_byte((uint8_t*)EEPROM_UVLO, PowerPanic::NO_PENDING_RECOVERY) == PowerPanic::NO_PENDING_RECOVERY)
 		{
@@ -1482,13 +1447,11 @@ void setup()
 		}
 		lang_ok = true;
 	}
-	else if (!lang_ok)
-		lang_restore(); // after a firmware update: copies the language set before and restarts
 #endif //XFLASH
 	if (!lang_ok)
 		lcd_language();
 
-#ifdef DEBUG_SEC_LANG
+#if defined(DEBUG_SEC_LANG) && !defined(XFLASH)
 	uint16_t sec_lang_code = lang_get_code(1);
 	uint16_t ui = _SEC_LANG_TABLE; //table pointer
 	printf_P(_n("lang_selected=%d\nlang_table=0x%04x\nSEC_LANG_CODE=0x%04x (%c%c)\n"), lang_selected, ui, sec_lang_code, sec_lang_code >> 8, sec_lang_code & 0xff);
@@ -2062,7 +2025,7 @@ static void gcode_M957() {
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
-            lcd_printf_P(PSTR("%S %.0f g\n%S"), _T(MSG_BED_CARRIAGE), (double)m, _T(MSG_SAVE));
+            lcd_printf_P(PSTR("%s %.0f g\n%s"), _TR(MSG_BED_CARRIAGE), (double)m, _TR(MSG_SAVE));
             if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
                 fts_carriage_g = (uint16_t)m;
                 fts_shaper_store();
@@ -2071,8 +2034,8 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
-        odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%s%S%s"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _TR(MSG_RES_CHECK_BELTS) : "", odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
@@ -3525,7 +3488,7 @@ static void gcode_G80()
 
         // Go down until endstop is hit
         if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-            printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+            serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
             break;
         }
         if (init_z_bckp - current_position[Z_AXIS] < 0.f) { //broken cable or initial Z coordinate too low. Go to MESH_HOME_Z_SEARCH and repeat last step (z-probe) again to distinguish between these two cases.
@@ -3534,7 +3497,7 @@ static void gcode_G80()
             st_synchronize();
 
             if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-                printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+                serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
@@ -5154,7 +5117,7 @@ void process_commands()
 
             find_bed_induction_sensor_point_z(-10.f, 3);
 
-			printf_P(_N("%S X: %.5f Y: %.5f Z: %.5f\n"), _T(MSG_BED), _x, _y, _z);
+			printf_P(_N("%s X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
 
             clean_up_after_endstop_move(l_feedmultiply);
             homing_flag = false;
@@ -10163,7 +10126,8 @@ void kill(const char *full_screen_message) {
     SERIAL_ERRORLNRPGM(PSTR("Printer halted. kill() called!"));
 
     if (full_screen_message != NULL) {
-        SERIAL_ERRORLNRPGM(full_screen_message);
+        serial_text(full_screen_message);
+        MYSERIAL.println();
     } else {
         full_screen_message = PSTR("KILLED.");
     }

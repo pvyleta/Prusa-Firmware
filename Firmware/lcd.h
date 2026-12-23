@@ -36,6 +36,7 @@ extern int lcd_putc(char c);
 extern int lcd_putc_at(uint8_t c, uint8_t r, char ch);
 
 extern int lcd_puts_P(const char* str);
+extern int lcd_printf_T(const char* s, ...); // format: a translated text, up to TXT_FMT_LEN characters
 extern int lcd_puts_at_P(uint8_t c, uint8_t r, const char* str);
 extern int lcd_printf_P(const char* format, ...);
 extern void lcd_space(uint8_t n);

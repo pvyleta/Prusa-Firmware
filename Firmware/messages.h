@@ -291,7 +291,6 @@ extern const char MSG_MOVE_Z [];
 extern const char MSG_CRASH_DET_ONLY_IN_NORMAL [];
 extern const char MSG_CRASH_DET_STEALTH_FORCE_OFF [];
 extern const char MSG_MODE_CHANGE_IN_PROGRESS [];
-extern const char MSG_COPY_SEL_LANG [];
 extern const char MSG_SHEET_OFFSET [];
 extern const char MSG_PLEASE_LOAD_PLA [];
 extern const char MSG_WIZARD_RERUN [];

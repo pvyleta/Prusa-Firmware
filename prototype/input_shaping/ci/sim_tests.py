@@ -180,8 +180,7 @@ RUNS = {
     'stock_namepro': ('stock', 'name_pro.txt', []),
     'stock_namestock': ('stock', 'name_stock.txt', []),
     # the daily build with all languages (--dailylang: its MK3S_lang_base, next to the released MULTILANG hex):
-    # every language, English too, is copied from the external flash to the internal flash, long messages
-    # are read from the external flash (_TX, lang-build.py --xflash). LANG_HEX: with damaged catalogs
+    # all texts are read from the external flash. LANG_HEX: with damaged catalogs
     'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
     'dailylang_update': ('dailylang', 'lang_update.txt', []),
     'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
@@ -189,6 +188,7 @@ RUNS = {
     'dailylang_stale_pp': ('dailylang', 'lang_stale_pp.txt', []),
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
     'dailylang_none': ('dailylang', 'lang_none.txt', []),
+    'dailylang_kill': ('dailylang', 'lang_kill.txt', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
@@ -233,7 +233,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -447,8 +447,6 @@ def run1(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         cmd = ['timeout', '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
-        if name in ('dailylang_switch', 'dailylang_update'):  # the bootloader (next to MK404) writes the language to the internal flash
-            cmd += ['--bootloader-file', os.path.join(os.path.dirname(os.path.abspath(mk404)), 'stk500boot_v2_mega2560.hex')]
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
             cmd += ['-t', 'Power Panic_Power Panic']
@@ -561,6 +559,9 @@ def main():
         m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
         heap[b] = int(m.group(1), 16) & 0xFFFF if m else 0x200 + ram
         symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
+        m = re.search(r'^([0-9a-f]+) \w MSG_BED_LEVELING_FAILED_POINT_LOW$', nm, re.M)
+        if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
+            symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
         sym, saves = isr_saves(e)
@@ -1446,16 +1447,17 @@ def main():
                   'Script FINISHED' in t and 'TIMED OUT' not in t,
                   'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
-    # All languages in the daily build: menus from the copied part of the catalog, full-screen messages
-    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before
+    # All languages in the daily build: menus, screens printed with a format and full-screen messages
+    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE), all from the external flash
     for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
                     ('dailylang_sd_many', 'over 100 files on the SD card at the start: the sorting warning, not the one about the texts'),
-                    ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
-                    ('dailylang_update', 'after flashing with Czech set: Czech is copied again without asking'),
-                    ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, English menu'),
-                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept, also when leaving the language menu; English can be selected'),
-                    ('dailylang_stale_pp', 'the same with a print to recover: no note, the recovery question is shown'),
+                    ('dailylang_switch', 'unknown language set: menu asks, switch to Czech and back to English without a restart; Czech statistics screen'),
+                    ('dailylang_update', 'after flashing with Czech set: starts in Czech without asking'),
+                    ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, "Text missing" in the menu'),
+                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; the language menu only leads back'),
+                    ('dailylang_stale_pp', 'the same with a print to recover: no note at the start, the note with Yes/No instead of the recovery question'),
                     ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
+                    ('dailylang_kill', 'start after a kill(): its message is shown, not the note about the texts'),
                     ('dailylang_none', 'no language data: note, then the printer works')):
         if n in runs:
             t = log(n)

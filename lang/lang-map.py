@@ -6,7 +6,7 @@ import struct
 import sys
 import zlib
 
-from lib.io import warn, fatal, LANG_EXT_BASE, LANG_EXT_ALIGN
+from lib.io import warn, fatal, LANG_EXT_BASE, LANG_EXT_ALIGN, LANG_XVP_BASE
 
 
 def warn_sym(name, start, size, msg):
@@ -28,6 +28,8 @@ def get_lang_symbols(elf, symtab):
         ext_data = ext_sec.data()
         if ext_data and ext_sec['sh_addr'] != LANG_EXT_BASE:
             fatal(f'section .loc_ext at 0x{ext_sec["sh_addr"]:x} instead of 0x{LANG_EXT_BASE:x}')
+        if LANG_EXT_BASE + len(ext_data) > LANG_XVP_BASE:
+            fatal(f'section .loc_ext: {len(ext_data)} bytes, texts reach LANG_XVP_BASE 0x{LANG_XVP_BASE:x}')
 
     # extract translatable symbols
     syms = []

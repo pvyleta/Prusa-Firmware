@@ -3,8 +3,8 @@
 
 Arguments: kind, directory of the build (build_gen/MK3S), output hex.
   stale  firmware as released, but the catalogs in the external flash belong to another firmware
-  badcs  one wrong byte in the part of the Czech catalog that is copied to the internal flash
-  none   no language at all: nothing in the external flash, no English in _SEC_LANG
+  badcs  one wrong byte in the Czech catalog
+  none   nothing in the external flash
 """
 import os
 import struct
@@ -27,7 +27,7 @@ def ihex(data):
 
 def main():
     kind, build, out = sys.argv[1:4]
-    fw = open(os.path.join(build, 'MK3S_lang_patch%s.bin' % ('' if kind == 'none' else '_en')), 'rb').read()
+    fw = open(os.path.join(build, 'MK3S_lang_patch.bin'), 'rb').read()
     cat = bytearray(open(os.path.join(build, 'lang', 'MK3S_cat.bin'), 'rb').read())
     # header (lang_table_header_t): magic, size, count, checksum, code, signature
     pos = 0
