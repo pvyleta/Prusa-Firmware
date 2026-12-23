@@ -115,7 +115,10 @@ jobs:
         pids=()
         for v in $builds; do
           name=${v%%:*}
-          ninja -C build_$name MK3S_ENGLISH >> build_$name.log 2>&1 &
+          targets=MK3S_ENGLISH
+          # the daily build also with all languages (the release firmware): dailylang runs
+          [ "$name" = daily ] && targets="$targets MK3S_MULTILANG"
+          ninja -C build_$name $targets >> build_$name.log 2>&1 &
           pids+=("$!:$name")
         done
         fail=0
@@ -161,6 +164,7 @@ jobs:
         for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
+        [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404 --jobs 4 --shard ${{ matrix.part }}/$PARTS --run-only
@@ -170,7 +174,9 @@ jobs:
           tar -cf "$GITHUB_WORKSPACE/sim-out-${{ matrix.part }}.tar" -T -
     - name: Pack the builds
       if: matrix.part == 1
-      run: tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
+      run: |
+        tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
+        [ -d build_daily ] && tar -rf builds.tar build_daily/build_gen/MK3S/MK3S_lang_base
     - uses: actions/upload-artifact@v4
       with:
         name: sim-out-${{ matrix.part }}
@@ -207,6 +213,7 @@ jobs:
         for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
+        [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts --check-only
     - name: All parts ran

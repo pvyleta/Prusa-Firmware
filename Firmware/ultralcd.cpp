@@ -988,7 +988,7 @@ void lcd_commands()
                 break;
             case 3:
 #ifndef QUICK_NOZZLE_CHANGE
-                lcd_show_fullscreen_message_and_wait_P(_T(MSG_NOZZLE_CNG_READ_HELP));
+                lcd_show_fullscreen_message_and_wait_P(_TX(MSG_NOZZLE_CNG_READ_HELP));
                 enquecommand_P(G28W);
                 enquecommand_P(PSTR("G1 X125 Z200 F1000"));
                 enquecommand_P(PSTR("M109 S280"));
@@ -1000,7 +1000,7 @@ void lcd_commands()
                 while((int)degHotend(active_extruder)>40) { //check temp
                     fanSpeed = 255; //turn on fan
                     disable_heater();
-                    uint8_t choice = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_NOZZLE_CNG_COOLDOWN), true, LCD_LEFT_BUTTON_CHOICE);
+                    uint8_t choice = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_NOZZLE_CNG_COOLDOWN), true, LCD_LEFT_BUTTON_CHOICE);
                     if (choice == LCD_MIDDLE_BUTTON_CHOICE) {
                         break;
                     }
@@ -1012,7 +1012,7 @@ void lcd_commands()
                 break;
             case 2:
                 enquecommand_P(PSTR("M84 XY"));
-                if (lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_NOZZLE_CNG_CHANGED), false) == LCD_LEFT_BUTTON_CHOICE) {
+                if (lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_NOZZLE_CNG_CHANGED), false) == LCD_LEFT_BUTTON_CHOICE) {
 #ifndef QUICK_NOZZLE_CHANGE
                     setTargetHotend(0);
 #ifdef THERMAL_MODEL
@@ -2297,11 +2297,11 @@ void lcd_load_filament_color_check()
     // 01234567890123456789
     // >Igen >Nem   >Kiadás
 
-    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_T(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+    uint8_t clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
     while (clean == LCD_MIDDLE_BUTTON_CHOICE) {
         load_filament_final_feed();
         st_synchronize();
-        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_T(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
+        clean = lcd_show_multiscreen_message_with_choices_and_wait_P(_TX(MSG_FILAMENT_CLEAN), false, LCD_LEFT_BUTTON_CHOICE, _T(MSG_YES), _T(MSG_NO), _T(MSG_EJECT), strlen_P(_T(MSG_YES))+2);
     }
     if (clean == LCD_RIGHT_BUTTON_CHOICE) {
         unload_filament(FILAMENTCHANGE_FINALRETRACT);
@@ -2311,7 +2311,7 @@ void lcd_load_filament_color_check()
 #if defined(FILAMENT_SENSOR) && !defined(REMOVE_AUTOLOAD_FILAMENT_MENU_ENTRY)
 static void lcd_menu_AutoLoadFilament()
 {
-    lcd_display_message_fullscreen_nonBlocking_P(_T(MSG_AUTOLOADING_ENABLED));
+    lcd_display_message_fullscreen_nonBlocking_P(_TX(MSG_AUTOLOADING_ENABLED));
     menu_back_if_clicked();
 }
 #endif //FILAMENT_SENSOR && REMOVE_AUTOLOAD_FILAMENT_MENU_ENTRY
@@ -3024,7 +3024,7 @@ bool lcd_wait_for_pinda(float temp) {
 	bool target_temp_reached = true;
 
 	while (current_temperature_pinda > temp){
-		lcd_display_message_fullscreen_P(_T(MSG_WAITING_TEMP_PINDA));
+		lcd_display_message_fullscreen_P(_TX(MSG_WAITING_TEMP_PINDA));
 
 		lcd_putc_at(0, 4, LCD_STR_THERMOMETER[0]);
 		lcd_printf_P(PSTR("%3d/%3d"), (int16_t)current_temperature_pinda, (int16_t) temp);
@@ -3042,7 +3042,7 @@ bool lcd_wait_for_pinda(float temp) {
 #endif //PINDA_THERMISTOR
 
 void lcd_wait_for_heater() {
-		lcd_display_message_fullscreen_P(_T(MSG_WIZARD_HEATING));
+		lcd_display_message_fullscreen_P(_TX(MSG_WIZARD_HEATING));
 		lcd_putc_at(0, 4, LCD_STR_THERMOMETER[0]);
 		lcd_printf_P(PSTR("%3d/%3d"), (int16_t)degHotend(active_extruder), (int16_t) degTargetHotend(active_extruder));
 		lcd_putc(LCD_STR_DEGREE[0]);
@@ -3053,7 +3053,7 @@ void lcd_wait_for_cool_down() {
 	uint8_t fanSpeedBckp = fanSpeed;
 	fanSpeed = 255;
 	while ((degHotend(0)>MAX_HOTEND_TEMP_CALIBRATION) || (degBed() > MAX_BED_TEMP_CALIBRATION)) {
-		lcd_display_message_fullscreen_P(_T(MSG_WAITING_TEMP));
+		lcd_display_message_fullscreen_P(_TX(MSG_WAITING_TEMP));
 
 		lcd_putc_at(0, 4, LCD_STR_THERMOMETER[0]);
 		lcd_printf_P(PSTR("%3d/0"), (int16_t)degHotend(0));
@@ -3083,8 +3083,8 @@ bool lcd_calibrate_z_end_stop_manual(bool only_z)
     // Until confirmed by the confirmation dialog.
     for (;;) {
         const char *msg = only_z
-            ? _T(MSG_MOVE_CARRIAGE_TO_THE_TOP_Z)
-            : _T(MSG_MOVE_CARRIAGE_TO_THE_TOP);
+            ? _TX(MSG_MOVE_CARRIAGE_TO_THE_TOP_Z)
+            : _TX(MSG_MOVE_CARRIAGE_TO_THE_TOP);
         const char   *msg_next            = lcd_display_message_fullscreen_P(msg);
         const bool    multi_screen        = msg_next != NULL;
         unsigned long previous_millis_msg = _millis();
@@ -3119,7 +3119,7 @@ bool lcd_calibrate_z_end_stop_manual(bool only_z)
             }
         }
         // Let the user confirm, that the Z carriage is at the top end stoppers.
-        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_CONFIRM_CARRIAGE_AT_THE_TOP), false);
+        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_CONFIRM_CARRIAGE_AT_THE_TOP), false);
         if (result == LCD_BUTTON_TIMEOUT)
             goto canceled;
         else if (result == LCD_LEFT_BUTTON_CHOICE)
@@ -3145,15 +3145,26 @@ canceled:
 
 #endif // TMC2130
 
+// Full-screen messages come from the internal flash, or from the external flash for translations
+// read through _TX() (language.h).
+static char msg_rd(const char *c_addr)
+{
+#if (LANG_MODE != 0) && defined(XFLASH)
+    if ((uint16_t)c_addr >= LANG_XVP_BASE)
+        return lang_xfl_rd(c_addr);
+#endif
+    return pgm_read_byte(c_addr);
+}
+
 static inline bool pgm_is_whitespace(const char *c_addr)
 {
-    const char c = pgm_read_byte(c_addr);
+    const char c = msg_rd(c_addr);
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
 static inline bool pgm_is_interpunction(const char *c_addr)
 {
-    const char c = pgm_read_byte(c_addr);
+    const char c = msg_rd(c_addr);
     return c == '.' || c == ',' || c == ':'|| c == ';' || c == '?' || c == '!' || c == '/';
 }
 
@@ -3180,17 +3191,19 @@ static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
             break;
         }
 
-        uint8_t linelen = min(strlen_P(msg), LCD_WIDTH);
+        uint8_t linelen = 0;
+        while (linelen < LCD_WIDTH && msg_rd(msg + linelen) != 0)
+            ++linelen;
         const char *msgend2 = msg + linelen;
         msgend = msgend2;
         if (row == 3 && linelen == LCD_WIDTH) {
             // Last line of the display, full line shall be displayed.
             // Find out, whether this message will be split into multiple screens.
-            multi_screen = pgm_read_byte(msgend) != 0;
+            multi_screen = msg_rd(msgend) != 0;
             if (multi_screen)
                 msgend = (msgend2 -= 2);
         }
-        if (pgm_read_byte(msgend) != 0 && ! pgm_is_whitespace(msgend) && ! pgm_is_interpunction(msgend)) {
+        if (msg_rd(msgend) != 0 && ! pgm_is_whitespace(msgend) && ! pgm_is_interpunction(msgend)) {
             // Splitting a word. Find the start of the current word.
             while (msgend > msg && ! pgm_is_whitespace(msgend - 1))
                  -- msgend;
@@ -3199,7 +3212,7 @@ static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
                 msgend = msgend2;
         }
         for (; msg < msgend; ++ msg) {
-            char c = char(pgm_read_byte(msg));
+            char c = msg_rd(msg);
             if (c == '\n') {
                 // Abort early if '\n' is encontered.
                 // This character is used to force the following words to be printed on the next line.
@@ -3442,16 +3455,16 @@ void lcd_bed_calibration_show_result(BedSkewOffsetDetectionResultType result, ui
 {
     const char *msg = NULL;
     if (result == BED_SKEW_OFFSET_DETECTION_POINT_NOT_FOUND) {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_BED_SKEW_OFFSET_DETECTION_POINT_NOT_FOUND));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BED_SKEW_OFFSET_DETECTION_POINT_NOT_FOUND));
     } else if (result == BED_SKEW_OFFSET_DETECTION_FITTING_FAILED) {
         if (point_too_far_mask == 0)
-            msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_FITTING_FAILED);
+            msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_FITTING_FAILED);
         else if (point_too_far_mask == 2 || point_too_far_mask == 7)
             // Only the center point or all the three front points.
-            msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_FAILED_FRONT_BOTH_FAR);
+            msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_FAILED_FRONT_BOTH_FAR);
         else if ((point_too_far_mask & 1) == 0)
             // The right and maybe the center point out of reach.
-            msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_FAILED_FRONT_RIGHT_FAR);
+            msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_FAILED_FRONT_RIGHT_FAR);
         else
             // The left and maybe the center point out of reach. //@todo Why isn't it found in the firmware.map
             msg = _n("XYZ calibration failed. Left front calibration point not reachable.");////MSG_BED_SKEW_OFFSET_DETECTION_FAILED_FRONT_LEFT_FAR c=20 r=8
@@ -3460,10 +3473,10 @@ void lcd_bed_calibration_show_result(BedSkewOffsetDetectionResultType result, ui
         if (point_too_far_mask != 0) {
             if (point_too_far_mask == 2 || point_too_far_mask == 7)
                 // Only the center point or all the three front points.
-                msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_WARNING_FRONT_BOTH_FAR);
+                msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_WARNING_FRONT_BOTH_FAR);
             else if ((point_too_far_mask & 1) == 0)
                 // The right and maybe the center point out of reach.
-                msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_WARNING_FRONT_RIGHT_FAR);
+                msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_WARNING_FRONT_RIGHT_FAR);
             else
                 // The left and maybe the center point out of reach. //@todo Why isn't it found in the firmware.map
                 msg = _n("XYZ calibration compromised. Left front calibration point not reachable.");////MSG_BED_SKEW_OFFSET_DETECTION_WARNING_FRONT_LEFT_FAR c=20 r=8
@@ -3473,16 +3486,16 @@ void lcd_bed_calibration_show_result(BedSkewOffsetDetectionResultType result, ui
             switch (result) {
                 default:
                     // should not happen
-                    msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_FITTING_FAILED);
+                    msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_FITTING_FAILED);
                     break;
                 case BED_SKEW_OFFSET_DETECTION_PERFECT:
-                    msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_PERFECT);
+                    msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_PERFECT);
                     break;
                 case BED_SKEW_OFFSET_DETECTION_SKEW_MILD:
-                    msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_SKEW_MILD);
+                    msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_SKEW_MILD);
                     break;
                 case BED_SKEW_OFFSET_DETECTION_SKEW_EXTREME:
-                    msg = _T(MSG_BED_SKEW_OFFSET_DETECTION_SKEW_EXTREME);
+                    msg = _TX(MSG_BED_SKEW_OFFSET_DETECTION_SKEW_EXTREME);
                     break;
             }
             lcd_show_fullscreen_message_and_wait_P(msg);
@@ -3505,10 +3518,10 @@ void lcd_temp_cal_show_result(bool result) {
 
 	if (result) {
 		SERIAL_ECHOLNPGM("PINDA calibration done. Continue with pressing the knob.");
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_PINDA_CALIBRATION_DONE));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PINDA_CALIBRATION_DONE));
 	} else {
 		SERIAL_ECHOLNPGM("PINDA calibration failed. Continue with pressing the knob.");
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_PINDA_CAL_FAILED));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PINDA_CAL_FAILED));
 	}
 	lcd_update_enable(true);
 	lcd_update(2);
@@ -3688,7 +3701,7 @@ static void lcd_silent_mode_set() {
 #ifdef TMC2130
   if (blocks_queued())
   {
-      lcd_display_message_fullscreen_P(_T(MSG_MODE_CHANGE_IN_PROGRESS));
+      lcd_display_message_fullscreen_P(_TX(MSG_MODE_CHANGE_IN_PROGRESS));
       // Wait until the planner queue is drained and the stepper routine achieves
       // an idle state.
       st_synchronize();
@@ -3725,7 +3738,7 @@ static void menu_setlang(uint8_t lang)
 {
 	if (!lang_select(lang))
 	{
-		if (lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_COPY_SEL_LANG), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE)
+		if (lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_COPY_SEL_LANG), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE)
 			lang_boot_update_start(lang);
 		lcd_update_enable(true);
 		menu_goto(lcd_language_menu, 0, true, true);
@@ -3903,12 +3916,12 @@ void lcd_v2_calibration() {
 		if (fsensor.isReady()) {
 			loaded = fsensor.getFilamentPresent();
 		} else {
-			loaded = !lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_FILAMENT_LOADED), false, LCD_MIDDLE_BUTTON_CHOICE);
+			loaded = !lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_FILAMENT_LOADED), false, LCD_MIDDLE_BUTTON_CHOICE);
 			lcd_update_enabled = true;
 		}
 
 		if (!loaded) {
-			lcd_display_message_fullscreen_P(_T(MSG_PLEASE_LOAD_PLA));
+			lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_LOAD_PLA));
 			lcd_consume_click();
 			for (uint_least8_t i = 0; i < 20; i++) { //wait max. 2s
 				delay_keep_alive(100);
@@ -3931,7 +3944,7 @@ void lcd_wizard() {
 	bool result = true;
 	if (calibration_status_get(CALIBRATION_WIZARD_STEPS)) {
 		// calibration already performed: ask before clearing the previous status
-		result = !lcd_show_multiscreen_message_cont_cancel_and_wait_P(_T(MSG_WIZARD_RERUN), false);
+		result = !lcd_show_multiscreen_message_cont_cancel_and_wait_P(_TX(MSG_WIZARD_RERUN), false);
 	}
 	if (result) {
 		calibration_status_clear(CALIBRATION_WIZARD_STEPS);
@@ -3965,9 +3978,9 @@ static void wait_preheat()
     current_position[Z_AXIS] = 100; //move in z axis to make space for loading filament
     plan_buffer_line_curposXYZE(homing_feedrate[Z_AXIS] / 60);
     delay_keep_alive(2000);
-    lcd_display_message_fullscreen_P(_T(MSG_WIZARD_HEATING));
+    lcd_display_message_fullscreen_P(_TX(MSG_WIZARD_HEATING));
     while (fabs(degHotend(0) - degTargetHotend(0)) > TEMP_HYSTERESIS) {
-        lcd_display_message_fullscreen_P(_T(MSG_WIZARD_HEATING));
+        lcd_display_message_fullscreen_P(_TX(MSG_WIZARD_HEATING));
 
         lcd_set_cursor(0, 4);
 	    //Print the hotend temperature (9 chars total)
@@ -3980,14 +3993,14 @@ static void wait_preheat()
 static void lcd_wizard_load() {
     if (MMU2::mmu2.Enabled()) {
         lcd_show_fullscreen_message_and_wait_P(
-            _T(MSG_MMU_INSERT_FILAMENT_FIRST_TUBE));
+            _TX(MSG_MMU_INSERT_FILAMENT_FIRST_TUBE));
         // NOTE: a full screen message showing which filament is being inserted
         // is performed by M701. For this reason MSG_LOADING_FILAMENT is not
         // used here when a MMU is used.
         eFilamentAction = FilamentAction::MmuLoad;
     } else {
         lcd_show_fullscreen_message_and_wait_P(
-            _T(MSG_WIZARD_LOAD_FILAMENT));
+            _TX(MSG_WIZARD_LOAD_FILAMENT));
         lcd_update_enable(false);
         lcd_clear();
         lcd_puts_at_P(0, 2, _T(MSG_LOADING_FILAMENT));
@@ -4001,23 +4014,23 @@ static void lcd_wizard_load() {
 static void wizard_lay1cal_message(bool cold)
 {
     lcd_show_fullscreen_message_and_wait_P(
-            _T(MSG_WIZARD_V2_CAL));
+            _TX(MSG_WIZARD_V2_CAL));
     if (MMU2::mmu2.Enabled())
     {
         lcd_show_fullscreen_message_and_wait_P(
-                _T(MSG_SELECT_FIL_1ST_LAYERCAL));
+                _TX(MSG_SELECT_FIL_1ST_LAYERCAL));
     }
     else if (cold)
     {
         lcd_show_fullscreen_message_and_wait_P(
-                _T(MSG_SELECT_TEMP_MATCHES_MATERIAL));
+                _TX(MSG_SELECT_TEMP_MATCHES_MATERIAL));
     }
     lcd_show_fullscreen_message_and_wait_P(
-            _T(MSG_WIZARD_V2_CAL_2));
+            _TX(MSG_WIZARD_V2_CAL_2));
 }
 
 void lcd_z_calibration_prompt(bool allowTimeouting) {
-    uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_Z_CALIBRATION_PROMPT), allowTimeouting, 0);
+    uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_Z_CALIBRATION_PROMPT), allowTimeouting, 0);
     if (result == LCD_LEFT_BUTTON_CHOICE) {
         lcd_mesh_calibration_z();
     }
@@ -4025,9 +4038,9 @@ void lcd_z_calibration_prompt(bool allowTimeouting) {
 
 void prompt_steel_sheet_on_bed(bool wantedState) {
 #ifdef STEEL_SHEET
-    bool sheetIsOnBed = !lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_STEEL_SHEET_CHECK), false, !wantedState);
+    bool sheetIsOnBed = !lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_STEEL_SHEET_CHECK), false, !wantedState);
     if (sheetIsOnBed != wantedState) {
-        lcd_show_fullscreen_message_and_wait_P(_T(wantedState ? MSG_PLACE_STEEL_SHEET : MSG_REMOVE_STEEL_SHEET));
+        lcd_show_fullscreen_message_and_wait_P(_TX(wantedState ? MSG_PLACE_STEEL_SHEET : MSG_REMOVE_STEEL_SHEET));
     }
 #endif //STEEL_SHEET
 }
@@ -4097,11 +4110,11 @@ void lcd_wizard(WizState state)
 
 			if( eeprom_read_byte((uint8_t*)EEPROM_WIZARD_ACTIVE)==2){
 				// printer pre-assembled: finish remaining steps
-				lcd_show_fullscreen_message_and_wait_P(_T(MSG_WIZARD_WELCOME_SHIPPING));
+				lcd_show_fullscreen_message_and_wait_P(_TX(MSG_WIZARD_WELCOME_SHIPPING));
 				state = S::Restore;
 			} else {
 				// new printer, factory reset or manual invocation
-				wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_WIZARD_WELCOME), false, LCD_LEFT_BUTTON_CHOICE);
+				wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_WIZARD_WELCOME), false, LCD_LEFT_BUTTON_CHOICE);
 				if (wizard_event == LCD_LEFT_BUTTON_CHOICE) {
 					state = S::Restore;
 					eeprom_update_byte_notify((uint8_t*)EEPROM_WIZARD_ACTIVE, 1);
@@ -4137,19 +4150,19 @@ void lcd_wizard(WizState state)
 			}
 			break;
 		case S::Selftest:
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_WIZARD_SELFTEST));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_WIZARD_SELFTEST));
 			wizard_event = lcd_selftest();
 			state = (wizard_event ? S::Restore : S::Failed);
 			break;
 		case S::Xyz:
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_WIZARD_XYZ_CAL));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_WIZARD_XYZ_CAL));
 			wizard_event = gcode_M45(false, 0);
 			state = (wizard_event ? S::Restore : S::Failed);
 			break;
 		case S::Z:
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_REMOVE_SHIPPING_HELPERS));
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_REMOVE_TEST_PRINT));
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_WIZARD_Z_CAL));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_REMOVE_SHIPPING_HELPERS));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_REMOVE_TEST_PRINT));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_WIZARD_Z_CAL));
 			wizard_event = gcode_M45(true, 0);
 			if (!wizard_event) {
 				state = S::Failed;
@@ -4159,7 +4172,7 @@ void lcd_wizard(WizState state)
 					//current filament needs to be unloaded and then new filament should be loaded
 					//start to preheat nozzle for unloading remaining PLA filament
 					setTargetHotend(PLA_PREHEAT_HOTEND_TEMP);
-					lcd_display_message_fullscreen_P(_T(MSG_WIZARD_WILL_PREHEAT));
+					lcd_display_message_fullscreen_P(_TX(MSG_WIZARD_WILL_PREHEAT));
 					wait_preheat();
 					unload_filament(FILAMENTCHANGE_FINALRETRACT); // unload current filament
 					lcd_wizard_load(); // load filament
@@ -4170,7 +4183,7 @@ void lcd_wizard(WizState state)
 			break;
 #ifdef THERMAL_MODEL
 		case S::ThermalModel:
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_TM_CAL));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_TM_CAL));
 			lcd_commands_type = LcdCommands::ThermalModel;
 			end = true; // Leave wizard temporarily for TM cal.
 			break;
@@ -4179,7 +4192,7 @@ void lcd_wizard(WizState state)
 		    //start to preheat nozzle and bed to save some time later
 			setTargetHotend(PLA_PREHEAT_HOTEND_TEMP);
 			setTargetBed(PLA_PREHEAT_HPB_TEMP);
-			wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_FILAMENT_LOADED), false, LCD_MIDDLE_BUTTON_CHOICE);
+			wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_FILAMENT_LOADED), false, LCD_MIDDLE_BUTTON_CHOICE);
 			if (wizard_event == LCD_LEFT_BUTTON_CHOICE) {
 				state = S::Lay1CalCold;
 			} else { // MIDDLE_BUTTON_CHOICE
@@ -4189,7 +4202,7 @@ void lcd_wizard(WizState state)
 			break;
 		case S::Preheat:
 			menu_goto(lcd_preheat_menu, 0, true);
-		    lcd_show_fullscreen_message_and_wait_P(_T(MSG_SEL_PREHEAT_TEMP));
+		    lcd_show_fullscreen_message_and_wait_P(_TX(MSG_SEL_PREHEAT_TEMP));
 		    end = true; // Leave wizard temporarily for lcd_preheat_menu
 		    break;
 		case S::LoadFilHot:
@@ -4212,15 +4225,15 @@ void lcd_wizard(WizState state)
             end = true; // Leave wizard temporarily for lcd_v2_calibration
             break;
 		case S::RepeatLay1Cal:
-			wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_WIZARD_REPEAT_V2_CAL), false);
+			wizard_event = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_WIZARD_REPEAT_V2_CAL), false);
 			if (wizard_event == LCD_LEFT_BUTTON_CHOICE)
 			{
-				lcd_show_fullscreen_message_and_wait_P(_T(MSG_WIZARD_CLEAN_HEATBED));
+				lcd_show_fullscreen_message_and_wait_P(_TX(MSG_WIZARD_CLEAN_HEATBED));
 				state = S::Lay1CalCold;
 			}
 			else
 			{
-				lcd_show_fullscreen_message_and_wait_P(_T(MSG_ADDITIONAL_SHEETS));
+				lcd_show_fullscreen_message_and_wait_P(_TX(MSG_ADDITIONAL_SHEETS));
 				state = S::Restore;
 			}
 			break;
@@ -4239,12 +4252,12 @@ void lcd_wizard(WizState state)
 	switch (state) {
 	case S::Run:
 		// user interrupted
-		msg = _T(MSG_WIZARD_QUIT);
+		msg = _TX(MSG_WIZARD_QUIT);
 		break;
 
 	case S::Finish:
 		// we are successfully finished
-		msg = _T(MSG_WIZARD_DONE);
+		msg = _TX(MSG_WIZARD_DONE);
 		lcd_reset_alert_level();
 		lcd_setstatuspgm(MSG_WELCOME);
 		lcd_return_to_status();
@@ -4252,7 +4265,7 @@ void lcd_wizard(WizState state)
 
 	case S::Failed:
 		// aborted due to failure
-		msg = _T(MSG_WIZARD_CALIBRATION_FAILED);
+		msg = _TX(MSG_WIZARD_CALIBRATION_FAILED);
 		break;
 
 	default:
@@ -4637,7 +4650,7 @@ static void nozzle_change()
 {
 #ifdef FILAMENT_SENSOR
     if (fsensor.isEnabled() && fsensor.getFilamentPresent()) {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_UNLOAD_FILAMENT_REPEAT));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_UNLOAD_FILAMENT_REPEAT));
         lcd_return_to_status();
         return;
     }
@@ -5275,7 +5288,7 @@ void unload_filament(float unloadLength)
         st_synchronize();
     }
 
-	lcd_display_message_fullscreen_P(_T(MSG_PULL_OUT_FILAMENT));
+	lcd_display_message_fullscreen_P(_TX(MSG_PULL_OUT_FILAMENT));
 
 	//disable extruder steppers so filament can be removed
 	disable_e0();
@@ -6398,7 +6411,7 @@ static bool lcd_selftest_IRsensor(bool bStandalone)
             lcd_selftest_error(TestError::FsensorLevel,"HIGH","");
         return false;
     }
-    lcd_show_fullscreen_message_and_wait_P(_T(MSG_INSERT_FIL));
+    lcd_show_fullscreen_message_and_wait_P(_TX(MSG_INSERT_FIL));
     volt_IR_int = fsensor.getVoltRaw();
     printf_P(PSTR("Measured filament sensor low level: %4.2fV\n"), Raw2Voltage(volt_IR_int));
     if(volt_IR_int > (fsensor.IRsensor_Lmax_TRESHOLD)){
@@ -6420,17 +6433,17 @@ static void lcd_detect_IRsensor(){
     /// @todo Add autodetection with MMU2s
     loaded = fsensor.getFilamentPresent();
     if(loaded){
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_UNLOAD_FILAMENT_REPEAT));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_UNLOAD_FILAMENT_REPEAT));
         return;
     } else {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHECK_IR_CONNECTION));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHECK_IR_CONNECTION));
         bAction = lcd_selftest_IRsensor(true);
     }
     if(bAction){
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_FS_VERIFIED));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FS_VERIFIED));
         fsensor.init();
     } else {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_FIL_FAILED));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FIL_FAILED));
     }
 }
 #endif //defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_IR_ANALOG)
@@ -7499,7 +7512,7 @@ static void menu_action_sdfile(const char* filename)
     }
 
   if (!check_file(selected_filename)) {
-      result = !lcd_show_multiscreen_message_cont_cancel_and_wait_P(_T(MSG_FILE_INCOMPLETE), false);
+      result = !lcd_show_multiscreen_message_cont_cancel_and_wait_P(_TX(MSG_FILE_INCOMPLETE), false);
       lcd_update_enable(true);
   }
   if (result) {

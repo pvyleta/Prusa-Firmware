@@ -29,7 +29,17 @@ uint8_t lang_is_selected(void) { return 1; }
 #else //(LANG_MODE == 0) //secondary languages in progmem or xflash
 
 //reserved xx kbytes for secondary language table
+#ifdef XFLASH
+const char _SEC_LANG[LANG_SIZE_RESERVED_XFLASH] __attribute__((aligned(SPM_PAGESIZE))) PROGMEM_I2 = "_SEC_LANG";
+
+// Catalogs in the external flash (lang-build.py --xflash) have a word after the offset table with the
+// size of the part that is copied to _SEC_LANG. Translations at offsets from there on stay in the
+// external flash and are read through lang_get_translation_x() and lang_xfl_rd().
+static uint16_t lang_xfl_split;   // copied size of the selected catalog
+static uint32_t lang_xfl_addr;    // external flash address of its long part, 0 = not found
+#else
 const char _SEC_LANG[LANG_SIZE_RESERVED] __attribute__((aligned(SPM_PAGESIZE))) PROGMEM_I2 = "_SEC_LANG";
+#endif
 
 //primary language signature
 const uint32_t _PRI_LANG_SIGNATURE[1] __attribute__((section(".progmem0"))) = {0xffffffff};
@@ -44,10 +54,71 @@ const char* lang_get_translation(const char* s)
 	uint16_t ui = pgm_read_word(((uint16_t*)s)); //read string id
 	if (ui == 0xffff) return s + 2; //id not assigned, return orig. str.
 	ui = pgm_read_word(((uint16_t*)(((char*)lang_table + 16 + ui*2)))); //read relative offset
+#ifdef XFLASH
+	if (ui >= lang_xfl_split) return s + 2; //only in external flash (_TX), english here
+#endif //XFLASH
 	if (pgm_read_byte(((uint8_t*)((char*)lang_table + ui))) == 0) //read first character
 		return s + 2;//zero length string == not translated, return orig. str.
 	return (const char*)((char*)lang_table + ui); //return calculated pointer
 }
+
+const char* lang_get_translation_x(const char* s)
+{
+#ifdef XFLASH
+	if (lang_selected && lang_table && lang_xfl_addr)
+	{
+		uint16_t ui = pgm_read_word(((uint16_t*)s)); //read string id
+		if (ui != 0xffff)
+		{
+			ui = pgm_read_word(((uint16_t*)(((char*)lang_table + 16 + ui*2)))); //read relative offset
+			if (ui >= lang_xfl_split)
+				return (const char*)(LANG_XVP_BASE + (ui - lang_xfl_split));
+		}
+	}
+#endif //XFLASH
+	return lang_get_translation(s);
+}
+
+#ifdef XFLASH
+char lang_xfl_rd(const char* p)
+{
+	uint8_t c;
+	XFLASH_SPI_ENTER();
+	xflash_rd_data(lang_xfl_addr + ((uint16_t)p - LANG_XVP_BASE), &c, 1);
+	return c;
+}
+
+uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header)
+{
+	uint16_t size;
+	XFLASH_SPI_ENTER();
+	xflash_rd_data(addr + 16 + 2 * header->count, (uint8_t*)&size, 2);
+	return size;
+}
+
+// find the selected (copied) catalog in the external flash
+static void lang_xfl_find(void)
+{
+	lang_xfl_addr = 0;
+	lang_table_header_t sec;
+	memcpy_P(&sec, (lang_table_header_t*)_SEC_LANG_TABLE, sizeof(sec));
+	XFLASH_SPI_ENTER();
+	uint32_t addr = LANG_OFFSET;
+	lang_table_header_t header;
+	while (addr < XFLASH_SIZE)
+	{
+		xflash_rd_data(addr, (uint8_t*)&header, sizeof(header));
+		if (header.magic != LANG_MAGIC) break;
+		if ((header.code == sec.code) && (header.signature == sec.signature) && (header.count == sec.count)
+			&& (lang_xfl_copy_size(addr, &header) == lang_xfl_split))
+		{
+			lang_xfl_addr = addr + lang_xfl_split;
+			break;
+		}
+		addr += header.size;
+	}
+}
+#endif //XFLASH
 
 uint8_t lang_select(uint8_t lang)
 {
@@ -67,6 +138,7 @@ uint8_t lang_select(uint8_t lang)
 				{
 					lang_table = (lang_table_t*)(_SEC_LANG_TABLE); // set table pointer
 					lang_selected = lang; // set language id
+					lang_xfl_find();
 				}
 		}
 	}
@@ -96,7 +168,14 @@ uint8_t lang_select(uint8_t lang)
 uint8_t lang_check(uint16_t addr)
 {
 	uint16_t sum = 0;
+#ifdef XFLASH
+	// copied part only; it must fit the reserved area
+	uint16_t size = pgm_read_word((uint16_t*)(addr + 16 + 2 * pgm_read_word((uint16_t*)(addr + 6))));
+	if (size > sizeof(_SEC_LANG)) return 0;
+	lang_xfl_split = size;
+#else
 	uint16_t size = pgm_read_word((uint16_t*)(addr + 4));
+#endif
 	uint16_t lt_sum = pgm_read_word((uint16_t*)(addr + 8));
 	uint16_t i; for (i = 0; i < size; i++)
 		sum += (uint16_t)pgm_read_byte((uint8_t*)(addr + i)) << ((i & 1)?0:8);

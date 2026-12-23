@@ -863,7 +863,7 @@ void factory_reset()
 //! @brief try to check if firmware is on right type of printer
 static void check_if_fw_is_on_right_printer() {
     if (fsensor.probeOtherType()) {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_FW_MK3_DETECTED));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FW_MK3_DETECTED));
     }
 }
 #endif //defined(FILAMENT_SENSOR) && defined(FSENSOR_PROBING)
@@ -902,15 +902,21 @@ void update_sec_lang_from_external_flash()
 		uint32_t src_addr;
 		if (lang_get_header(lang, &header, &src_addr))
 		{
+			// only the part before the external flash messages is copied (lang-build.py --xflash)
+			const uint16_t copy_size = lang_xfl_copy_size(src_addr, &header);
 			lcd_puts_at_P(1,0,PSTR("Language update"));
 			for (uint8_t i = 0; i < state; i++)
 				lcd_print('.');
 			_delay(100);
 			boot_reserved = (boot_reserved & 0xF8) | ((state + 1) & 0x07);
-			if ((state * LANGBOOT_BLOCKSIZE) < header.size)
+			if (copy_size > sizeof(_SEC_LANG))
+			{
+				// does not fit the reserved area (catalog of another build): keep the language unchanged
+			}
+			else if ((state * LANGBOOT_BLOCKSIZE) < copy_size)
 			{
 				cli();
-				uint16_t size = header.size - state * LANGBOOT_BLOCKSIZE;
+				uint16_t size = copy_size - state * LANGBOOT_BLOCKSIZE;
 				if (size > LANGBOOT_BLOCKSIZE) size = LANGBOOT_BLOCKSIZE;
 				xflash_rd_data(src_addr + state * LANGBOOT_BLOCKSIZE, (uint8_t*)LANGBOOT_RAMBUFFER, size);
 				if (state == 0)
@@ -1514,15 +1520,15 @@ void setup()
 	  //if motherboard or printer type was changed inform user as it can indicate flashing wrong firmware version
 	  //if user confirms with knob, new hw version (printer and/or motherboard) is written to eeprom and message will be not shown next time
 	case(0b01):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_MOTHERBOARD));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_MOTHERBOARD));
 		eeprom_write_word_notify((uint16_t*)EEPROM_BOARD_TYPE, MOTHERBOARD);
 		break;
 	case(0b10):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_PRINTER));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_PRINTER));
 		eeprom_write_word_notify((uint16_t*)EEPROM_PRINTER_TYPE, PRINTER_TYPE);
 		break;
 	case(0b11):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_BOTH));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_BOTH));
 		eeprom_write_word_notify((uint16_t*)EEPROM_PRINTER_TYPE, PRINTER_TYPE);
 		eeprom_write_word_notify((uint16_t*)EEPROM_BOARD_TYPE, MOTHERBOARD);
 		break;
@@ -1530,7 +1536,7 @@ void setup()
   }
 
   if (!previous_settings_retrieved) {
-	  lcd_show_fullscreen_message_and_wait_P(_T(MSG_DEFAULT_SETTINGS_LOADED)); //if EEPROM version or printer type was changed, inform user that default setting were loaded
+	  lcd_show_fullscreen_message_and_wait_P(_TX(MSG_DEFAULT_SETTINGS_LOADED)); //if EEPROM version or printer type was changed, inform user that default setting were loaded
 	  Config_StoreSettings();
   }
 
@@ -1545,7 +1551,7 @@ void setup()
           static const uint16_t v3_2_0_4[] PROGMEM = {3, 2, 0, 4};
           if (eeprom_fw_version_older_than_p(v3_2_0_4)) {
               // printer upgraded from FW<3.2.0.4 and requires re-running selftest
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_FORCE_SELFTEST));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FORCE_SELFTEST));
               calibration_status &= ~CALIBRATION_STATUS_SELFTEST;
           }
       }
@@ -1570,20 +1576,20 @@ void setup()
   else {
       if (!calibration_status_get(CALIBRATION_STATUS_SELFTEST)) {
           // aborted or missing wizard: show a single warning
-          lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_CALIBRATION_FLOW));
+          lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FOLLOW_CALIBRATION_FLOW));
       }
       else if (!calibration_status_get(CALIBRATION_STATUS_Z)) {
           // wizard reset after service prep
-          lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_Z_CALIBRATION_FLOW));
+          lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FOLLOW_Z_CALIBRATION_FLOW));
       } else {
           // warn about other important steps individually
 #ifndef SKIP_LIVE_Z_NOTICE // test builds: do not block start-up (and the serial line) on this notice
           if (!calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BABYSTEP_Z_NOT_SET));
 #endif //SKIP_LIVE_Z_NOTICE
 #ifdef THERMAL_MODEL
           if (!calibration_status_get(CALIBRATION_STATUS_THERMAL_MODEL) && thermal_model_enabled())
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_TM_NOT_CAL));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_TM_NOT_CAL));
 #endif //THERMAL_MODEL
       }
   }
@@ -1630,7 +1636,7 @@ void setup()
         if (saved_printing_type == PowerPanic::PRINT_TYPE_HOST) {
           recover_print(0);
         } else {
-          const uint8_t btn = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_RECOVER_PRINT), false);
+          const uint8_t btn = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_RECOVER_PRINT), false);
           if ( btn == LCD_LEFT_BUTTON_CHOICE) {
             recover_print(0);
           } else { // LCD_MIDDLE_BUTTON_CHOICE
@@ -1997,7 +2003,7 @@ static void gcode_M957() {
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
     // the menu the command was started from stays on the screen while homing: replace it
-    lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+    lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_WAIT));
     // home (Z too if it isn't known), lift to 50 mm (room for the sensor on the bed) and go to the
     // bed centre before the sensor is put anywhere: homing Z probes the bed
     gcode_G28(true, true, !axis_known_position[Z_AXIS]);
@@ -2017,7 +2023,7 @@ static void gcode_M957() {
         if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
         uint8_t detail, r;
         do { // a sensor not found (unplugged, loose plug) may be fixed and tried again
-            lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+            lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_WAIT));
             r = res_sweep(axis, 75, amp, true, &detail);
         } while (r == RES_ERR_SENSOR &&
                  lcd_show_multiscreen_message_yes_no_and_wait_P(PSTR("Sensor not found. Try again?"), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
@@ -2662,7 +2668,7 @@ void raise_z_above(float target)
 #ifdef TMC2130
 bool calibrate_z_auto()
 {
-	//lcd_display_message_fullscreen_P(_T(MSG_CALIBRATE_Z_AUTO));
+	//lcd_display_message_fullscreen_P(_TX(MSG_CALIBRATE_Z_AUTO));
 	lcd_clear();
 	lcd_puts_at_P(0, 1, _T(MSG_CALIBRATE_Z_AUTO));
 	bool endstops_enabled = enable_endstops(true);
@@ -3484,14 +3490,14 @@ static void gcode_G80()
     if (mesh_point != MESH_NUM_X_POINTS * MESH_NUM_Y_POINTS) {
         if (g80_fail_cnt++ >= 1) {
             print_stop();
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_MBL_FAILED));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_MBL_FAILED));
             lcd_z_calibration_prompt(false);
             goto exit;
         }
         Sound_MakeSound(e_SOUND_TYPE_StandardAlert);
         bool bState;
         do   {                             // repeat until Z-leveling o.k.
-            lcd_display_message_fullscreen_P(_T(MSG_ZLEVELING_ENFORCED));
+            lcd_display_message_fullscreen_P(_TX(MSG_ZLEVELING_ENFORCED));
 #ifdef TMC2130
             lcd_wait_for_click_delay(MSG_BED_LEVELING_FAILED_TIMEOUT);
             calibrate_z_auto();           // Z-leveling (X-assembly stay up!!!)
@@ -3650,7 +3656,7 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 	// Home in the XY plane.
 	//set_destination_to_current();
 	int l_feedmultiply = setup_for_endstop_move();
-	lcd_display_message_fullscreen_P(_T(MSG_AUTO_HOME));
+	lcd_display_message_fullscreen_P(_TX(MSG_AUTO_HOME));
   raise_z_above(MESH_HOME_Z_SEARCH);
 	home_xy();
 
@@ -3668,14 +3674,14 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 	if (lcd_calibrate_z_end_stop_manual(onlyZ))
 	{
 #endif //TMC2130
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CONFIRM_NOZZLE_CLEAN));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CONFIRM_NOZZLE_CLEAN));
 		if(onlyZ){
 			prompt_steel_sheet_on_bed(true);
-			lcd_display_message_fullscreen_P(_T(MSG_MEASURE_BED_REFERENCE_HEIGHT_LINE1));
+			lcd_display_message_fullscreen_P(_TX(MSG_MEASURE_BED_REFERENCE_HEIGHT_LINE1));
 			lcd_puts_at_P(0,3,_n("1/9"));
 		}else{
-			//lcd_show_fullscreen_message_and_wait_P(_T(MSG_PAPER));
-			lcd_display_message_fullscreen_P(_T(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
+			//lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PAPER));
+			lcd_display_message_fullscreen_P(_TX(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
 			lcd_puts_at_P(0,3,_n("1/4"));
 		}
 
@@ -3690,9 +3696,9 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 		{
 			KEEPALIVE_STATE(PAUSED_FOR_USER);
 			prompt_steel_sheet_on_bed(false);
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_PAPER));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PAPER));
 			KEEPALIVE_STATE(IN_HANDLER);
-			lcd_display_message_fullscreen_P(_T(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
+			lcd_display_message_fullscreen_P(_TX(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
 			lcd_puts_at_P(0,3,_n("1/4"));
 		}
 
@@ -3781,7 +3787,7 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 					// Calibration valid, the machine should be able to print. Advise the user to run the V2Calibration.gcode.
 					calibration_status_set(CALIBRATION_STATUS_XYZ | CALIBRATION_STATUS_Z);
 					if (!eeprom_read_byte((uint8_t*)EEPROM_WIZARD_ACTIVE))
-						lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+						lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BABYSTEP_Z_NOT_SET));
 					final_result = true;
 				}
 			}
@@ -3965,7 +3971,7 @@ static void gcode_M600(const bool automatic, const float x_position, const float
         {
             KEEPALIVE_STATE(PAUSED_FOR_USER);
             uint8_t choice =
-                lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_UNLOAD_SUCCESSFUL), false, LCD_LEFT_BUTTON_CHOICE);
+                lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_UNLOAD_SUCCESSFUL), false, LCD_LEFT_BUTTON_CHOICE);
             lcd_update_enable(false);
             if (choice == LCD_MIDDLE_BUTTON_CHOICE) {
                 lcd_clear();
@@ -3973,7 +3979,7 @@ static void gcode_M600(const bool automatic, const float x_position, const float
                 current_position[X_AXIS] = 100;
                 plan_buffer_line_curposXYZE(FILAMENTCHANGE_XYFEED);
                 st_synchronize();
-                lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHECK_IDLER));
+                lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHECK_IDLER));
             }
             M600_load_filament(filament_name);
         }
@@ -5126,7 +5132,7 @@ void process_commands()
         if (!calibration_status_get(CALIBRATION_STATUS_XYZ)) {
             //we need to know accurate position of first calibration point
             //if xyz calibration was not performed yet, interrupt temperature calibration and inform user that xyz cal. is needed
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_RUN_XYZ));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RUN_XYZ));
             break;
         }
 
@@ -5139,8 +5145,8 @@ void process_commands()
             enquecommand_front_P(G28W);
             break;
         }
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_TEMP_CAL_WARNING));
-        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_STEEL_SHEET_CHECK), false);
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_TEMP_CAL_WARNING));
+        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_STEEL_SHEET_CHECK), false);
 
         if (result == LCD_LEFT_BUTTON_CHOICE)
         {
@@ -5150,7 +5156,7 @@ void process_commands()
             current_position[Y_AXIS] = 180;
             plan_buffer_line_curposXYZE(3000 / 60);
             st_synchronize();
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_REMOVE_STEEL_SHEET));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_REMOVE_STEEL_SHEET));
             current_position[Y_AXIS] = pgm_read_float(bed_ref_points_4 + 1);
             current_position[X_AXIS] = pgm_read_float(bed_ref_points_4);
             plan_buffer_line_curposXYZE(3000 / 60);
@@ -5362,7 +5368,7 @@ void process_commands()
 			disable_z();
 			disable_e0();
 			setTargetBed(0); //set bed target temperature back to 0
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_PINDA_CALIBRATION_DONE));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PINDA_CALIBRATION_DONE));
 		eeprom_update_byte_notify((unsigned char *)EEPROM_TEMP_CAL_ACTIVE, 1);
 		lcd_update_enable(true);
 		lcd_update(2);
@@ -9948,7 +9954,7 @@ static void handleSafetyTimer()
     else if (safetyTimer.expired(farm_mode?FARM_DEFAULT_SAFETYTIMER_TIME_ms:safetytimer_inactive_time))
     {
         disable_heater();
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_BED_HEATING_SAFETY_DISABLED));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BED_HEATING_SAFETY_DISABLED));
         lcd_return_to_status();
     }
 }
@@ -11438,7 +11444,7 @@ void M600_wait_for_user() {
 
 		unsigned long waiting_start_time = _millis();
 		uint8_t wait_for_user_state = 0;
-		lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_UNLOAD));
+		lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_UNLOAD));
 
 		while (!(wait_for_user_state == 0 && lcd_clicked())){
 			manage_heater();
@@ -11450,7 +11456,7 @@ void M600_wait_for_user() {
 				delay_keep_alive(4);
 
 				if (_millis() > waiting_start_time + (unsigned long)M600_TIMEOUT * 1000) {
-					lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_PREHEAT));
+					lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_PREHEAT));
 					wait_for_user_state = 1;
 					setTargetHotend(0);
 					st_synchronize();
@@ -11468,7 +11474,7 @@ void M600_wait_for_user() {
 				break;
 			case 2: //waiting for nozzle to reach target temperature
 				if (fabs(degTargetHotend(active_extruder) - degHotend(active_extruder)) < TEMP_HYSTERESIS) {
-					lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_UNLOAD));
+					lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_UNLOAD));
 					waiting_start_time = _millis();
 					wait_for_user_state = 0;
 				} else {

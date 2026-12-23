@@ -192,7 +192,7 @@ static uint8_t ReportErrorHookMonitor(uint8_t ei) {
         || (!two_choices && choice_selected == LCD_RIGHT_BUTTON_CHOICE)) // Three choices and right most button selected
     {
         // 'More' show error description
-        lcd_show_fullscreen_message_and_wait_P(_T(PrusaErrorDesc(ei)));
+        lcd_show_fullscreen_message_and_wait_P(_TX(PrusaErrorDesc(ei)));
         ret = 1;
     } else if(choice_selected == LCD_MIDDLE_BUTTON_CHOICE) {
         SetButtonResponse((ButtonOperations)button_op_right);
@@ -394,7 +394,7 @@ void FullScreenMsgLoad(uint8_t slot){
 }
 
 void FullScreenMsgRestoringTemperature(){
-    lcd_display_message_fullscreen_P(_T(MSG_MMU_RESTORE_TEMP));
+    lcd_display_message_fullscreen_P(_TX(MSG_MMU_RESTORE_TEMP));
 }
 
 void ScreenUpdateEnable(){

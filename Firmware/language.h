@@ -21,6 +21,7 @@
 #define ISTR(s) (s) // declare a translatable string
 #define _i(s) _I(s) // declare a translatable string and return the translated form
 #define _T(s) (s)   // return translated string from reference
+#define _TX(s) (s)  // translated string for the full-screen message functions only (see below)
 #define _O(s) (s)   // return original (untranslated) string from reference
 #else //(LANG_MODE == 0)
 // section .loc_sec (originaly .progmem0) will be used for localized translated strings
@@ -33,6 +34,11 @@
 #define ISTR(s) "\xff\xff" s
 #define _i(s) lang_get_translation(_I(s))
 #define _T(s) lang_get_translation(s)
+// Translated string for the full-screen message functions only (lcd_display_message_fullscreen_P
+// and the lcd_show_*_message_*_P functions): on a printer with external flash the result can be a
+// pointer at or above LANG_XVP_BASE, which only lang_rd_byte() can read. Messages read only through
+// _TX() keep their translations in the external flash (lang/lang-xflash-list.py).
+#define _TX(s) lang_get_translation_x(s)
 #define _O(s) (s + 2)
 #endif //(LANG_MODE == 0)
 
@@ -139,10 +145,24 @@ extern "C" {
 extern uint8_t lang_selected;
 
 #if (LANG_MODE != 0)
+#ifdef XFLASH
+extern const char _SEC_LANG[LANG_SIZE_RESERVED_XFLASH];
+#else
 extern const char _SEC_LANG[LANG_SIZE_RESERVED];
+#endif
 extern const char* lang_get_translation(const char* s);
+extern const char* lang_get_translation_x(const char* s);
 #define _SEC_LANG_TABLE ((uint16_t)&_SEC_LANG)
 #endif //(LANG_MODE != 0)
+
+/** @brief Pointers from lang_get_translation_x() at or above this address are text in the external
+ *  flash: offset from the start of the selected catalog's external part. lang/lang-map.py checks that
+ *  no data in the internal flash lies there. */
+#define LANG_XVP_BASE 0xC000u
+/** @brief reads a byte of external flash text (pointer >= LANG_XVP_BASE) */
+extern char lang_xfl_rd(const char* p);
+/** @brief size of the part of the catalog at addr in external flash that is copied to the internal flash */
+extern uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header);
 
 /** @brief selects language, eeprom is updated in case of success */
 extern uint8_t lang_select(uint8_t lang);

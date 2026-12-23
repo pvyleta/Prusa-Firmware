@@ -111,7 +111,7 @@ GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083
 ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
         enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
 MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily')
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
@@ -160,6 +160,11 @@ RUNS = {
     'stock_namecus': ('stock', 'name_custom.txt', []),
     'stock_namepro': ('stock', 'name_pro.txt', []),
     'stock_namestock': ('stock', 'name_stock.txt', []),
+    # the daily build with all languages (--dailylang: its MK3S_lang_base): long messages are read from the
+    # external flash (_TX, lang-build.py --xflash); Czech preinstalled as the bootloader copies it (LANG_HEX)
+    'dailylang_cs': ('dailylang', 'lang_cs.txt', []),
+    'dailylang_csnox': ('dailylang', 'lang_cs_noxflash.txt', []),
+    'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
     'stock_acccap': ('stock', 'accel_cap.txt', []),
@@ -194,6 +199,8 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
+# dailylang runs: (language copied to the internal flash, or None for English; catalogs in the external flash)
+LANG_HEX = {'dailylang_cs': ('cs', True), 'dailylang_csnox': ('cs', False), 'dailylang_en': (None, True)}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
@@ -207,7 +214,7 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
-for b in ('stock',) + VARIANTS:
+for b in ('stock',) + VARIANTS[:-1]:  # not dailylang: its runs are the language ones
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
 for b in ('stock', 'fineharm', 'eventharm'):
     RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
@@ -320,6 +327,15 @@ def run1(name, hexes, mk404):
     else:
         # a raw MK404 script; the setup G-code goes in right after the wizard is skipped
         subprocess.run(['rm', '-rf', d]); os.makedirs(d)
+        if name in LANG_HEX:
+            lang, xfl = LANG_HEX[name]
+            bd = os.path.dirname(hexf)
+            hexf = os.path.join(d, 'fw.hex')
+            cat = os.path.join(bd, 'lang', 'MK3S_%s.bin' % (lang or 'cs'))
+            cat_hex = os.path.join(bd, 'lang', 'MK3S_cat.hex') if xfl else os.devnull
+            subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lang_preinstall.py'),
+                            tool('nm'), os.path.join(bd, 'MK3S_lang_base'), os.path.join(bd, 'MK3S_lang_patch.bin'),
+                            cat if lang else '', cat_hex, hexf], check=True, stdout=subprocess.DEVNULL)
         if test in SCRIPTS:
             lines = SCRIPTS[test](d, mk404)
         else:
@@ -428,6 +444,7 @@ def main():
         runs = shard(runs, k, n, a.jobs)
         print('part %d of %d: %s' % (k, n, ' '.join(runs)), flush=True)
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
+    if 'dailylang' in elfs: hexes['dailylang'] = elfs['dailylang']  # made per run (LANG_HEX)
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
     # --- size and static RAM ---
@@ -460,7 +477,7 @@ def main():
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot'))
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot') or n in LANG_HEX)
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -1235,6 +1252,17 @@ def main():
         t = log('daily_calib')
         check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # All languages in the daily build: menus from the copied part of the catalog, full-screen messages
+    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before;
+    # English when the external flash has no matching catalog, and with English selected
+    for n, what in (('dailylang_cs', 'Czech menu; Czech nozzle warning from the external flash, rows as wrapped'),
+                    ('dailylang_csnox', 'Czech menu; English nozzle warning without the catalogs in the external flash'),
+                    ('dailylang_en', 'English menu and nozzle warning')):
+        if n in runs:
+            t = log(n)
+            check('lang', what, 'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # --- stack ---
     for b in elfs:

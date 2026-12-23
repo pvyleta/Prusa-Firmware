@@ -217,7 +217,7 @@ bool show_upgrade_dialog_if_version_newer(const char *version_string)
         return false;
 
     if (upgrade) {
-        lcd_display_message_fullscreen_P(_T(MSG_NEW_FIRMWARE_AVAILABLE));
+        lcd_display_message_fullscreen_P(_TX(MSG_NEW_FIRMWARE_AVAILABLE));
         lcd_puts_at_P(0, 2, PSTR(""));
         for (const char *c = version_string; ! is_whitespace_or_nl_or_eol(*c); ++ c)
             lcd_putc(*c);
@@ -299,8 +299,8 @@ void nozzle_diameter_check(uint16_t nDiameter) {
     // SERIAL_ECHOLN((float)(nDiameter/1000.0));
 
     render_M862_warnings(
-        _T(MSG_NOZZLE_DIFFERS_CONTINUE)
-        ,_T(MSG_NOZZLE_DIFFERS_CANCELLED)
+        _TX(MSG_NOZZLE_DIFFERS_CONTINUE)
+        ,_TX(MSG_NOZZLE_DIFFERS_CANCELLED)
         ,(uint8_t)oCheckMode
     );
 
@@ -322,8 +322,8 @@ void printer_model_check(uint16_t nPrinterModel, uint16_t actualPrinterModel) {
     // SERIAL_ECHOPGM("expected: ");
     // SERIAL_ECHOLN(nPrinterModel);
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_PRINTER_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_PRINTER_CANCELLED)
+        _TX(MSG_GCODE_DIFF_PRINTER_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_PRINTER_CANCELLED)
         ,(uint8_t)oCheckModel
     );
 }
@@ -373,8 +373,8 @@ void fw_version_check(const char *pVersion) {
 */
 
     render_M862_warnings(
-        _T(MSG_GCODE_NEWER_FIRMWARE_CONTINUE)
-        ,_T(MSG_GCODE_NEWER_FIRMWARE_CANCELLED)
+        _TX(MSG_GCODE_NEWER_FIRMWARE_CONTINUE)
+        ,_TX(MSG_GCODE_NEWER_FIRMWARE_CANCELLED)
         ,(uint8_t)oCheckVersion
     );
 }
@@ -394,8 +394,8 @@ bool filament_presence_check() {
         }
 
         render_M862_warnings(
-            _T(MSG_MISSING_FILAMENT)
-            ,_T(MSG_MISSING_FILAMENT) //Identical messages
+            _TX(MSG_MISSING_FILAMENT)
+            ,_TX(MSG_MISSING_FILAMENT) //Identical messages
             ,(uint8_t)oCheckFilament
         );
 
@@ -423,8 +423,8 @@ void gcode_level_check(uint16_t nGcodeLevel) {
     // SERIAL_ECHOLN(nGcodeLevel);
 
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_CANCELLED)
+        _TX(MSG_GCODE_DIFF_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_CANCELLED)
         ,(uint8_t)oCheckGcode
     );
 }
@@ -454,8 +454,8 @@ void printer_smodel_check(const char *pStrPos, const char *actualPrinterSModel) 
     }
 
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_PRINTER_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_PRINTER_CANCELLED)
+        _TX(MSG_GCODE_DIFF_PRINTER_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_PRINTER_CANCELLED)
         ,(uint8_t)oCheckModel
     );
 }
