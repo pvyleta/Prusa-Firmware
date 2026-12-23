@@ -1337,6 +1337,9 @@ void setup()
     if (!xflash_success)
         xflash_err_msg();
 
+    // Before anything shows a translated text (kill message, sorting of the SD card) and after factory_reset()
+    bool lang_ok = lang_init();
+
     // report kill() events
     fw_kill_init();
 
@@ -1361,9 +1364,6 @@ void setup()
 
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
-
-	// Before the SD card is mounted: sorting its files shows texts.
-	bool lang_ok = lang_init();
 
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().

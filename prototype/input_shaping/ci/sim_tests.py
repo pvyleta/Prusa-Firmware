@@ -186,6 +186,7 @@ RUNS = {
     'dailylang_stale_pp': ('dailylang', 'lang_stale_pp.txt', []),
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
     'dailylang_none': ('dailylang', 'lang_none.txt', []),
+    'dailylang_kill': ('dailylang', 'lang_kill.txt', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
@@ -227,7 +228,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -547,6 +548,9 @@ def main():
         m = re.search(r'^([0-9a-f]+) \w __heap_start$', nm, re.M)
         heap[b] = int(m.group(1), 16) & 0xFFFF if m else 0x200 + ram
         symbols[b] = {n: '%04x' % (int(v, 16) & 0xFFFF) for v, n in re.findall(r'^([0-9a-f]+) [BbDd] (\w+)$', nm, re.M)}
+        m = re.search(r'^([0-9a-f]+) \w MSG_BED_LEVELING_FAILED_POINT_LOW$', nm, re.M)
+        if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
+            symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         check('size', '%s flash <= %d B' % (b, FLASH_LIMIT), flash <= FLASH_LIMIT,
               'flash %d B (%d B free), static RAM %d B' % (flash, FLASH_LIMIT - flash, ram))
         sym, saves = isr_saves(e)
@@ -1428,6 +1432,7 @@ def main():
                     ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; the language menu only leads back'),
                     ('dailylang_stale_pp', 'the same with a print to recover: no note at the start, the note with Yes/No instead of the recovery question'),
                     ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
+                    ('dailylang_kill', 'start after a kill(): its message is shown, not the note about the texts'),
                     ('dailylang_none', 'no language data: note, then the printer works')):
         if n in runs:
             t = log(n)

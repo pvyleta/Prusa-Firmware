@@ -1146,7 +1146,7 @@ static void lcd_menu_fails_stats_mmu()
 }
 
 static void mmu_fails_line(const char *text, uint16_t count) {
-    lcd_printf_P(PSTR("\n %-16.16s%-3d"), _TR(text), clamp999(count));
+    lcd_printf_P(PSTR("\n %-16.16s%-3d"), txt_ram(text), clamp999(count));
 }
 
 static void mmu_fails_stats(const char *title, uint16_t fails, uint16_t loadFails) {
