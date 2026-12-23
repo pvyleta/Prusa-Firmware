@@ -68,9 +68,9 @@
                                       // 16 Languages max. per group including stock
 
 // Printers with external flash (Einsy): the selected language is copied from the external flash into
-// this area, except the full-screen messages, which are read from the external flash (_TX in
-// language.h). Sized to the largest copied part of all languages (2026-12: 7.6 KB with the MMU,
-// 4.0 KB without); the build fails when a language does not fit (lang-build.py --max-copy) and says
+// this area, English too, except the full-screen messages, which are read from the external flash (_TX
+// in language.h). Sized to the largest copied part of all languages (2026-12: 7.9 KB with the MMU,
+// 4,013 B without); the build fails when a language does not fit (lang-build.py --max-copy) and says
 // how much it needs. CMake sets it (LANG_MAX_SIZE_XFLASH in CMakeLists.txt); the values here are the fallback.
 #ifndef LANG_SIZE_RESERVED_XFLASH
 #ifdef MMU_SUPPORT_DISABLED

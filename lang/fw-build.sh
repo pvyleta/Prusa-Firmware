@@ -76,77 +76,30 @@ else
 fi
 
 if [ "$has_xflash" = 1 ]; then
-    # Build the final hex file with XFLASH support (catalogs appended to a single hex file)
-    OUTHEX="${INTLHEX}.hex"
-
-    color 4 "assembling final firmware image" >&2
-    "$OBJCOPY" -I binary -O ihex "$BIN" "$OUTHEX"
-    truncate -s0 "$TMPDIR/lang.bin"
-    individual_lang_reserved_hex=$(grep --max-count=1 "^#define LANG_SIZE_RESERVED *" $SRCDIR/Firmware/config.h|sed -e's/  */ /g'|cut -d ' ' -f3|cut -d 'x' -f2)
-    individual_lang_reserved=$((16#$individual_lang_reserved_hex))
-    for lang in $LANGUAGES; do
-        cat "$TMPDIR/lang_$lang.bin" >> "$TMPDIR/lang.bin"
-        lang_size=$(stat -c '%s' "$TMPDIR/lang_$lang.bin")
-        lang_size_pad=$(( ($lang_size+256-1) / 256 * 256 ))
-        lang_free=$(($individual_lang_reserved - $lang_size))
-        echo >&2
-        echo -n "  size usage" >&2
-        [ $lang_size -gt $individual_lang_reserved ] && c=1 || c=2
-        color $c " $lang $lang_size_pad ($lang_size)" >&2
-        echo -n "  reserved size " >&2
-        color 2 "$individual_lang_reserved" >&2
-        echo -n "     free bytes " >&2
-        color 2 "$lang_free" >&2
-    if [ $lang_size_pad -gt $individual_lang_reserved ]; then
-        color 1 "NG! - language $lang data too large" >&2
-        finish 1
-    fi
-    done
-    "$OBJCOPY" -I binary -O ihex "$TMPDIR/lang.bin" "$TMPDIR/lang.hex"
-    cat "$TMPDIR/lang.hex" >> "$OUTHEX"
-
-    # Check that the language data doesn't exceed the reserved XFLASH space
-    lang_size=$(stat -c '%s' "$TMPDIR/lang.bin")
-    lang_size_pad=$(( ($lang_size+4096-1) / 4096 * 4096 ))
-
-    # TODO: hard-coded! get value by preprocessing LANG_SIZE from xflash_layout.h!
-    lang_reserved=249856
-
-    echo >&2
-    echo -n "  total size usage: " >&2
-    [ $lang_size_pad -gt $lang_reserved ] && c=1 || c=2
-    color $c "$lang_size_pad ($lang_size)" >&2
-    echo -n "     reserved size: " >&2
-    color 2 "$lang_reserved" >&2
-    if [ $lang_size_pad -gt $lang_reserved ]; then
-        color 1 "NG! - language data too large" >&2
-        finish 1
-    fi
-
-    echo -n "  multilanguage fw: " >&2
-    color 2 "$OUTHEX" >&2
-else
-    # Build one hex file for each secondary language
-    color 4 "assembling final firmware images" >&2
-    echo >&2
-    echo -n "  maximum size: " >&2
-    color 2 "$(( $maxsize ))" >&2
-
-    for lang in $LANGUAGES; do
-        OUTHEX="${INTLHEX}-en_${lang}.hex"
-        catfile="$TMPDIR/lang_$lang.bin"
-        bintmp="$TMPDIR/fw-en_$lang.bin"
-
-        # patch the secondary language table
-        cp "$BIN" "$bintmp"
-        ./lang-patchsec.py "$INOELF" "$catfile" "$bintmp"
-        "$OBJCOPY" -I binary -O ihex "$bintmp" "$OUTHEX"
-
-        # print some stats
-        catsize=$(stat -c '%s' "$catfile")
-        echo -n "  $lang: " >&2
-        color 2 "$(printf "%5d %s" "$catsize" "$OUTHEX")" >&2
-    done
+    color 1 "printers with external flash: build the MULTILANG target with CMake instead" >&2
+    finish 1
 fi
+
+# Build one hex file for each secondary language
+color 4 "assembling final firmware images" >&2
+echo >&2
+echo -n "  maximum size: " >&2
+color 2 "$(( $maxsize ))" >&2
+
+for lang in $LANGUAGES; do
+    OUTHEX="${INTLHEX}-en_${lang}.hex"
+    catfile="$TMPDIR/lang_$lang.bin"
+    bintmp="$TMPDIR/fw-en_$lang.bin"
+
+    # patch the secondary language table
+    cp "$BIN" "$bintmp"
+    ./lang-patchsec.py "$INOELF" "$catfile" "$bintmp"
+    "$OBJCOPY" -I binary -O ihex "$bintmp" "$OUTHEX"
+
+    # print some stats
+    catsize=$(stat -c '%s' "$catfile")
+    echo -n "  $lang: " >&2
+    color 2 "$(printf "%5d %s" "$catsize" "$OUTHEX")" >&2
+done
 
 finish 0

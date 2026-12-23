@@ -6,7 +6,7 @@ import struct
 import sys
 import zlib
 
-from lib.io import warn, fatal
+from lib.io import warn, fatal, LANG_EXT_BASE, LANG_EXT_ALIGN
 
 
 def warn_sym(name, start, size, msg):
@@ -19,6 +19,16 @@ def get_lang_symbols(elf, symtab):
     pri_end = symtab.get_symbol_by_name("__loc_pri_end")[0].entry.st_value
     text_data = elf.get_section_by_name('.text').data()
 
+    # texts that are not in the firmware image (printers with external flash, PROGMEM_I1 in
+    # Firmware/language.h): in a section of their own, which only gives them addresses
+    ext_index = elf.get_section_index('.loc_ext')
+    ext_data = b''
+    if ext_index is not None:
+        ext_sec = elf.get_section(ext_index)
+        ext_data = ext_sec.data()
+        if ext_data and ext_sec['sh_addr'] != LANG_EXT_BASE:
+            fatal(f'section .loc_ext at 0x{ext_sec["sh_addr"]:x} instead of 0x{LANG_EXT_BASE:x}')
+
     # extract translatable symbols
     syms = []
     sym_id = 0
@@ -26,8 +36,14 @@ def get_lang_symbols(elf, symtab):
         sym_start = sym.entry.st_value
         sym_size = sym.entry.st_size
         sym_end = sym_start + sym_size
-        if sym_start >= pri_start and sym_end <= pri_end and sym_size > 0:
-            data = text_data[sym_start:sym_end]
+        ext = ext_index is not None and sym.entry.st_shndx == ext_index
+        if sym_size > 0 and (ext or (sym_start >= pri_start and sym_end <= pri_end)):
+            if ext:
+                data = ext_data[sym_start - LANG_EXT_BASE:sym_end - LANG_EXT_BASE]
+                if sym_start % LANG_EXT_ALIGN:
+                    fatal(f'{sym.name}: not aligned to {LANG_EXT_ALIGN} bytes')
+            else:
+                data = text_data[sym_start:sym_end]
 
             # perform basic checks on the language section
             if data[0] != 255 or data[1] != 255:
@@ -76,8 +92,9 @@ def patch_binary(path, syms, pri_sym):
 
     # string IDs
     for sym in syms:
-        fw.seek(sym['start'])
-        fw.write(struct.pack("<H", sym['id']))
+        if sym['start'] < LANG_EXT_BASE:
+            fw.seek(sym['start'])
+            fw.write(struct.pack("<H", sym['id']))
 
 
 def check_duplicate_data(syms):
@@ -107,11 +124,12 @@ def main():
     symtab = elf.get_section_by_name('.symtab')
     syms = get_lang_symbols(elf, symtab)
 
-    # pointers at or above LANG_XVP_BASE (Firmware/language.h) mean text in the external flash:
-    # all data in the internal flash must lie below (it precedes the code, which starts at __ctors_start)
+    # pointers at or above LANG_EXT_BASE or LANG_XVP_BASE (Firmware/language.h) mean text in the external
+    # flash: all data in the internal flash must lie below (it precedes the code, which starts at __ctors_start)
+    xflash = any(sym['start'] >= LANG_EXT_BASE for sym in syms)
     ctors = symtab.get_symbol_by_name('__ctors_start')
-    if ctors is not None and ctors[0].entry.st_value >= 0xC000:
-        fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches LANG_XVP_BASE 0xc000')
+    if xflash and ctors[0].entry.st_value >= LANG_EXT_BASE:
+        fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches LANG_EXT_BASE 0x{LANG_EXT_BASE:x}')
     pri_sym = get_sig_sym(symtab, syms)
 
     # do one additional pass to check for symbols containing the same data

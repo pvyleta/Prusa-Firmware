@@ -15,10 +15,11 @@ title: Getting started
 | Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFW_SIZE_OPT=1` | Adds step timing without the 62.5 µs grid. |
 | Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=2` | Adds `M594` tone cancelling. |
 
-The builds with the new stepper fit English only, except with the MMU off (`-DMMU_SUPPORT=OFF -DFARM_MODE=OFF`, as
-in the release build): then `ninja -C build MK3S_MULTILANG` builds all languages into
-`build/build_gen/MK3S/MK3S_MULTILANG.hex`. Its full-screen texts are read from the printer's external flash, which
-PrusaSlicer's firmware updater writes along with the firmware, as for stock multi-language firmware.
+`ninja -C build MK3S_MULTILANG` builds all languages into `build/build_gen/MK3S/MK3S_MULTILANG.hex` (not the "Full"
+build with the MMU on: it only fits in English). All its texts, English too, come from the printer's external flash,
+which PrusaSlicer's firmware updater writes along with the firmware. If the printer shows "Text missing", the external
+flash does not match the firmware: flash the same file again with PrusaSlicer. After flashing the printer speaks
+English and asks for the language again if another one was set.
 Details and what does not combine: [Build options and combinations](build-options.md).
 
 The printer calls itself "Prusa i3 MK3.5ish" (status screen, `M115` `MACHINE_TYPE`). It still starts with

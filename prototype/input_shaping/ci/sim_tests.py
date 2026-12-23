@@ -160,10 +160,14 @@ RUNS = {
     'stock_namecus': ('stock', 'name_custom.txt', []),
     'stock_namepro': ('stock', 'name_pro.txt', []),
     'stock_namestock': ('stock', 'name_stock.txt', []),
-    # the daily build with all languages (--dailylang: its MK3S_lang_base): long messages are read from the
-    # external flash (_TX, lang-build.py --xflash); Czech preinstalled as the bootloader copies it (LANG_HEX)
-    'dailylang_cs': ('dailylang', 'lang_cs.txt', []),
-    'dailylang_csnox': ('dailylang', 'lang_cs_noxflash.txt', []),
+    # the daily build with all languages (--dailylang: its MK3S_lang_base, next to the released MULTILANG hex):
+    # every language, English too, is copied from the external flash to the internal flash, long messages
+    # are read from the external flash (_TX, lang-build.py --xflash). LANG_HEX: with damaged catalogs
+    'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
+    'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
+    'dailylang_stale_set': ('dailylang', 'lang_stale_set.txt', []),
+    'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
+    'dailylang_none': ('dailylang', 'lang_none.txt', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
@@ -199,8 +203,9 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
-# dailylang runs: (language copied to the internal flash, or None for English; catalogs in the external flash)
-LANG_HEX = {'dailylang_cs': ('cs', True), 'dailylang_csnox': ('cs', False), 'dailylang_en': (None, True)}
+# dailylang runs: the hex, None as released, else a kind of lang_hex.py
+LANG_HEX = {'dailylang_en': None, 'dailylang_switch': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_badcs': 'badcs',
+            'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
@@ -234,7 +239,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 55}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -328,14 +333,13 @@ def run1(name, hexes, mk404):
         # a raw MK404 script; the setup G-code goes in right after the wizard is skipped
         subprocess.run(['rm', '-rf', d]); os.makedirs(d)
         if name in LANG_HEX:
-            lang, xfl = LANG_HEX[name]
             bd = os.path.dirname(hexf)
-            hexf = os.path.join(d, 'fw.hex')
-            cat = os.path.join(bd, 'lang', 'MK3S_%s.bin' % (lang or 'cs'))
-            cat_hex = os.path.join(bd, 'lang', 'MK3S_cat.hex') if xfl else os.devnull
-            subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lang_preinstall.py'),
-                            tool('nm'), os.path.join(bd, 'MK3S_lang_base'), os.path.join(bd, 'MK3S_lang_patch.bin'),
-                            cat if lang else '', cat_hex, hexf], check=True, stdout=subprocess.DEVNULL)
+            if LANG_HEX[name] is None:
+                hexf = os.path.abspath(os.path.join(bd, 'MK3S_MULTILANG.hex'))
+            else:
+                hexf = os.path.join(d, 'fw.hex')
+                subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lang_hex.py'),
+                                LANG_HEX[name], bd, hexf], check=True)
         if test in SCRIPTS:
             lines = SCRIPTS[test](d, mk404)
         else:
@@ -346,6 +350,8 @@ def run1(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         cmd = ['timeout', '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
+        if name == 'dailylang_switch':  # the bootloader (next to MK404) writes the language to the internal flash
+            cmd += ['--bootloader-file', os.path.join(os.path.dirname(os.path.abspath(mk404)), 'stk500boot_v2_mega2560.hex')]
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
             cmd += ['-t', 'Power Panic_Power Panic']
@@ -1254,11 +1260,13 @@ def main():
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # All languages in the daily build: menus from the copied part of the catalog, full-screen messages
-    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before;
-    # English when the external flash has no matching catalog, and with English selected
-    for n, what in (('dailylang_cs', 'Czech menu; Czech nozzle warning from the external flash, rows as wrapped'),
-                    ('dailylang_csnox', 'Czech menu; English nozzle warning without the catalogs in the external flash'),
-                    ('dailylang_en', 'English menu and nozzle warning')):
+    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before
+    for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
+                    ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
+                    ('dailylang_stale', 'catalogs of another firmware: English menu, long text "Text missing..."'),
+                    ('dailylang_stale_set', 'the same with another language, then none, set: the menu asks, English is taken'),
+                    ('dailylang_badcs', 'damaged Czech catalog: refused, English stays'),
+                    ('dailylang_none', 'no language data: "Text missing...", then the printer works')):
         if n in runs:
             t = log(n)
             check('lang', what, 'Script FINISHED' in t and 'TIMED OUT' not in t,

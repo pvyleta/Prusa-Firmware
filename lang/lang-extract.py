@@ -134,8 +134,8 @@ def extract_file(path, catalog, warn_skipped=False):
             sm = regex.search(r'\b PROGMEM_(\S+) \s*=\s* ISTR $', lineup_def, regex.M|regex.X)
             if sm is None:
                 line_warning(path, line, 'ISTR not used in an assignment')
-            elif sm.group(1) != 'I1':
-                line_warning(path, line, 'ISTR not used with PROGMEM_I1')
+            elif sm.group(1) not in ('I1', 'IB', 'IM'):
+                line_warning(path, line, 'ISTR not used with PROGMEM_I1/IB/IM')
 
         # append the translation to the catalog
         pos = [(path, line)]

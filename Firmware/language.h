@@ -5,6 +5,7 @@
 
 
 #include "config.h"
+#include "pins.h" // XFLASH
 #include "macros.h"
 #include <inttypes.h>
 #ifdef DEBUG_SEC_LANG
@@ -16,6 +17,7 @@
 #if (LANG_MODE == 0) //primary language only
 #define PROGMEM_I2 __attribute__((section(".progmem0")))
 #define PROGMEM_I1 __attribute__((section(".progmem1")))
+#define PROGMEM_IB PROGMEM_I1
 #define PROGMEM_N1 __attribute__((section(".progmem2")))
 #define _I(s) (__extension__({static const char __c[] PROGMEM_I1 = s; &__c[0];}))
 #define ISTR(s) (s) // declare a translatable string
@@ -27,7 +29,20 @@
 // section .loc_sec (originaly .progmem0) will be used for localized translated strings
 #define PROGMEM_I2 __attribute__((section(".loc_sec")))
 // section .loc_pri (originaly .progmem1) will be used for localized strings in english
-#define PROGMEM_I1 __attribute__((section(".loc_pri")))
+#define PROGMEM_IB __attribute__((section(".loc_pri")))
+#ifdef XFLASH
+#ifndef CMAKE_CONTROL
+#error "The multi-language build needs CMake (the texts go into the external flash). Set LANG_MODE to 0 for English only."
+#endif
+// Printers with external flash: English is a catalog like the other languages. Section .loc_ext
+// (cmake/lang_ext.ld) gives the English texts addresses from LANG_EXT_BASE on, but is not part of the
+// firmware image: only lang_get_translation() and lang_get_translation_x() can use such a pointer.
+// Texts that must work without a catalog (language selection, errors) or that are printed in English
+// to the serial line (_O) are declared with PROGMEM_IB and stay in the internal flash.
+#define PROGMEM_I1 __attribute__((section(".loc_ext"), aligned(LANG_EXT_ALIGN)))
+#else //XFLASH
+#define PROGMEM_I1 PROGMEM_IB
+#endif //XFLASH
 // section .noloc (originaly progmem2) will be used for not localized strings in english
 #define PROGMEM_N1 __attribute__((section(".noloc")))
 #define _I(s) (__extension__({static const char __c[] PROGMEM_I1 = "\xff\xff" s; &__c[0];}))
@@ -36,10 +51,10 @@
 #define _T(s) lang_get_translation(s)
 // Translated string for the full-screen message functions only (lcd_display_message_fullscreen_P
 // and the lcd_show_*_message_*_P functions): on a printer with external flash the result can be a
-// pointer at or above LANG_XVP_BASE, which only lang_rd_byte() can read. Messages read only through
+// pointer at or above LANG_XVP_BASE, which only lang_xfl_rd() can read. Messages read only through
 // _TX() keep their translations in the external flash (lang/lang-xflash-list.py).
 #define _TX(s) lang_get_translation_x(s)
-#define _O(s) (s + 2)
+#define _O(s) (s + 2) // PROGMEM_IB strings only (checked by lang/lang-xflash-list.py)
 #endif //(LANG_MODE == 0)
 
 #define _N(s) (__extension__({static const char __c[] PROGMEM_N1 = s; &__c[0];}))
@@ -159,15 +174,26 @@ extern const char* lang_get_translation_x(const char* s);
  *  flash: offset from the start of the selected catalog's external part. lang/lang-map.py checks that
  *  no data in the internal flash lies there. */
 #define LANG_XVP_BASE 0xC000u
+/** @brief Addresses of the English texts that are only in the catalogs (PROGMEM_I1) start here. All data
+ *  in the internal flash lies below (checked by lang/lang-map.py). Every text starts at a multiple of
+ *  LANG_EXT_ALIGN; the catalogs have an index to find its id (lang_ext_index_t in language.c). Same
+ *  values in lang/lib/io.py. */
+#define LANG_EXT_BASE 0x8000u
+#define LANG_EXT_ALIGN 16
 /** @brief reads a byte of external flash text (pointer >= LANG_XVP_BASE) */
 extern char lang_xfl_rd(const char* p);
 /** @brief size of the part of the catalog at addr in external flash that is copied to the internal flash */
 extern uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header);
 
+/** @brief 1 = texts are available (a valid catalog is in the internal flash) */
+extern uint8_t lang_is_loaded(void);
+/** @brief 1 = the catalog of language lang in the external flash can be copied to the internal flash */
+extern uint8_t lang_xfl_check(uint8_t lang);
+/** @brief shown for a text which is not available, and when there is no usable catalog */
+extern const char MSG_LANG_MISSING[];
+
 /** @brief selects language, eeprom is updated in case of success */
 extern uint8_t lang_select(uint8_t lang);
-/** @brief performs checksum test of secondary language data */
-extern uint8_t lang_check(uint16_t addr);
 /** @return total number of languages (primary + all in xflash) */
 extern uint8_t lang_get_count(void);
 /** @brief reads lang table header and offset in xflash or progmem */
