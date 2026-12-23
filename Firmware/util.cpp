@@ -388,7 +388,7 @@ bool filament_presence_check() {
     }
 #endif // MMU_SUPPORT_DISABLED
 
-    if (fsensor.isEnabled() && !fsensor.getFilamentPresent()) {
+    if (fsensor.isReady() && !fsensor.getFilamentPresent()) {
         if (oCheckFilament == ClCheckMode::_None) {
             goto done;
         }

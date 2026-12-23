@@ -162,6 +162,9 @@ RUNS = {
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
     'stock_dbadhex': ('stock', 'dcode_badhex.txt', []),
+    'stock_tmnan': ('stock', 'tm_nan.txt', []),
+    'stock_fserr': ('stock', 'fsensor_error.txt', []),
+    'daily_fserr': ('daily', 'fsensor_error.txt', []),
     'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
     'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
@@ -253,7 +256,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1130,6 +1133,25 @@ def main():
         check('gcode', 'D3 with a bad hex digit writes nothing', ok,
               'EEPROM 0x0f00 %s, %s' % (' -> '.join(d.strip() for d in dumps) or 'no dump',
               'answers M114' if m114 else 'no answer to M114'))
+
+    # --- a NaN in the stored thermal model (issue 203): with NaN in Ta_corr, the warning or the error threshold
+    # M501 must reject the calibration and load the defaults, else the model runs with thresholds that never trip.
+    # A stored calibration without NaN is accepted (no message) ---
+    if 'stock_tmnan' in runs:
+        part = re.split(r'^(valid|NaN in \w+|end)\.?$', log('stock_tmnan'), flags=re.M)
+        got = {k: t.count('TM: stored calibration invalid, resetting') for k, t in zip(part[1::2], part[2::2])}
+        want = {'valid': 0, 'NaN in Ta_corr': 1, 'NaN in W': 1, 'NaN in E': 1, 'end': 0}
+        check('gcode', 'NaN in the stored thermal model: calibration rejected', got == want,
+              'rejected: ' + (', '.join('%s %d' % kv for kv in got.items()) or 'no output'))
+
+    # --- filament sensor in its error state (issue 203; MK404: the 0.4 sensor reads 4.7 V, as when unplugged):
+    # Load and Unload filament must both be in the main menu (Unload was missing) ---
+    for n in ('stock_fserr', 'daily_fserr'):
+        if n in runs:
+            t = log(n)
+            check('gcode', '%s: faulty filament sensor, Load and Unload filament stay in the menu' % n,
+                  'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
     # check (5 C in 20 s) with HOTEND THERMAL RUNAWAY; the nozzle must be cooled first, the rise check must start
