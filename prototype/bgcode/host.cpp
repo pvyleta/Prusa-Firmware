@@ -56,6 +56,9 @@ int main(int argc, char **argv) {
     ram.in = mem;
     ram.nslots = slots;
     for (int i = 0; i < slots; ++i) ram.slot[i] = mem + 512 * (i + 1);
+    static uint8_t obuf[512];
+    ram.out = slots == bgcode::MAX_SLOTS ? obuf : nullptr;
+    ram.out_size = argc > 4 ? atoi(argv[4]) : 512;
     bgcode::Stats st;
     bgcode::Result r = bgcode::convert(ram, g_in.size(), 129, &st);
     fclose(g_out);

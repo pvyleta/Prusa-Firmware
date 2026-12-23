@@ -10,6 +10,12 @@
 #endif
 
 #define BG_INLINE static inline __attribute__((always_inline))
+// Converter state lives in .noinit (after .bss), outside the RAM the firmware glue may lend to the converter.
+#ifdef __AVR__
+#define BG_STATE static __attribute__((noinit))
+#else
+#define BG_STATE static
+#endif
 
 namespace bgcode {
 
@@ -54,15 +60,15 @@ static const uint32_t crc_table[256] PROGMEM = {
 };
 
 // ---- input: ram.in holds file block s_blk; s_ip is the next byte ---------------------------------------
-static const Ram *s_ram;
-static Stats *s_st;
-static uint32_t s_in_size;
-static uint32_t s_blk;        // file block in ram.in, 0xFFFFFFFF = none
-static const uint8_t *s_ip;   // next byte in ram.in
-static const uint8_t *s_iend; // end of valid data in ram.in
-static const uint8_t *s_crc_mark; // bytes before this are in s_crc
-static uint32_t s_crc;
-static bool s_err;
+BG_STATE const Ram *s_ram;
+BG_STATE Stats *s_st;
+BG_STATE uint32_t s_in_size;
+BG_STATE uint32_t s_blk;        // file block in ram.in, 0xFFFFFFFF = none
+BG_STATE const uint8_t *s_ip;   // next byte in ram.in
+BG_STATE const uint8_t *s_iend; // end of valid data in ram.in
+BG_STATE const uint8_t *s_crc_mark; // bytes before this are in s_crc
+BG_STATE uint32_t s_crc;
+BG_STATE bool s_err;
 
 static void crc_update() {
     uint32_t c = s_crc;
@@ -110,12 +116,12 @@ static uint32_t in_u32() { uint32_t v = in_u16(); return v | ((uint32_t)in_u16()
 // ---- MeatPack decode -> text -------------------------------------------------------------------------
 // Port of libbgcode MeatPack::unbinarize(), state is per G-code block like there.
 static const uint16_t TBUF = 64;
-static uint8_t *s_tp, *s_tbuf; // text staging (on the stack of convert())
-static uint8_t s_last;         // last text byte of this block, 0 = none yet
-static bool s_add_space;
-static bool mp_packing, mp_nospace, mp_cmd_active;
-static uint8_t mp_char_buf, mp_cmd_count, mp_full_char_queue;
-static uint16_t s_enc;
+BG_STATE uint8_t *s_tp, *s_tbuf; // text staging (on the stack of convert())
+BG_STATE uint8_t s_last;         // last text byte of this block, 0 = none yet
+BG_STATE bool s_add_space;
+BG_STATE bool mp_packing, mp_nospace, mp_cmd_active;
+BG_STATE uint8_t mp_char_buf, mp_cmd_count, mp_full_char_queue;
+BG_STATE uint16_t s_enc;
 
 static bool text_flush() {
     uint16_t n = s_tp - s_tbuf;
@@ -223,9 +229,9 @@ static void __attribute__((noinline)) mp_byte(uint8_t c) {
 }
 
 // ---- heatshrink -> ring (+ temp file) -> MeatPack -----------------------------------------------------
-static uint32_t s_cleft;   // compressed bytes left in the block
-static uint8_t s_wslot;    // ring slot being written
-static uint16_t s_oblk;    // temp block being written (= complete blocks so far)
+BG_STATE uint32_t s_cleft;   // compressed bytes left in the block
+BG_STATE uint8_t s_wslot;    // ring slot being written
+BG_STATE uint16_t s_oblk;    // temp block being written (= complete blocks so far)
 
 static uint8_t __attribute__((noinline)) fetch_slow() {
     if (!s_cleft) {
@@ -238,8 +244,10 @@ static uint8_t __attribute__((noinline)) fetch_slow() {
 
 // Slot full: write it as temp block s_oblk and move on. Returns the next slot.
 static uint8_t *__attribute__((noinline)) slot_done() {
-    if (!io_tmp_write(s_oblk, s_ram->slot[s_wslot])) s_err = true;
-    ++s_st->tmp_writes;
+    if (s_ram->nslots < MAX_SLOTS) { // with the whole window in RAM no reference reaches the temp file
+        if (!io_tmp_write(s_oblk, s_ram->slot[s_wslot])) s_err = true;
+        ++s_st->tmp_writes;
+    }
     ++s_oblk;
     if (++s_wslot == s_ram->nslots) s_wslot = 0;
     return s_ram->slot[s_wslot];
@@ -363,6 +371,332 @@ static Result decode_block(uint32_t us, uint32_t cs, uint16_t comp, uint16_t enc
     return text_flush() ? OK : ERR_WRITE;
 }
 
+// ---- fast path: whole 4 KB window in RAM (8 slots), heatshrink 12/4 + MeatPackComments --------------
+// Two stages with few live variables each, so they stay in registers: hs_fill() decodes heatshrink into the
+// current 512 B ring slot, then mp_text() turns that slot's MeatPacked bytes into text.
+// The bit reader keeps m = 1 << (8 - bits left) (0 = empty), so 8 bits that straddle two input bytes are
+// one MUL.
+struct Fast {
+    uint32_t rem;        // MeatPacked bytes still to produce in this block
+    uint32_t cleft;      // compressed bytes left (not yet fetched) at s_seg
+    uint32_t opos;       // MeatPacked bytes produced before the current slot
+    const uint8_t *seg, *lim; // input run: s_ip..lim may be fetched, seg = run start (for cleft)
+    uint8_t bits, m;
+    uint8_t wslot;
+    uint8_t pend;        // back-reference bytes still to copy into the next slot
+    uint16_t psrc;       // their ring index
+    // MeatPack / text
+    uint8_t *tp;
+    const char *tbl;
+    uint8_t packing, cmd_active, cmd_count, fq, cbuf, add_space, nl; // nl: 0 block start, 1 '\n', 2 other
+    uint32_t out_n;
+};
+BG_STATE Fast f;
+
+// Next run of compressed input: returns the next byte, sets s_ip/f.seg/f.lim.
+static uint8_t __attribute__((noinline)) fast_refill(const uint8_t *ip) {
+    f.cleft -= (uint16_t)(ip - f.seg);
+    s_ip = ip;
+    if (!f.cleft) {
+        s_err = true;
+        f.seg = f.lim = s_ip;
+        return 0;
+    }
+    if (s_ip == s_iend) {
+        crc_update();
+        if (!in_seek((s_blk + 1) << 9) || s_ip == s_iend) {
+            s_err = true;
+            f.seg = f.lim = s_ip;
+            return 0;
+        }
+    }
+    uint16_t av = s_iend - s_ip;
+    f.seg = s_ip;
+    f.lim = s_ip + (f.cleft < av ? (uint16_t)f.cleft : av);
+    return *s_ip++;
+}
+
+// Fill ring slot f.wslot (from offset 0) with up to 512 decoded bytes. Returns the number produced.
+static uint16_t __attribute__((noinline)) hs_fill() {
+    uint8_t *const *slot = s_ram->slot;
+    uint8_t *const sbase = slot[f.wslot];
+    uint8_t *wp = sbase;
+    uint16_t room = f.rem < 512 ? (uint16_t)f.rem : 512;
+    uint8_t *const wend = sbase + room;
+    const bool last = room == f.rem;
+    const uint16_t opos_lim = f.opos >= 4096 ? 4096 : (uint16_t)f.opos;
+    const uint8_t *ip = s_ip, *lim = f.lim;
+    uint8_t bits = f.bits, m = f.m;
+#define FETCH(x)                                                                                                    \
+    do {                                                                                                            \
+        if (ip != lim) x = *ip++;                                                                                   \
+        else {                                                                                                      \
+            x = fast_refill(ip);                                                                                    \
+            ip = s_ip;                                                                                              \
+            lim = f.lim;                                                                                            \
+            if (s_err) goto out;                                                                                    \
+        }                                                                                                           \
+    } while (0)
+#define GET8(x)                                                                                                     \
+    do {                                                                                                            \
+        if (!m) FETCH(x);                                                                                           \
+        else {                                                                                                      \
+            uint8_t y_;                                                                                             \
+            FETCH(y_);                                                                                              \
+            uint16_t p_ = (uint16_t)y_ * m;                                                                         \
+            x = bits | (uint8_t)(p_ >> 8);                                                                          \
+            bits = (uint8_t)p_;                                                                                     \
+        }                                                                                                           \
+    } while (0)
+    {
+        uint16_t src;
+        uint8_t cnt;
+        if (f.pend) {
+            src = f.psrc;
+            cnt = f.pend;
+            goto copy;
+        }
+        while (wp != wend) {
+            {
+                if (!m) {
+                    FETCH(bits);
+                    m = 1;
+                }
+                uint8_t tag = bits & 0x80;
+                bits <<= 1;
+                m <<= 1;
+                uint8_t a;
+                GET8(a);
+                if (tag) {
+                    *wp++ = a;
+                    continue;
+                }
+                uint8_t b;
+                GET8(b);
+                uint16_t off = (((uint16_t)a << 4) | (b >> 4)) + 1;
+                cnt = (b & 0x0F) + 1;
+                if (off > opos_lim + (uint16_t)(wp - sbase)) {
+                    s_err = true;
+                    goto out;
+                }
+                src = ((((uint16_t)f.wslot << 9) | (uint16_t)(wp - sbase)) - off) & 0x0FFF;
+            }
+        copy:
+            {
+                uint16_t space = wend - wp;
+                uint8_t n = cnt <= space ? cnt : (uint8_t)space;
+                f.pend = last ? 0 : cnt - n; // the block's end cuts a reference short
+                uint8_t sl = src >> 9;
+                const uint8_t *sp = slot[sl] + (src & 511);
+                uint16_t sleft = 512 - (src & 511);
+                f.psrc = (src + n) & 0x0FFF;
+                do {
+                    *wp++ = *sp++;
+                    if (--sleft == 0) {
+                        sl = (sl + 1) & 7;
+                        sp = slot[sl];
+                        sleft = 512;
+                    }
+                } while (--n);
+            }
+            if (f.pend) break;
+        }
+    }
+out:
+#undef GET8
+#undef FETCH
+    s_ip = ip;
+    f.lim = lim;
+    f.bits = bits;
+    f.m = m;
+    return wp - sbase;
+}
+// text classes for libbgcode's space re-insertion
+enum : uint8_t { TC_PLAIN = 0, TC_PARAM, TC_G, TC_NL, TC_SP };
+static const uint8_t tclass[128] PROGMEM = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, TC_NL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    TC_SP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, TC_PARAM /*A*/, 0, TC_PARAM /*C*/, 0, TC_PARAM /*E*/, TC_PARAM /*F*/, TC_G /*G*/, TC_PARAM /*H*/,
+    TC_PARAM /*I*/, TC_PARAM /*J*/, 0, 0, 0, 0, 0, TC_PARAM /*P*/, 0, TC_PARAM /*R*/, TC_PARAM /*S*/, 0, 0, 0,
+    TC_PARAM /*W*/, TC_PARAM /*X*/, TC_PARAM /*Y*/, TC_PARAM /*Z*/, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+static const char mp_tbl_e[16] PROGMEM = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', 'E', '\n', 'G', 'X', 0};
+
+static bool __attribute__((noinline)) out_flush() {
+    if (!io_out_write(s_ram->out, s_ram->out_size)) return false;
+    f.out_n += s_ram->out_size;
+    return true;
+}
+
+// MeatPacked bytes p..end -> text. Fast path: packing on, no command pending; every other case goes through
+// the full port of mp_byte()/mp_rx() below it.
+static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
+    uint8_t *tp = f.tp;
+    uint8_t *const obuf = s_ram->out;
+    uint8_t *const oend = obuf + s_ram->out_size;
+    const char *tbl = f.tbl;
+    uint8_t nl = f.nl, add_space = f.add_space, fq = f.fq, cbuf = f.cbuf;
+    uint8_t slow = !f.packing || f.cmd_active || f.cmd_count;
+#define PUT(c)                                                                                                      \
+    do {                                                                                                            \
+        *tp++ = (c);                                                                                                \
+        if (tp == oend) {                                                                                           \
+            if (!out_flush()) return false;                                                                         \
+            tp = obuf;                                                                                              \
+        }                                                                                                           \
+    } while (0)
+#define TCLASS(c_, k_)                                                                                              \
+    do {                                                                                                            \
+        if (k_ == TC_PLAIN) {                                                                                       \
+            PUT(c_);                                                                                                \
+            nl = 2;                                                                                                 \
+        } else if (k_ == TC_NL) {                                                                                   \
+            add_space = 0;                                                                                          \
+            if (nl != 1) PUT('\n');                                                                                 \
+            nl = 1;                                                                                                 \
+        } else if (k_ == TC_SP) {                                                                                   \
+            add_space = 0;                                                                                          \
+            PUT(' ');                                                                                               \
+            nl = 2;                                                                                                 \
+        } else {                                                                                                    \
+            if (k_ == TC_G && nl != 2) add_space = 1;                                                               \
+            else if (add_space) PUT(' ');                                                                           \
+            PUT(c_);                                                                                                \
+            nl = 2;                                                                                                 \
+        }                                                                                                           \
+    } while (0)
+#define TCHAR(ch)                                                                                                   \
+    do {                                                                                                            \
+        uint8_t cc_ = (ch);                                                                                         \
+        uint8_t kk_ = cc_ < 128 ? pgm_read_byte(&tclass[cc_]) : TC_PLAIN;                                           \
+        TCLASS(cc_, kk_);                                                                                           \
+    } while (0)
+    // one packed nibble (not 0xF): digits and '.' are plain text
+#define NIB(n_)                                                                                                     \
+    do {                                                                                                            \
+        uint8_t nc_ = pgm_read_byte(&tbl[n_]);                                                                      \
+        if (n_ <= 10) {                                                                                             \
+            PUT(nc_);                                                                                               \
+            nl = 2;                                                                                                 \
+        } else {                                                                                                    \
+            uint8_t nk_ = pgm_read_byte(&tclass[nc_]);                                                              \
+            TCLASS(nc_, nk_);                                                                                       \
+        }                                                                                                           \
+    } while (0)
+    while (p != end) {
+        uint8_t c = *p++;
+        if (!slow && c != 0xFF) {
+            if (fq) {
+                TCHAR(c);
+                if (cbuf) {
+                    TCHAR(cbuf);
+                    cbuf = 0;
+                }
+                --fq;
+                continue;
+            }
+            uint8_t lo = c & 0x0F, hi = c >> 4;
+            if (lo == 0x0F) {
+                ++fq;
+                if (hi == 0x0F) ++fq;
+                else cbuf = pgm_read_byte(&tbl[hi]);
+                continue;
+            }
+            NIB(lo);
+            if (lo == 12) continue; // '\n' ends the byte
+            if (hi == 0x0F) ++fq;
+            else NIB(hi);
+            continue;
+        }
+        // 0xFF, commands, packing off: the full state machine
+        if (c == 0xFF) {
+            if (f.cmd_count) {
+                f.cmd_active = 1;
+                f.cmd_count = 0;
+            } else f.cmd_count = 1;
+            slow = 1;
+            continue;
+        }
+        if (f.cmd_active) {
+            if (c == 251) f.packing = 1;
+            else if (c == 250 || c == 249) f.packing = 0;
+            else if (c == 247) tbl = mp_tbl_e;
+            else if (c == 246) tbl = mp_tbl;
+            f.cmd_active = 0;
+            slow = !f.packing;
+            continue;
+        }
+        uint8_t r = c;
+        if (f.cmd_count) {
+            f.cmd_count = 0;
+            r = 0xFF; // the lone 0xFF before c, then c
+            --p;
+        }
+        slow = !f.packing;
+        if (!f.packing) {
+            TCHAR(r);
+        } else if (fq) {
+            TCHAR(r);
+            if (cbuf) {
+                TCHAR(cbuf);
+                cbuf = 0;
+            }
+            --fq;
+        } else if ((r & 0x0F) == 0x0F) {
+            ++fq;
+            if ((r & 0xF0) == 0xF0) ++fq;
+            else cbuf = pgm_read_byte(&tbl[r >> 4]);
+        } else {
+            uint8_t c0 = pgm_read_byte(&tbl[r & 0x0F]);
+            TCHAR(c0);
+            if (c0 != '\n') {
+                if ((r & 0xF0) == 0xF0) ++fq;
+                else TCHAR(pgm_read_byte(&tbl[r >> 4]));
+            }
+        }
+    }
+#undef NIB
+#undef TCHAR
+#undef TCLASS
+#undef PUT
+    f.tp = tp;
+    f.tbl = tbl;
+    f.nl = nl;
+    f.add_space = add_space;
+    f.fq = fq;
+    f.cbuf = cbuf;
+    return true;
+}
+
+static Result decode_fast(uint32_t us, uint32_t cs) {
+    memset(&f, 0, sizeof(f));
+    f.rem = us;
+    f.cleft = cs;
+    f.tbl = mp_tbl;
+    f.tp = s_ram->out;
+    f.seg = s_ip;
+    {
+        uint16_t av = s_iend - s_ip;
+        f.lim = s_ip + (cs < av ? (uint16_t)cs : av);
+    }
+    while (f.rem) {
+        uint16_t n = hs_fill();
+        if (s_err) return ERR_FORMAT;
+        const uint8_t *sb = s_ram->slot[f.wslot];
+        if (!mp_text(sb, sb + n)) return ERR_WRITE;
+        f.rem -= n;
+        f.opos += n;
+        if (n == 512) f.wslot = (f.wslot + 1) & 7;
+    }
+    f.cleft -= (uint16_t)(s_ip - f.seg);
+    s_cleft = f.cleft;
+    uint16_t n = f.tp - s_ram->out;
+    s_st->out_bytes += f.out_n + n;
+    if (n && !io_out_write(s_ram->out, n)) return ERR_WRITE;
+    while (s_cleft) { in_byte(); --s_cleft; }
+    return s_err ? ERR_READ : OK;
+}
 // ---- file walk ----------------------------------------------------------------------------------------
 Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats) {
     s_ram = &ram;
@@ -404,7 +738,9 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
         if (comp != COMP_NONE && comp != COMP_HS_11_4 && comp != COMP_HS_12_4) return ERR_UNSUPPORTED;
         if (enc > ENC_MEATPACK_COMMENTS) return ERR_UNSUPPORTED;
         if (us > (uint32_t)tmp_blocks * 512) return ERR_UNSUPPORTED;
-        Result r = decode_block(us, cs, comp, enc);
+        Result r = ram.out && ram.nslots == 8 && comp == COMP_HS_12_4 && enc == ENC_MEATPACK_COMMENTS
+                       ? decode_fast(us, cs)
+                       : decode_block(us, cs, comp, enc);
         if (r != OK) return r;
         if (cks) {
             crc_update();

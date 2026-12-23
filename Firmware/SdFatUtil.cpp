@@ -44,17 +44,20 @@ int SdFatUtil::FreeRam() {
 }
 #endif  // __arm
 
+// The guard sits above .noinit too (__heap_start = end of .bss and .noinit).
+extern char __heap_start;
+
 void SdFatUtil::set_stack_guard()
 {
 	uint32_t *stack_guard;
 
-	stack_guard = (uint32_t*)(&__bss_end + STACK_GUARD_MARGIN);
+	stack_guard = (uint32_t*)(&__heap_start + STACK_GUARD_MARGIN);
     *stack_guard = STACK_GUARD_TEST_VALUE;
 }
 
 bool SdFatUtil::test_stack_integrity()
 {
-	uint32_t* stack_guard = (uint32_t*)(&__bss_end + STACK_GUARD_MARGIN);
+	uint32_t* stack_guard = (uint32_t*)(&__heap_start + STACK_GUARD_MARGIN);
 	return (*stack_guard == STACK_GUARD_TEST_VALUE);
 }
 

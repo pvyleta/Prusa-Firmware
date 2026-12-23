@@ -20,12 +20,14 @@ enum Result : uint8_t {
     ERR_ABORT,       // io_progress() asked to stop
 };
 
-static const uint8_t MAX_SLOTS = 4;
+static const uint8_t MAX_SLOTS = 8;
 
 struct Ram {
     uint8_t *in;                 // 512 B input buffer
     uint8_t *slot[MAX_SLOTS];    // 512 B ring slots (window = nslots * 512 bytes)
     uint8_t nslots;              // 2..MAX_SLOTS
+    uint8_t *out;                // text buffer for the fast path (8 slots = whole window), or nullptr
+    uint16_t out_size;           // 256 or 512
 };
 
 struct Stats {

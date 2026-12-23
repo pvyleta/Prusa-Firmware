@@ -26,3 +26,19 @@ Files:
 MK404 notes: its default SD image has 512 B clusters, which makes every write a FAT update; use a FAT16
 image with 32 KB clusters like a real card (`mformat -i img -c 64 -T 524288 -h 32 -s 32 ::`).
 ScriptHost::SetTimeoutMs over about 134000 overflows to a short timeout.
+
+## Conversion mode: the whole 4 KB window in RAM (2026-12-23)
+
+When the printer is idle, `M1100` can lend the converter 4.75 KB: it turns the heaters and every interrupt but
+the millisecond timer off, carves 9 x 512 B (input + 8 ring slots) and a 256/512 B text buffer out of `.bss`
+and the free stack, avoiding what the SD code, the timer, serial output and the stack guard still use, and
+restarts the printer when it is done. The converter's own state is in `.noinit` (after `.bss`), so the
+stack guard now sits after `.noinit` (`__heap_start`) and the hex leaves `.noinit` out.
+
+With the whole window, the fast path (`decode_fast`: heatshrink 12/4 into a 512 B slot, then MeatPack ->
+text, each stage with its state in registers) needs no temp file and no back-reference reads.
+
+- CPU (simavr bench, 1 MB text): 192 -> 98 cycles per text byte.
+- MK404, stock build + BGCODE: 1 MB file 43.7 s -> 10.1 s; Benchy (5.4 MB text) 245.5 s -> 54.8 s (input
+  7.5 s, output 13.4 s, decoder ~34 s). Output byte-identical to libbgcode.
+- If the RAM is not there (fewer than 9 slots), it falls back to the 1 KB window with the temp file.

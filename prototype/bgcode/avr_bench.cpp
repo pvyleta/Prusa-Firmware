@@ -12,7 +12,7 @@ struct Mbox {
     uint8_t ok;
 };
 volatile Mbox mbox;
-static uint8_t mem[512 * 5];
+static uint8_t mem[512 * (2 + bgcode::MAX_SLOTS)];
 bgcode::Stats stats;
 volatile uint8_t result;
 volatile uint32_t in_size;
@@ -43,6 +43,8 @@ int main() {
     ram.in = mem;
     ram.nslots = (uint8_t)mbox.arg;
     for (uint8_t i = 0; i < ram.nslots; ++i) ram.slot[i] = mem + 512 * (i + 1);
+    ram.out = ram.nslots == bgcode::MAX_SLOTS ? mem + 512 * (1 + bgcode::MAX_SLOTS) : nullptr;
+    ram.out_size = 512;
     bgcode::Stats st;
     cmd(7, 0, 0, 0); // start timing
     result = bgcode::convert(ram, in_size, 129, &st);
