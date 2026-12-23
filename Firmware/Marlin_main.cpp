@@ -2747,16 +2747,20 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 }
 
 #ifdef TMC2130
-// Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5): two
-// touches in a row must stop within HOMING_TOUCH_DIFF mm, and the motor phase (MSCNT, 1024 = one electrical
-// period) within HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
+// Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5). The motor slips
+// by whole electrical periods before the driver reports the stall (about 3, 1 mm, on an MK3S with 0.9 degree motors),
+// so the counted position of a touch only tells a stall in mid-axis: it must be within HOMING_TOUCH_EARLY mm before
+// and HOMING_TOUCH_LATE mm behind the last touch. The motor phase (MSCNT, 1024 = one electrical period) must be within
+// HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
 // next period. If not, it touches again, up to HOMING_TOUCHES_MAX times. A motor stalls at one of two or three
 // spots one full step (256) apart, so both phase limits must be above that, and below half a period (512), where
 // the alignment turns around. Measured on an MK3S with 0.9 degree motors: 316 and 574 on Y, 200, 450 and 702 on X,
 // each +-6, with calibrated phases of 56 and 696. When HOMING_LEARN touches agree with
 // each other but not with the calibrated phase (new motor, pulley moved), their phase is stored instead;
 // not while a print is saved (crash) or recovered, which must end up where the print was homed.
-constexpr float HOMING_TOUCH_DIFF = 0.2f;
+constexpr float HOMING_TOUCH_EARLY = 0.3f;
+constexpr float HOMING_TOUCH_LATE = 3.f;
+constexpr float HOMING_REACH = 10.f + HOMING_TOUCH_LATE + 1.f; // 10 mm back, then past the stop by more than _LATE
 constexpr int16_t HOMING_PHASE_DIFF = 320;
 constexpr int16_t HOMING_LEARN_SPREAD = 320;
 constexpr uint8_t HOMING_LEARN = 5;
@@ -2810,7 +2814,7 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 		const bool check = cnt == 1; // not the calibration, which takes all its touches
 		const bool aligned = tmc2130_home_enabled && tmc2130_home_origin[axis] <= 63;
 		const uint16_t origin = tmc2130_home_origin[axis] * 16 + 8;
-		float reach = 11.f;
+		float reach = check ? HOMING_REACH : 11.f;
 		uint8_t same = 0; // touches in a row that agree with each other
 		uint16_t first = 0;
 		int16_t sum = 0;
@@ -2842,13 +2846,14 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 			uint16_t mscnt = tmc2130_rd_MSCNT(axis);
 			if (pstep) pstep[i] = mscnt >> 4;
-			printf_P(PSTR("%3d step=%2d mscnt=%4d\n"), i, mscnt >> 4, mscnt);
+			printf_P(PSTR("%3d step=%2d mscnt=%4d pos=%ld\n"), i, mscnt >> 4, mscnt, (long)st_get_position(axis));
 			if (!check) continue;
 			if (planner_aborted) break;
-			// The last touch was at 0. Without a stop within reach this one ends 1 mm past it: the last
+			// The last touch was at 0. Without a stop within reach this one ends too far behind it: the last
 			// one was not the end stop, so the next one goes all the way.
-			const bool repeats = fabs(st_get_position_mm(axis)) <= HOMING_TOUCH_DIFF;
-			reach = repeats ? 11.f : 1.1f * max_length(axis);
+			const float behind = st_get_position_mm(axis) * axis_home_dir;
+			const bool repeats = behind >= -HOMING_TOUCH_EARLY && behind <= HOMING_TOUCH_LATE;
+			reach = repeats ? HOMING_REACH : 1.1f * max_length(axis);
 			if (repeats && (!aligned || abs(mscnt_diff(mscnt, origin)) <= HOMING_PHASE_DIFF)) break;
 			const int16_t d = mscnt_diff(mscnt, first);
 			if (repeats && same && abs(d) <= HOMING_LEARN_SPREAD) {
