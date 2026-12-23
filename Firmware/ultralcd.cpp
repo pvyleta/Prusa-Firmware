@@ -3776,7 +3776,12 @@ static void lcd_community_language_menu()
 static void lcd_language_menu()
 {
 	MENU_BEGIN();
-	if (lang_is_selected()) MENU_ITEM_BACK_P(_T(MSG_SETTINGS)); //
+#if (LANG_MODE != 0) && defined(XFLASH)
+	if (lang_is_selected() || !lang_xfl_match()) // no match: a way out that keeps the language setting
+#else
+	if (lang_is_selected())
+#endif
+		MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
 	uint8_t cnt = lang_get_count();
 #ifdef XFLASH
 	if (cnt == 2) //clear xflash: only the language in the internal flash

@@ -1293,7 +1293,7 @@ def main():
                     ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
                     ('dailylang_update', 'after flashing with Czech set: Czech is copied again without asking'),
                     ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, English menu'),
-                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; English can be selected'),
+                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept, also when leaving the language menu; English can be selected'),
                     ('dailylang_stale_pp', 'the same with a print to recover: no note, the recovery question is shown'),
                     ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
                     ('dailylang_none', 'no language data: note, then the printer works')):

@@ -9966,7 +9966,7 @@ static void handleSafetyTimer()
     else if (safetyTimer.expired(farm_mode?FARM_DEFAULT_SAFETYTIMER_TIME_ms:safetytimer_inactive_time))
     {
         disable_heater();
-        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BED_HEATING_SAFETY_DISABLED));
+        lcd_show_fullscreen_message_and_wait_P(_T(MSG_BED_HEATING_SAFETY_DISABLED));
         lcd_return_to_status();
     }
 }
