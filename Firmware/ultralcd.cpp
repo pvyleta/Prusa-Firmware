@@ -4739,7 +4739,8 @@ static void lcd_fts_shaper_load() {
 }
 
 static void lcd_fts_shaper_on_toggle() {
-    st_fts_set_enabled(!st_fts_enabled());
+    fts_shaper_on = !fts_shaper_on;
+    fts_shaper_apply();
     fts_shaper_store();
 }
 
@@ -4786,7 +4787,7 @@ static void lcd_fts_shaper_menu() {
         lcd_fts_shaper_menu_save();
     );
     MENU_ITEM_BACK_P(_T(MSG_SETTINGS));
-    MENU_ITEM_TOGGLE_P(_T(MSG_SHAPER), st_fts_enabled() ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
+    MENU_ITEM_TOGGLE_P(_T(MSG_SHAPER), fts_shaper_on ? _T(MSG_ON) : _T(MSG_OFF), lcd_fts_shaper_on_toggle);
     MENU_ITEM_TOGGLE_P(_T(MSG_SHAPER_TYPE), fts_shaper_type ? name : _T(MSG_NONE), lcd_fts_shaper_type_toggle);
     MENU_ITEM_EDIT_tenths_P(PSTR("X Hz"), &fts_menu_hz[X_AXIS], 0, 2000);
     MENU_ITEM_EDIT_tenths_P(PSTR("Y Hz"), &fts_menu_hz[Y_AXIS], 0, 2000);

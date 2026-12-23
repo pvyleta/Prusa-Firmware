@@ -112,8 +112,11 @@ build has the same size and the same functions as before (only the link order ch
 - `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
   `count_position` stays exact.
 - `M960 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
-  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. `M500`
+  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` turns the shaping off and keeps the type and frequencies;
+  print moves stay on the time-sliced path, with pressure advance. `M500`
   stores the settings in EEPROM (also the Settings menu); X and Y take 0 (none) or 5 to 500 Hz.
+- These builds have no linear advance in the stock interrupt (`LA_STOCK`) and no conversion of LA 1.0
+  K values (`LA_NOCOMPAT`).
 - Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
   the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
   the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY

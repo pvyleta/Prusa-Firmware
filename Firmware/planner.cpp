@@ -400,19 +400,6 @@ static __attribute__((noinline)) trapezoid_t trapezoid_steps(const block_t *bloc
   return t;
 }
 
-// The time-sliced stepper runs this block (flag fixed when it is planned). It reads no linear
-// advance fields of the stock interrupt (adv_comp, advance_rate, advance_step_loops,
-// final_adv_steps, max_adv_steps): its pressure advance runs in its generator.
-static inline bool block_fts(const block_t *block)
-{
-#ifdef FTS_STEPPER
-  return block->flag & BLOCK_FLAG_FTS;
-#else
-  (void)block;
-  return false;
-#endif
-}
-
 #ifdef FTS_STEPPER
 // A block of the time-sliced stepper with all its rates below 2^16 gets only its entry and exit
 // rates from the planner: the step counts are a function of these two (trapezoid_steps()), and
@@ -511,10 +498,10 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
   const uint32_t accelerate_steps = t.accelerate_steps;
   const uint32_t plateau_steps = t.plateau_steps;
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
   uint16_t final_adv_steps = 0;
   uint16_t max_adv_steps = 0;
-  if (block->use_advance_lead && !block_fts(block)) {
+  if (block->use_advance_lead) {
       final_adv_steps = final_rate * block->adv_comp;
       if (plateau_steps) {
           max_adv_steps = block->nominal_rate * block->adv_comp;
@@ -545,7 +532,7 @@ void calculate_trapezoid_for_block(block_t *block, float entry_speed, float exit
     // only when both fit 16 bits: a saturated rate would compare equal to a different one
     if (initial_rate <= UINT16_MAX && final_rate <= UINT16_MAX) block->flag |= BLOCK_FLAG_TRAPEZOID_SET;
     else block->flag &= ~BLOCK_FLAG_TRAPEZOID_SET;
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
     block->final_adv_steps = final_adv_steps;
     block->max_adv_steps = max_adv_steps;
 #endif
@@ -1348,10 +1335,10 @@ Having the real displacement of the head, we can calculate the total movement le
         if (e_D_ratio > 3.0)
             block->use_advance_lead = false;
 #ifdef FTS_STEPPER
-        // Shaped moves get no E jerk cap on the acceleration: the generator's pressure advance smooths the
+        // No E jerk cap on the acceleration while pressure advance is smoothed: the generator's pressure advance smooths the
         // E speed over M572 W (40 ms by default), so E does not see the jump stock LA makes; as Klipper and
         // Buddy, which have no such cap. With M572 W0 (no smoothing) the cap stays.
-        else if (e_D_ratio > 0 && !(st_fts_block_allowed() && st_fts_pa_smoothed())) {
+        else if (e_D_ratio > 0 && !st_fts_pa_smoothed()) {
 #else
         else if (e_D_ratio > 0) {
 #endif
@@ -1570,8 +1557,8 @@ Having the real displacement of the head, we can calculate the total movement le
   block->speed_factor = steps_per_mm_path;
 #endif
 
-#ifdef LIN_ADVANCE
-  if (block->use_advance_lead && !block_fts(block)) {
+#ifdef LA_STOCK
+  if (block->use_advance_lead) {
       // calculate the compression ratio for the segment (the required advance steps are computed
       // during trapezoid planning). Only the stock interrupt reads these fields.
       float adv_comp = K_e_D * cs.axis_steps_per_mm[E_AXIS]; // (step/(mm/s))

@@ -23,7 +23,11 @@ extruder gets an extra offset of K times its speed, worked out in the generator.
   new stepper, also without a shaper.
 - Once the extruder stops, the advance is back to exactly zero: net extrusion never changes.
 - K is capped at 1 s; the advance moves at most 20 steps per ms.
-- With `M960 S0` the stock stepper and stock Linear Advance 1.5 are used again.
+- `Shaper` off (`M960 S0`) turns off only the shaping: pressure advance keeps working. Builds with
+  `FTS_STEPPER` no longer contain stock Linear Advance.
+- K values of the first Linear Advance version (`M900 K30`, 10 and up) are refused. PrusaSlicer's MK3S
+  filament profiles send the 1.5 value first and the old one after it, so the right one is used. A file
+  with only the old value keeps the K that was set last (0 after a restart).
 
 In the MK404 simulator with K 0.05 and MZV, a print made the same net extruder steps as stock, with a
 lead of 35 steps where stock LA 1.5 leads by 33. Not yet tried on a printer.
