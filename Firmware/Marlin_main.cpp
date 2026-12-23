@@ -5805,6 +5805,12 @@ void process_commands()
     case 1100:
         card.bgcode_convert(strchr_pointer + 5);
     break;
+#ifdef BG_UPLOAD
+    // test builds only (printer-test/bgcode): M1101 O<size> NAME / D<base64> / R<offset> / C
+    case 1101:
+        card.bgcode_upload(strchr_pointer + 5);
+    break;
+#endif
 #endif
 
     /*!

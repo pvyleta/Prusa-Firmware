@@ -542,4 +542,82 @@ void CardReader::bgcode_convert(const char *name) {
         softReset();
     }
 }
+
+#ifdef BG_UPLOAD
+// ---- test builds only: a binary file over USB (the printer's USB chip loses ';', so M28 can't carry it) ----
+// M1101 O<size> NAME  create NAME (8.3, must not exist) contiguous, <size> bytes
+// M1101 D<base64>     80 characters = 59 data bytes + CRC-8 over them and the file offset's low byte; the last
+//                     line may be shorter. A bad line answers "M1101 resend <offset>" and the rest is ignored
+// M1101 R<offset>     go on from there
+// M1101 C             close; answers "M1101 done <size> <crc32>" (CRC-32 of the whole file, read back)
+static uint32_t s_up_pos;
+static bool s_up_bad;
+static uint8_t crc8(uint8_t c, const uint8_t *p, uint8_t n) {
+    while (n--) {
+        c ^= *p++;
+        for (uint8_t i = 0; i < 8; ++i) c = c & 0x80 ? (uint8_t)(c << 1) ^ 0x07 : (uint8_t)(c << 1);
+    }
+    return c;
+}
+static int8_t b64(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+void CardReader::bgcode_upload(const char *arg) {
+    while (*arg == ' ') ++arg;
+    const char op = *arg++;
+    if (op == 'O') {
+        uint32_t size = strtoul(arg, (char **)&arg, 10);
+        while (*arg == ' ') ++arg;
+        if (file.isOpen() || !mounted || sdprinting) { SERIAL_ECHOLNPGM("M1101 busy"); return; }
+        if (file.open(curDir, arg, O_READ)) { file.close(); SERIAL_ECHOLNPGM("M1101 exists"); return; }
+        if (!file.createContiguous(curDir, arg, size)) { SERIAL_ECHOLNPGM("M1101 create failed"); return; }
+        s_up_pos = 0;
+        s_up_bad = false;
+        SERIAL_ECHOLNPGM("M1101 open");
+    } else if (op == 'D') {
+        if (!file.isOpen() || s_up_bad) return;
+        uint8_t buf[60], n = 0;
+        uint16_t acc = 0;
+        uint8_t bits = 0;
+        for (int8_t v; (v = b64(*arg)) >= 0 && n < sizeof(buf); ++arg) {
+            acc = (acc << 6) | v;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                buf[n++] = acc >> bits;
+            }
+        }
+        const uint8_t lo = (uint8_t)s_up_pos;
+        if (n < 2 || crc8(crc8(0, &lo, 1), buf, n - 1) != buf[n - 1] ||
+            file.write(buf, n - 1) != n - 1) {
+            s_up_bad = true;
+            printf_P(PSTR("M1101 resend %lu\n"), s_up_pos);
+            return;
+        }
+        s_up_pos += n - 1;
+    } else if (op == 'R') {
+        uint32_t pos = strtoul(arg, nullptr, 10);
+        if (!file.isOpen() || pos > s_up_pos || !file.seekSet(pos)) { SERIAL_ECHOLNPGM("M1101 bad offset"); return; }
+        s_up_pos = pos;
+        s_up_bad = false;
+    } else if (op == 'C') {
+        if (!file.isOpen()) return;
+        file.sync();
+        uint32_t size = file.fileSize(), crc = 0xFFFFFFFF;
+        file.seekSet(0);
+        uint8_t buf[64];
+        for (int16_t n; (n = static_cast<BgFile &>(static_cast<SdBaseFile &>(file)).read(buf, sizeof(buf))) > 0;) {
+            crc = bg_crc32(crc, buf, buf + n);
+            manage_heater();
+        }
+        file.close();
+        printf_P(PSTR("M1101 done size %lu written %lu crc %08lx\n"), size, s_up_pos, ~crc);
+    }
+}
+#endif
 #endif // BGCODE

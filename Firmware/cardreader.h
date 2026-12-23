@@ -90,6 +90,10 @@ public:
 #ifdef BGCODE
   //! Convert a binary G-code file (8.3 name in the current folder) to plain G-code next to it (bgcode_sd.cpp).
   void bgcode_convert(const char* name);
+#ifdef BG_UPLOAD
+  //! Test builds only: a binary file over USB in base64 lines (M1101, bgcode_sd.cpp).
+  void bgcode_upload(const char* arg);
+#endif
 #endif
 
 public:
