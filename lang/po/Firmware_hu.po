@@ -347,11 +347,6 @@ msgstr "TM hiba törlése"
 msgid "Color not correct"
 msgstr "Szin nem jo"
 
-#. MSG_COMMUNITY_MADE c=18
-#: ../../Firmware/messages.cpp:35 ../../Firmware/ultralcd.cpp:3814
-msgid "Community made"
-msgstr "Kozossegi"
-
 #. MSG_CONTINUE_SHORT c=5
 #: ../../Firmware/messages.cpp:185 ../../Firmware/ultralcd.cpp:3321
 #: ../../Firmware/ultralcd.cpp:4390

@@ -3748,24 +3748,6 @@ static void menu_setlang(uint8_t lang)
 	}
 }
 
-#ifdef COMMUNITY_LANGUAGE_SUPPORT
-#ifdef XFLASH
-static void lcd_community_language_menu()
-{
-	MENU_BEGIN();
-	uint8_t cnt = lang_get_count();
-	MENU_ITEM_BACK_P(_T(MSG_SELECT_LANGUAGE)); //Back to previous Menu
-	for (uint8_t i = 9; i < cnt; i++) //all community languages
-		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(i))))
-		{
-			menu_setlang(i);
-			return;
-		}
-	MENU_END();
-}
-#endif //XFLASH
-#endif //COMMUNITY_LANGUAGE_SUPPORT && W52X20CL
-
 static void lcd_language_menu()
 {
 	MENU_BEGIN();
@@ -3787,7 +3769,7 @@ static void lcd_language_menu()
 		}
 	}
 	else
-		for (uint8_t i = 2; i < 9; i++) //skip seconday language - solved in lang_select (MK3) 'i < 9'  for 7 official languages, English first
+		for (uint8_t i = 2; i < cnt; i++) //all languages in the xflash, English first; the secondary one is skipped, lang_select() solves it
 #else //XFLASH
 	if (menu_item_text_P(lang_get_name_by_code(lang_get_code(0)))) //primary language
 	{
@@ -3801,12 +3783,6 @@ static void lcd_language_menu()
 				menu_setlang(i);
 				return;
 			}
-
-#ifdef COMMUNITY_LANGUAGE_SUPPORT
-#ifdef XFLASH
-		MENU_ITEM_SUBMENU_P(_T(MSG_COMMUNITY_MADE), lcd_community_language_menu);
-#endif //XFLASH
-#endif //COMMUNITY_LANGUAGE_SUPPORT && W52X20CL
 
 	MENU_END();
 }
