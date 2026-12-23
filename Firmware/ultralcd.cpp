@@ -3789,7 +3789,8 @@ static void lcd_language_menu()
 	{
 		if (menu_item_text_P(lang_get_name_by_code(lang_get_code(1))))
 		{
-			menu_setlang(1);
+			// the loaded language, LANG_ID_PRI if it is English: lang_select() refuses the other id
+			menu_setlang((lang_get_code(LANG_ID_SEC) == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC);
 			return;
 		}
 	}

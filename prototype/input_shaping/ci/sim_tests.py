@@ -165,6 +165,7 @@ RUNS = {
     # are read from the external flash (_TX, lang-build.py --xflash). LANG_HEX: with damaged catalogs
     'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
     'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
+    'dailylang_stale_set': ('dailylang', 'lang_stale_set.txt', []),
     'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
     'dailylang_none': ('dailylang', 'lang_none.txt', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
@@ -203,7 +204,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_switch': None, 'dailylang_stale': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_en': None, 'dailylang_switch': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -238,7 +239,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60}
+        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 55}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1263,6 +1264,7 @@ def main():
     for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
                     ('dailylang_switch', 'after flashing with another language set: menu asks, switch to Czech and back to English'),
                     ('dailylang_stale', 'catalogs of another firmware: English menu, long text "Text missing..."'),
+                    ('dailylang_stale_set', 'the same with another language, then none, set: the menu asks, English is taken'),
                     ('dailylang_badcs', 'damaged Czech catalog: refused, English stays'),
                     ('dailylang_none', 'no language data: "Text missing...", then the printer works')):
         if n in runs:

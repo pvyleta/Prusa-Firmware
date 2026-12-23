@@ -6,7 +6,7 @@ which can read text from the external flash). A message that is used in any othe
 the copied part, because _T() must return a pointer into the internal flash.
 
 Also checks that _O(), which returns the built-in English text, is only used with messages that have one
-(PROGMEM_IB in Firmware/messages.cpp).
+(PROGMEM_IB in Firmware/messages.cpp; not PROGMEM_IM, which is built in only with the MMU).
 """
 import argparse
 import os
@@ -36,7 +36,7 @@ def main():
                 rest = re.sub(r'\b_TX\s*\([^()]*\)', '', re.sub(r'//.*', '', text))
                 other.update(re.findall(r'\bMSG_\w+', rest))
             original.update(re.findall(r'\b_O\s*\(\s*(MSG_\w+)\s*\)', text))
-            builtin.update(re.findall(r'\b(MSG_\w+)\s*\[\s*\]\s*PROGMEM_I[BM]\b', text))
+            builtin.update(re.findall(r'\b(MSG_\w+)\s*\[\s*\]\s*PROGMEM_IB\b', text))
     if original - builtin:
         sys.exit('_O() needs a PROGMEM_IB message: ' + ' '.join(sorted(original - builtin)))
     names = sorted(tx - other)
