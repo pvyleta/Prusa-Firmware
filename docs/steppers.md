@@ -35,16 +35,17 @@ less sensitive; see [Crash detection tuning](crash-detection.md).
 
 After a passed selftest the firmware knows the motor phase (the driver's position within one electrical period:
 0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
-is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: two touches in a row must stop
-within 0.2 mm, and the phase within a third of a period of the stored one. Otherwise it touches again, up to 8 slow
-touches. A good home takes as long as before. If 5 touches agree with each other but not with the stored phase (a new
-motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
+is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
+of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier
+or 3 mm later; the motor slips up to about 1 mm at the stop before the driver notices). Otherwise it touches again, up
+to 8 slow touches. A good home takes as long as before. If 5 touches agree with each other but not with the stored
+phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
 `homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
 
-On an MK3S with 0.9° motors, 21 homes stalled at three spots on X and two on Y, 0.08 mm (one full motor step) apart.
-The alignment brings them to the same place.
+On an MK3S with 0.9° motors, 21 homes on the old firmware stalled at three spots on X and two on Y, 0.08 mm (one full
+motor step) apart. In the simulator, homes from such spots end at the same place.
 
-Status: sim only (MK404, both motor types; the stall spots measured on the printer are part of the test).
+Status: sim only (MK404, both motor types, with the stall spots and slips seen on the printer).
 
 ## Linearity correction
 

@@ -348,14 +348,18 @@ def sd_bgcode_script(d, mk404):
          'Serial0::SendGCode(M20)', 'Serial0::WaitForLineContains(End file list)',
          'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
-# End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected.
+# End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected,
+# electrical periods the motor slips before the stall shows (default 0).
 # The calibrated motor phase is the one at stop 0.
 HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200], 1),
              # measured on the printer: stalls one full step (256) apart, up to two from the calibrated phase
              ('full step late', [-240], 1), ('full step early', [240], 1), ('two full steps late, then one', [-518, -518, -240], 2),
-             ('one touch a period off', [0, 1024, 0], 3), ('stall in mid-axis', [40000, 0], 3),
+             # measured on the printer: the motor slips periods before the stall shows, so counted positions never agree
+             ('slips', [0], 1, 3), ('slips, full step late', [-240], 1, 3),
+             ('slips, two full steps late, then one', [-518, -518, -240], 2, 3),
+             ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
              ('new motor phase', [400, 400, 660, 400, 660, 660], 5), ('new motor phase, next home', [700], 1),
-             ('touches never agree', [0, 1000] * 5, 8)]
+             ('touches never agree', [0, 13000] * 5, 8)]
 
 def home_check_script(ax, fine):
     """Homes one axis per HOMECHECK entry and prints where it ended."""
@@ -368,8 +372,9 @@ def home_check_script(ax, fine):
     if fine:  # stepper_type of the axis = Moons 0.9 degree, in the settings stored by M500
         gcode('M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230), 'M501', 'M350 %s8' % ax, 'M92 %s100' % ax)
     gcode('G91', ax + '::AddStop(0)', ax + '::SetMSCNT(%d)' % (728 if x else 376))
-    for _, stops, _ in HOMECHECK:
-        gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()', *['%s::AddStop(%d)' % (ax, p) for p in stops])
+    for _, stops, _, *slips in HOMECHECK:
+        gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()',
+              '%s::SetSlips(%d)' % (ax, *(slips or [0])), *['%s::AddStop(%d)' % (ax, p) for p in stops])
         gcode('G28 ' + ax, ax + '::PrintPos()')
     return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
@@ -1194,7 +1199,7 @@ def main():
         got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
         new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its touches, 556
-        for (what, _, touches), (p, k, t) in zip(HOMECHECK, got):
+        for (what, _, touches, *_), (p, k, t) in zip(HOMECHECK, got):
             ref = got[new if what.startswith('new') else 0][0]
             if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
             if what == 'touches never agree':
