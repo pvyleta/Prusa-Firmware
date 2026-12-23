@@ -18,6 +18,7 @@ enum Result : uint8_t {
     ERR_CRC,         // block checksum mismatch
     ERR_UNSUPPORTED, // compression/encoding not supported (e.g. Deflate G-code)
     ERR_ABORT,       // io_progress() asked to stop
+    ERR_STACK,       // conversion mode: the stack reached the lent RAM
 };
 
 static const uint8_t MAX_SLOTS = 8;

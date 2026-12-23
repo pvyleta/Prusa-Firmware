@@ -46,10 +46,24 @@ struct Tm {
     ~Tm() { s_t[k] += _millis() - t0; GPIOR0 = tag; }
 };
 
-static void keepalive() {
+static uint16_t s_hi; // top of the lent block: the converter's stack must stay above it
+static bool s_stack_bad;
+#ifndef BG_STACK_GAP
+#define BG_STACK_GAP 256 // the converter's stack below lend_ram(): about 190 B in MK404, see 'stack spare'
+#endif
+enum { STACK_GUARD = 16, GUARD_BYTE = 0xA5 };
+// conversion mode: the lent block lies right below the converter's stack. The STACK_GUARD bytes above it are
+// painted; if the stack ever reaches them, the conversion stops (and the lent RAM is restored as usual).
+static bool stack_ok() {
+    if (SP < s_hi + STACK_GUARD) s_stack_bad = true;
+    for (uint8_t i = 0; i < STACK_GUARD; ++i)
+        if (((volatile uint8_t *)s_hi)[i] != GUARD_BYTE) s_stack_bad = true;
+    return !s_stack_bad;
+}
+static bool keepalive() {
     if (s_lent) {
         wdt_reset(); // nothing else runs in conversion mode
-        return;
+        return stack_ok();
     }
     if (_millis() - s_keepalive >= 100) {
         s_keepalive = _millis();
@@ -58,6 +72,7 @@ static void keepalive() {
         manage_heater(); // also resets the watchdog
         GPIOR0 = tag;
     }
+    return true;
 }
 
 extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
@@ -68,12 +83,12 @@ bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc) {
         *crc = bg_crc32(*crc, dst, dst + 512);
         return true;
     }
-    keepalive();
+    if (!keepalive()) return false;
     Tm tm(0);
     return s_card->readRawCrc(s_in_bgn + block, dst, crc);
 }
 bool io_in_read(uint32_t block, uint8_t *dst) {
-    keepalive();
+    if (!keepalive()) return false;
     Tm tm(0);
     if (s_in_raw) return s_card->readRaw(s_in_bgn + block, dst);
     uint32_t pos = block << 9;
@@ -89,7 +104,7 @@ bool io_tmp_peek(uint16_t block, uint16_t off, uint8_t n, uint8_t *dst) {
     return s_card->readPartial(s_tmp_bgn + block, off, n, dst);
 }
 bool io_out_write(const uint8_t *src, uint16_t n) {
-    keepalive();
+    if (!keepalive()) return false;
     Tm tm(4);
     if (s_out_raw) { // src is the whole 512 B buffer; only the last write is shorter
         if (s_out_blk >= s_out_end || !s_card->writeBlockNoWait(s_out_blk, src)) return false;
@@ -100,8 +115,7 @@ bool io_out_write(const uint8_t *src, uint16_t n) {
     return s_out->write(src, n) == (int16_t)n;
 }
 bool io_progress(uint32_t) {
-    keepalive();
-    return true;
+    return keepalive();
 }
 } // namespace bgcode
 
@@ -148,7 +162,6 @@ struct Spill {
 };
 static Spill *s_sp;
 static bool s_ok;
-static uint16_t s_hi; // top of the lent block: the converter's stack must stay above it
 static void idle(const void *a, const void *b) {
     if (a >= b) return;
     if (s_sp->nidle < Spill::NIDLE) s_sp->idle[s_sp->nidle++] = {(uint16_t)a, (uint16_t)b};
@@ -213,7 +226,7 @@ void m957_bg_lend(bg_lend_fn f); // Marlin_main.cpp
 #endif
 static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool text) {
     const uint16_t need = 9 * 512 + (text ? 256 : 0);
-    const uint16_t hi = SP - 256; // less what the converter's own calls take: about 180 B in MK404 ('stack spare')
+    const uint16_t hi = SP - BG_STACK_GAP; // less what the converter's own calls take: about 180 B in MK404 ('stack spare')
     const uint16_t lo = hi - need;
     s_hi = hi;
     s_nreg = s_rebuild = 0;
@@ -447,10 +460,11 @@ void CardReader::bgcode_convert(const char *name) {
         ram.out = nullptr;
     }
     bgcode::Stats st;
-    uint16_t paint = 0; // POC: how deep the converter's stack goes, painted from the lent block up
+    uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
+    s_stack_bad = false;
     if (full) {
         paint = SP - 16; // below the stack pointer, nothing lives
-        for (uint8_t *p = (uint8_t *)s_hi; p < (uint8_t *)paint; ++p) *p = 0xA5;
+        for (uint8_t *p = (uint8_t *)s_hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
     }
     uint32_t t0 = _millis();
     memset(s_t, 0, sizeof(s_t));
@@ -458,6 +472,7 @@ void CardReader::bgcode_convert(const char *name) {
     bgcode::Result r = bgcode::convert(ram, in.fileSize(), TMP_BLOCKS, &st);
     GPIOR0 = 0;
     uint32_t t1 = _millis();
+    if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
     in.close();
     if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
@@ -477,7 +492,7 @@ void CardReader::bgcode_convert(const char *name) {
     printf_P(PSTR("bgcode: ms in %lu tmpw %lu miss %lu out %lu\n"), s_t[0], s_t[1], s_t[2], s_t[4]);
     if (paint) {
         uint16_t p = s_hi;
-        while (p < paint && *(uint8_t *)p == 0xA5) ++p;
+        while (p < paint && *(uint8_t *)p == GUARD_BYTE) ++p;
         printf_P(PSTR("bgcode: stack spare %u B above the lent block\n"), p - s_hi);
     }
     if (restart) {
