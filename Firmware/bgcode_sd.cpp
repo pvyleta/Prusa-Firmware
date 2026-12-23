@@ -8,10 +8,12 @@
 #ifdef BGCODE
 #include "cardreader.h"
 #include "planner.h"
+#include "cmdqueue.h"
 #include "temperature.h"
 #include "bgcode.h"
 #include <avr/wdt.h>
 #include "SdFatUtil.h"
+#include "fancheck.h"
 
 // SdBaseFile::read() is protected (SdFile reads through its G-code filter); the converter needs raw reads.
 struct BgFile : public SdBaseFile {
@@ -91,13 +93,69 @@ bool io_progress(uint32_t) {
 
 // ---- conversion mode: the whole 4 KB window in RAM ------------------------------------------------------
 // The printer stops everything but the millisecond timer and the SD card, turns the heaters off and lends the
-// converter 10 x 512 B carved out of .bss and the free stack, avoiding what the SD code, the timer and serial
-// output still use. Afterwards it restarts, so nothing that was overwritten is used again.
+// converter 9 x 512 B (and a text buffer unless the output is raw) carved out of .bss and the free stack,
+// avoiding what the SD code, the timer and serial output still use.
+//
+// Without a restart afterwards, and without the card where it can: RAM that nothing needs during the
+// conversion is lent as it is and needs no copy (idle_spans: the planner's empty block buffer, the command
+// queue but the M1100 line itself, the empty serial receive buffer, the free stack). The few bytes between
+// those (queue and planner indices, the M1100 line) are copied to a small spill buffer on the stack. Only a
+// region with more than that in it is saved to the temp file and read back afterwards; the printer restarts
+// only if that fails (card full, pulled or broken).
 struct Keep { uint16_t a, b; };
-static Keep s_keep[28] BG_NOINIT;
+struct Region { uint8_t *p; uint16_t n; };
+static Region s_reg[10] BG_NOINIT; // regions saved to the card
+static uint8_t s_nreg BG_NOINIT;
+static uint32_t s_reg_crc BG_NOINIT;
+static uint8_t s_regs[14] BG_NOINIT; // interrupt masks, TCCR0A and OCR0B from before
+extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
+static uint32_t regions_crc() {
+    uint32_t c = 0xFFFFFFFF;
+    for (uint8_t i = 0; i < s_nreg; ++i) c = bg_crc32(c, s_reg[i].p, s_reg[i].p + s_reg[i].n);
+    return c;
+}
+// records of {address (2 B), length (1 B), bytes}
+struct Spill {
+    static const uint8_t SIZE = 80;
+    uint8_t n;
+    uint8_t d[SIZE];
+};
+static Keep s_idle[5] BG_NOINIT;
+static uint8_t s_nidle BG_NOINIT;
+static void idle(const void *a, const void *b) {
+    if (s_nidle < 5 && a < b) s_idle[s_nidle++] = {(uint16_t)a, (uint16_t)b};
+}
+static bool is_idle(uint16_t p) {
+    for (uint8_t i = 0; i < s_nidle; ++i)
+        if (p >= s_idle[i].a && p < s_idle[i].b) return true;
+    return false;
+}
+// copies the bytes of [r, r + n) that are not idle to the spill buffer; false (and nothing kept) if they do
+// not fit
+static bool spill_take(Spill &sp, uint16_t r, uint16_t n) {
+    uint8_t k = sp.n;
+    for (uint16_t p = r; p < r + n;) {
+        if (is_idle(p)) { ++p; continue; }
+        uint16_t q = p;
+        while (q < r + n && !is_idle(q) && q - p < 255) ++q;
+        uint8_t len = q - p;
+        if (k + 3 + len > Spill::SIZE) return false;
+        sp.d[k] = (uint8_t)p; sp.d[k + 1] = p >> 8; sp.d[k + 2] = len;
+        memcpy(sp.d + k + 3, (const void *)p, len);
+        k += 3 + len;
+        p = q;
+    }
+    sp.n = k;
+    return true;
+}
+static void spill_restore(const Spill &sp) {
+    for (uint8_t k = 0; k < sp.n; k += 3 + sp.d[k + 2])
+        memcpy((void *)(sp.d[k] | (uint16_t)sp.d[k + 1] << 8), sp.d + k + 3, sp.d[k + 2]);
+}
+static Keep s_keep[32] BG_NOINIT;
 static uint8_t s_nkeep BG_NOINIT;
 static void keep(const void *p, uint16_t n) {
-    if (s_nkeep < 28) s_keep[s_nkeep++] = {(uint16_t)p, (uint16_t)((uint16_t)p + n)};
+    if (s_nkeep < 32) s_keep[s_nkeep++] = {(uint16_t)p, (uint16_t)((uint16_t)p + n)};
 }
 extern "C" {
 extern volatile unsigned long timer2_overflow_count;
@@ -118,7 +176,7 @@ struct BgAccess : public SdBaseFile {
     static void keep_statics() { keep(&cwd_, sizeof(cwd_)); keep(&dateTime_, sizeof(dateTime_)); }
 };
 // fills ram.in, ram.out and 8 ring slots; false if the RAM is not there
-static bool lend_ram(bgcode::Ram &ram) {
+static bool lend_ram(bgcode::Ram &ram, Spill &sp) {
     s_nkeep = 0;
     keep(&card, sizeof(card));
     SdVolume::bg_keep(keep);
@@ -130,38 +188,59 @@ static bool lend_ram(bgcode::Ram &ram) {
     keep(&__heap_start + STACK_GUARD_MARGIN, 4); // stack guard (SdFatUtil)
     keep(stdout, sizeof(FILE));
     keep(&__iob[0], 3 * sizeof(FILE *));
-    // 9 x 512 B (input + 8 ring slots) and a text buffer of 512 B, or 256 B from what is left
-    uint8_t *got[9];
-    uint8_t n = 0;
     uint8_t sp_probe;
     const uint16_t lo1 = (uint16_t)&__bss_start, hi1 = (uint16_t)&__bss_end;
     const uint16_t lo2 = (uint16_t)&__heap_start, hi2 = (uint16_t)&sp_probe - 512; // the converter's own calls
-    uint16_t p1 = lo1, p2 = lo2;
-    while (n < 9 && (got[n] = (uint8_t *)carve(p1, hi1))) ++n;
-    while (n < 9 && (got[n] = (uint8_t *)carve(p2, hi2))) ++n;
-    uint16_t osz = 512;
-    uint16_t o = carve(p1, hi1);
-    if (!o) o = carve(p2, hi2);
-    if (!o) {
-        osz = 256;
-        p1 = lo1;
-        p2 = lo2;
-        for (uint8_t i = 0; i < n; ++i) keep(got[i], 512);
-        o = carve(p1, hi1, 256);
-        if (!o) o = carve(p2, hi2, 256);
+    // what nothing reads before it is written again (the caller checked that the planner is empty)
+    s_nidle = 0;
+    idle(block_buffer, block_buffer + BLOCK_BUFFER_SIZE);
+    if (rx_buffer.head == rx_buffer.tail) idle(rx_buffer.buffer, rx_buffer.buffer + RX_BUFFER_SIZE);
+    if (buflen == 1 && serial_count == 0) { // only M1100 queued: keep its line, the rest is free
+        const char *f = cmdbuffer + bufindr;
+        idle(cmdbuffer, f);
+        idle(f + CMDHDRSIZE + strlen(f + CMDHDRSIZE) + 1, cmdbuffer + sizeof(cmdbuffer));
     }
-    printf_P(PSTR("bgcode: ram %u slots + text %u, heap %x sp %x\n"), n, o ? osz : 0, lo2, (uint16_t)&sp_probe);
+    idle((const void *)lo2, (const void *)hi2);
+    sp.n = 0;
+    uint8_t *got[9];
+    uint8_t n = 0, nsave = 0;
+    uint16_t save = 0; // bit i: got[i] holds RAM still in use, so it is saved to the card
+    // .bss first: a region whose bytes in use fit the spill buffer is lent as it is, any other one is saved
+    uint16_t p = lo1;
+    while (n < 9 && (got[n] = (uint8_t *)carve(p, hi1))) {
+        if (!spill_take(sp, (uint16_t)got[n], 512)) save |= 1 << n, ++nsave;
+        ++n;
+    }
+    p = lo2; // then the free stack
+    while (n < 9 && (got[n] = (uint8_t *)carve(p, hi2))) ++n;
+    for (uint8_t i = 0; i < n; ++i) keep(got[i], 512);
+    uint16_t osz = 512, o = 0;
+    for (; !o && osz >= 256; osz >>= 1) { // a text buffer from what is left (only needed without raw output)
+        p = lo2;
+        if (!(o = carve(p, hi2, osz))) o = carve(p = lo1, hi1, osz);
+    }
+    if (o) osz <<= 1;
+    printf_P(PSTR("bgcode: ram %u slots (%u saved, spill %u) + text %u, heap %x sp %x\n"), n, nsave, sp.n,
+             o ? osz : 0, lo2, (uint16_t)&sp_probe);
     if (n < 9) return false;
     ram.in = got[0];
     ram.out = (uint8_t *)o; // may be nullptr: then only with raw output (the SD cache is the text buffer)
     ram.out_size = o ? osz : 0;
+    s_nreg = 0;
+    for (uint8_t i = 0; i < 9; ++i)
+        if (save & (1 << i)) s_reg[s_nreg++] = {got[i], 512};
     for (uint8_t i = 0; i < 8; ++i) ram.slot[i] = got[1 + i];
     ram.nslots = 8;
     return true;
 }
 static void enter_conversion_mode() {
     disable_heater();
+    // let the heater PWMs settle at 0 (the bed's timer 0 state machine runs at about 30 Hz)
+    for (uint32_t t = _millis(); _millis() - t < 100;) manage_heater();
     cli();
+    s_regs[0] = TIMSK0; s_regs[1] = TIMSK1; s_regs[2] = TIMSK2; s_regs[3] = TIMSK3; s_regs[4] = TIMSK4;
+    s_regs[5] = TIMSK5; s_regs[6] = ADCSRA; s_regs[7] = EIMSK; s_regs[8] = PCICR; s_regs[9] = UCSR0B;
+    s_regs[10] = UCSR1B; s_regs[11] = TCCR0A; s_regs[12] = UCSR2B; s_regs[13] = OCR0B;
     TIMSK0 = 0; TIMSK1 = 0; TIMSK3 = 0; TIMSK4 = 0; TIMSK5 = 0;
     TIMSK2 = (1 << TOIE2); // _millis() only
     ADCSRA &= ~(1 << ADIE);
@@ -170,12 +249,48 @@ static void enter_conversion_mode() {
     UCSR0B &= ~(1 << RXCIE0);
     UCSR1B &= ~(1 << RXCIE1);
     UCSR2B &= ~(1 << RXCIE2);
-    // heaters hard off: hotend soft PWM pin and the bed's timer 0 PWM output
+    // heaters hard off: the hotend's soft PWM pin, and the bed's timer 0 PWM held in the state its own
+    // automaton uses for off (inverting fast PWM at full compare: output constant low)
     WRITE(HEATER_0_PIN, LOW);
-    TCCR0A &= ~((1 << COM0B1) | (1 << COM0B0));
+    OCR0B = 255;
+    TCCR0A |= (1 << COM0B1) | (1 << COM0B0);
     WRITE(HEATER_BED_PIN, LOW);
     s_lent = true;
     sei();
+}
+// back to normal: lent RAM restored, interrupts as before; temperature model and fan check start afresh
+// because they missed the pause. Heaters stay off (targets 0 since enter_conversion_mode()).
+static void leave_conversion_mode() {
+    cli();
+    OCR0B = s_regs[13];
+    TCCR0A = s_regs[11];
+    UCSR2B = s_regs[12];
+    UCSR1B = s_regs[10]; UCSR0B = s_regs[9]; PCICR = s_regs[8]; EIMSK = s_regs[7];
+    ADCSRA = (ADCSRA & ~(1 << ADIE)) | (s_regs[6] & (1 << ADIE));
+    TIMSK5 = s_regs[5]; TIMSK4 = s_regs[4]; TIMSK3 = s_regs[3]; TIMSK2 = s_regs[2]; TIMSK1 = s_regs[1];
+    TIMSK0 = s_regs[0];
+    s_lent = false;
+    sei();
+    thermal_model_set_enabled(thermal_model_enabled()); // re-initialises the model from the current temperatures
+    resetFanCheck();
+    manage_heater();
+}
+static bool save_ram() {
+    s_reg_crc = regions_crc();
+    for (uint8_t i = 0; i < s_nreg; ++i)
+        if (!s_card->writeBlock(s_tmp_bgn + i, s_reg[i].p)) return false;
+    return true;
+}
+static bool restore_ram() {
+    for (uint8_t i = 0; i < s_nreg; ++i) {
+        uint8_t *p = s_reg[i].p;
+        uint16_t n = s_reg[i].n;
+        if (n == 512 ? !s_card->readRaw(s_tmp_bgn + i, p)
+                     : !s_card->readPartial(s_tmp_bgn + i, 0, 255, p) ||
+                       !s_card->readPartial(s_tmp_bgn + i, 255, (uint8_t)(n - 255), p + 255))
+            return false;
+    }
+    return regions_crc() == s_reg_crc;
 }
 
 static const char tmp_name[] PROGMEM = "BGTMP.TMP";
@@ -240,7 +355,8 @@ void CardReader::bgcode_convert(const char *name) {
 
     s_in_raw = s_out_raw = false;
     bgcode::Ram ram;
-    bool full = lend_ram(ram);
+    Spill spill;
+    bool full = lend_ram(ram, spill);
     if (full) {
         uint32_t e;
         s_in_raw = in.contiguousRange(&s_in_bgn, &e);
@@ -260,10 +376,12 @@ void CardReader::bgcode_convert(const char *name) {
         }
         printf_P(PSTR("bgcode: raw in %d out %d, bound %lu\n"), s_in_raw, s_out_raw, bound);
         full = s_out_raw || ram.out;
+        if (full && !s_out_raw && ram.out < (uint8_t *)&__bss_end) // a text buffer carved from .bss is saved too
+            s_reg[s_nreg++] = {ram.out, ram.out_size};
     }
+    bool restart = false;
     if (full) {
-        SERIAL_ECHOLNPGM("bgcode: conversion mode, heaters off, restart afterwards");
-        tmp.remove(); // not needed: no reference reaches past the RAM window
+        SERIAL_ECHOLNPGM("bgcode: conversion mode, heaters off");
         if (s_out_raw) {
             cache_t *c = volume.cacheClear(); // nothing uses the SD cache until the end: it is the text buffer
             if (!c) s_out_raw = false;
@@ -273,6 +391,8 @@ void CardReader::bgcode_convert(const char *name) {
             }
         }
         enter_conversion_mode();
+        // the temp file is not needed for back-references now: it keeps the lent RAM instead
+        restart = s_nreg && !save_ram();
     } else {
         // borrow the idle planner buffer: 512 B input + 2 x 512 B window
         uint8_t *mem = reinterpret_cast<uint8_t *>(block_buffer);
@@ -294,14 +414,19 @@ void CardReader::bgcode_convert(const char *name) {
     if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
     if (r == bgcode::OK) out.close();
     else out.remove(); // no half-converted G-code on the card
-    if (!full) {
-        memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
-        tmp.remove();
-    }
+    if (full) {
+        if (!restart) restart = !restore_ram();
+        if (!restart) {
+            spill_restore(spill);
+            leave_conversion_mode();
+        }
+    } else memset(block_buffer, 0, sizeof(block_buffer[0]) * BLOCK_BUFFER_SIZE);
+    if (!restart) tmp.remove();
     printf_P(PSTR("bgcode: result %d %s, %lu ms, blocks %lu, in %lu, tmp w %lu, miss %lu, text %lu B\n"), r,
              oname, t1 - t0, st.gcode_blocks, st.in_reads, st.tmp_writes, st.miss_reads, st.out_bytes);
     printf_P(PSTR("bgcode: ms in %lu tmpw %lu miss %lu out %lu\n"), s_t[0], s_t[1], s_t[2], s_t[4]);
-    if (full) {
+    if (restart) {
+        SERIAL_ECHOLNPGM("bgcode: could not restore the RAM, restarting");
         for (uint32_t t = _millis(); _millis() - t < 20;) wdt_reset(); // let the last line go out
         softReset();
     }
