@@ -21,6 +21,7 @@
 */
 
 #include "Marlin.h"
+#include "bglend.h"
 #include "MarlinSerial.h"
 
 uint8_t selectedSerialPort = 0;
@@ -31,7 +32,7 @@ uint8_t selectedSerialPort = 0;
 #if defined(UBRRH) || defined(UBRR0H) || defined(UBRR1H) || defined(UBRR2H) || defined(UBRR3H)
 
 #ifdef HAS_UART
-  ring_buffer rx_buffer  =  { { 0 }, 0, 0 };
+  BG_LEND ring_buffer rx_buffer;
 #endif
 
 FORCE_INLINE void store_char(unsigned char c)

@@ -98,8 +98,11 @@ jobs:
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
           builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2,-DFARM_MODE=OFF"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
-            # the owner's daily build
-            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
+            # the owner's daily build. With the .bgcode converter its English build (texts in the flash) does not fit
+            # the 248K the bootloader leaves: 256K for the simulator. The released MULTILANG build is held to 248K
+            daily="-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
+            grep -q "option(BGCODE" CMakeLists.txt && daily="$daily,-DBGCODE=ON,-DSIM_ENGLISH_256K=ON"
+            builds="$builds daily:$daily"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
@@ -141,7 +144,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch') }}-ubuntu-24.04-boot
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch') }}-ubuntu-24.04-boot
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -152,6 +155,8 @@ jobs:
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-mscnt.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-heater-settemp.patch"
+        # its SD card never answered a block write: the .bgcode conversion writes the G-code
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-sd-write.patch"
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-masked-irq.patch"
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
           -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"
@@ -168,9 +173,9 @@ jobs:
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404 --jobs 4 --shard ${{ matrix.part }}/$PARTS --run-only
-        # what the checks read: step trace, log, script (tar keeps the paths)
+        # what the checks read: step trace, log, script, SD card listing (tar keeps the paths)
         cd prototype/input_shaping/mk404 && mkdir -p out
-        find out -name Prusa_MK3S_VCD.vcd -o -name clean.log -o -name script.txt | \
+        find out -name Prusa_MK3S_VCD.vcd -o -name clean.log -o -name script.txt -o -name sd.txt | \
           tar -cf "$GITHUB_WORKSPACE/sim-out-${{ matrix.part }}.tar" -T -
     - name: Pack the builds
       if: matrix.part == 1

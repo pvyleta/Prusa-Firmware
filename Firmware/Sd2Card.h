@@ -171,6 +171,14 @@ class Sd2Card {
    */
   bool init(uint8_t sckRateID = SPI_FULL_SPEED);
   bool readBlock(uint32_t block, uint8_t* dst);
+#ifdef BGCODE
+  bool readPartial(uint32_t block, uint16_t offset, uint8_t count, uint8_t* dst);
+  bool readRaw(uint32_t block, uint8_t* dst);                  // no CRC check (the caller checks its data)
+  bool readRawCrc(uint32_t block, uint8_t* dst, uint32_t* crc); // the same, *crc updated (CRC-32) as it comes
+  bool writeBlockNoWait(uint32_t block, const uint8_t* src);   // returns while the card is still busy
+  bool writeDone();                                            // waits for it, up to SD_WRITE_TIMEOUT
+  bool writeStatus();                                          // after the last one: did the card program them
+#endif
   /**
    * Read a card's CID register. The CID contains card identification
    * information such as Manufacturer ID, Product name, Product serial

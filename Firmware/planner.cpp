@@ -52,6 +52,7 @@
  */
 
 #include "Marlin.h"
+#include "bglend.h"
 #include "planner.h"
 #include "stepper.h"
 #include "temperature.h"
@@ -84,19 +85,19 @@ float* max_feedrate = cs.max_feedrate_normal;
 
 // Use M201 to override by software
 uint32_t* max_acceleration_mm_per_s2 = cs.max_acceleration_mm_per_s2_normal;
-uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
+BG_LEND uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
 #ifdef FTS_STEPPER
 // 1 / cs.axis_steps_per_mm, kept by reset_acceleration_rates(): plan_buffer_line() multiplies instead of
 // dividing (four float divides per move, ~1.3k cycles). Can differ from the quotient in the last bit.
-static float mm_per_step[NUM_AXIS];
+BG_LEND static float mm_per_step[NUM_AXIS];
 #endif
 #ifdef FTS_STEPPER
 float plan_travel_accel_override;
 #endif
 
 // The current position of the tool in absolute steps
-long position[NUM_AXIS];   //rescaled from extern when axis_steps_per_mm are changed by gcode
-static float previous_speed[NUM_AXIS]; // Speed of previous path line segment
+BG_LEND long position[NUM_AXIS];   //rescaled from extern when axis_steps_per_mm are changed by gcode
+BG_LEND static float previous_speed[NUM_AXIS]; // Speed of previous path line segment
 static float previous_nominal_speed; // Nominal speed of previous path line segment
 static float previous_safe_speed; // Exit speed limited by a jerk to full halt of a previous last segment.
 #ifdef FTS_STEPPER
@@ -118,7 +119,7 @@ bool autotemp_enabled=false;
 //===========================================================================
 //=================semi-private variables, used in inline  functions    =====
 //===========================================================================
-block_t block_buffer[BLOCK_BUFFER_SIZE];    // A ring buffer for motion instfructions
+BG_LEND block_t block_buffer[BLOCK_BUFFER_SIZE];    // A ring buffer for motion instfructions
 volatile uint8_t block_buffer_head;         // Index of the next block to be pushed
 volatile uint8_t block_buffer_tail;         // Index of the block to process now
 
@@ -136,7 +137,7 @@ int extrude_min_temp = EXTRUDE_MINTEMP;
 
 #ifdef LIN_ADVANCE
 float extruder_advance_K = LA_K_DEF;
-float position_float[NUM_AXIS];
+BG_LEND float position_float[NUM_AXIS]; // bglend.h: saved while M1100 converts
 #endif
 
 // Request the next block to start at zero E count

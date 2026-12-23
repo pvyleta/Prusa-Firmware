@@ -1,6 +1,7 @@
 //menu.cpp
 
 #include "menu.h"
+#include "bglend.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -16,9 +17,9 @@
 
 #define MENU_DEPTH_MAX       7
 
-static menu_record_t menu_stack[MENU_DEPTH_MAX];
+BG_LEND static menu_record_t menu_stack[MENU_DEPTH_MAX];
 
-uint8_t menu_data[MENU_DATA_SIZE];
+BG_LEND uint8_t menu_data[MENU_DATA_SIZE];
 #ifndef __AVR__
 #error "menu_data is non-portable to non 8bit processor"
 #endif

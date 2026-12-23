@@ -28,6 +28,7 @@
 #ifndef FTS_EVENT_AVR_H
 #define FTS_EVENT_AVR_H
 
+#include "bglend.h"
 #include <avr/io.h>
 #include <avr/interrupt.h>
 
@@ -557,8 +558,8 @@ __vector_18:
 extern "C" {
 #endif
 // used by the assembler
-__attribute__((used)) fts_evax_t ev_act[4];
-__attribute__((used)) fts_evax_t ev_q[4][EV_Q];
+BG_LEND __attribute__((used)) fts_evax_t ev_act[4];
+BG_LEND __attribute__((used)) fts_evax_t ev_q[4][EV_Q];
 __attribute__((used)) uint8_t ev_qh[4], ev_qt[4];
 __attribute__((used)) uint16_t fts_ev_late_steps;
 __attribute__((used)) volatile uint8_t ev_compb_on; // compare B is ours (fts_mode)

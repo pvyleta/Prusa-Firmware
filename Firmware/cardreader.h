@@ -87,6 +87,19 @@ public:
   //Reprint
   bool FileExists(const char* filename);
 
+#ifdef BGCODE
+  //! Convert a binary G-code file (8.3 name in the current folder) to plain G-code next to it (bgcode_sd.cpp).
+  //! menu: progress on the display (lcd_bgcode_progress()), the .bgcode removed after a good conversion.
+  //! Returns a bgcode::Result; the G-code's name goes to gco (13 B).
+  uint8_t bgcode_convert(const char* name, bool menu = false, char* gco = nullptr);
+  //! size of a file in the current folder, 0 if it can't be opened
+  uint32_t bgcode_size(const char* name);
+#ifdef BG_UPLOAD
+  //! Test builds only: a binary file over USB in base64 lines (M1101, bgcode_sd.cpp).
+  void bgcode_upload(const char* arg);
+#endif
+#endif
+
 public:
   bool saving;
   bool logging;

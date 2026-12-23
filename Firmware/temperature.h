@@ -185,6 +185,13 @@ void thermal_model_set_resistance(uint8_t index, float R);
 void thermal_model_report_settings();
 void thermal_model_reset_settings();
 void thermal_model_load_settings();
+#ifdef BGCODE
+// M1100 may borrow the model's RAM while the heaters are off: rebuilt from EEPROM afterwards when it matches
+const void *thermal_model_bg_data();
+uint16_t thermal_model_bg_size();
+bool thermal_model_bg_matches_eeprom();
+void thermal_model_bg_reload();
+#endif
 void thermal_model_save_settings();
 
 void thermal_model_autotune(int16_t temp = 0, bool selftest = false);

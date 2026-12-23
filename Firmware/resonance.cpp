@@ -1,5 +1,6 @@
 // Resonance measurement, see resonance.h.
 #include "resonance.h"
+#include "bglend.h"
 #if defined(ACCEL_ADXL345) && defined(FTS_STEPPER)
 #include <math.h>
 #include <string.h>
@@ -29,7 +30,7 @@ static uint16_t res_drop(uint16_t ms, uint8_t *over)
 }
 
 // Lock-in sums of one frequency point, static to keep the code small.
-static int32_t r_sum[6]; // sine of x, y, z, then cosine
+BG_LEND static int32_t r_sum[6]; // sine of x, y, z, then cosine
 static int16_t r_off[3];
 
 // The reference sine at 128, rounded (a floored one has a mean of -1/2, which would let the offset

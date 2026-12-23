@@ -1,0 +1,35 @@
+diff --git a/parts/components/SDCard.cpp b/parts/components/SDCard.cpp
+index 04520a7..e5195e9 100644
+--- a/parts/components/SDCard.cpp
++++ b/parts/components/SDCard.cpp
+@@ -463,10 +463,16 @@ uint8_t SDCard::OnSPIIn(struct avr_irq_t *, uint32_t value)
+ 			m_currOp.pos++;
+ 
+ 			if (m_currOp.IsFinsihed()) {
+-				/* Have we received both bytes of the CRC and transmitted our response? */
+-				m_state = State::IDLE;
++				/* Both CRC bytes received: the data response token comes with the next byte. */
++				m_state = State::DATA_WRITE_RESP;
+ 			}
+ 			break;
++		case State::DATA_WRITE_RESP:
++			/* Data response token: data accepted. */
++			uiReply = 0x05;
++			SetSendReplyFlag();
++			m_state = State::IDLE;
++			break;
+ 		default:
+ 			/* Shouldn't be reached. */
+ 			Expects(false);
+diff --git a/parts/components/SDCard.h b/parts/components/SDCard.h
+index 032540d..9cdf01b 100644
+--- a/parts/components/SDCard.h
++++ b/parts/components/SDCard.h
+@@ -88,6 +88,7 @@ class SDCard:public SPIPeripheral, public Scriptable, private IKeyClient
+ 			DATA_WRITE_TOKEN,
+ 			DATA_WRITE,
+ 			DATA_WRITE_CRC,
++			DATA_WRITE_RESP,
+ 		};
+ 
+ 		SDCard::State ProcessCommand();

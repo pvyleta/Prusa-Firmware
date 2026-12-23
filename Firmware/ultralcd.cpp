@@ -4,10 +4,14 @@
 //! @brief LCD
 
 #include "temperature.h"
+#include "bglend.h"
 #include "ultralcd.h"
 #include "Marlin.h"
 #include "language.h"
 #include "cardreader.h"
+#ifdef BGCODE
+#include "bgcode.h"
+#endif
 #include "fancheck.h"
 #include "stepper.h"
 #ifdef FTS_STEPPER
@@ -82,7 +86,7 @@ static const float manual_feedrate[] PROGMEM = MANUAL_FEEDRATE;
 static LongTimer lcd_status_message_timeout;
 static uint8_t lcd_status_message_level;
 static uint8_t lcd_status_message_idx = 0;
-static char lcd_status_message[LCD_WIDTH + 1];
+BG_LEND static char lcd_status_message[LCD_WIDTH + 1];
 
 /* !Configuration settings */
 
@@ -7363,18 +7367,87 @@ static bool check_file(const char* filename) {
 	return result;
 }
 
-static void menu_action_sdfile(const char* filename)
-{
-  if(eFilamentAction != FilamentAction::None) return;
-
-    // Binary G-code (.bgcode) cannot be printed: say so and go back to the list
-    const char *ext = strchr(filename, '.');
-    if (ext && ext[1] == 'B') {
-        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BGCODE_UNSUPPORTED));
+static void lcd_print_sdfile(const char *filename, bool check = true);
+#ifdef BGCODE
+// Binary G-code (.bgcode, 8.3 extension BGC): ask, then M1100 P converts it to NAME.GCO next to it (progress on
+// the display), removes the .bgcode and prints the G-code (lcd_bgcode_converted()).
+// Time estimate: BGCODE_MS_PER_MB per MB of .bgcode, rounded up to whole minutes.
+#ifndef BGCODE_MS_PER_MB
+#define BGCODE_MS_PER_MB 45000UL // printer: Benchy 2.05 MB in 58-59 s on a fast card; slower cards take longer
+#endif
+static void lcd_bgcode_ask(const char *name) {
+    char filename[13], gco[13];
+    strncpy(filename, name, sizeof(filename) - 1); // name may be card.filename, which the lookups below change
+    filename[sizeof(filename) - 1] = 0;
+    bgcode_out_name(filename, gco);
+    const uint32_t size = card.bgcode_size(filename);
+    const uint16_t min = (uint16_t)((size / 1024 * (BGCODE_MS_PER_MB / 1024) + 59999UL) / 60000UL);
+    const int16_t pos = lcd_encoder; // in the menu: the cursor, which the choice would read as a turn
+    lcd_encoder = 0;
+    lcd_update_enable(false);
+    lcd_clear();
+    lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), min ? min : 1);
+    bool go = lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE;
+    // never overwrite a G-code silently
+    if (go && card.FileExists(gco))
+        go = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_BGCODE_REPLACE), false, LCD_MIDDLE_BUTTON_CHOICE)
+             == LCD_LEFT_BUTTON_CHOICE;
+    if (!go) {
+        lcd_encoder = pos;
         lcd_clear();
         lcd_draw_update = 2;
         return;
     }
+    enquecommandf_P(PSTR("M1100 P %s"), filename);
+    lcd_return_to_status();
+}
+void lcd_bgcode_start() {
+    lcd_update_enable(false);
+    lcd_display_message_fullscreen_P(_TX(MSG_BGCODE_CONVERTING));
+}
+void lcd_bgcode_progress(uint8_t pct) {
+    lcd_set_cursor(16, 0);
+    lcd_putc(pct >= 100 ? '1' : ' ');
+    lcd_putc(pct >= 10 ? '0' + pct / 10 % 10 : ' ');
+    lcd_putc('0' + pct % 10);
+    lcd_putc('%');
+}
+void lcd_bgcode_converted(uint8_t r, const char *gco) {
+    lcd_update_enable(true);
+    if (r == bgcode::OK) {
+        // as if the G-code had been picked; it is complete (and check_file() would reset the command queue
+        // under the running M1100)
+        lcd_print_sdfile(gco, false);
+        return;
+    }
+    lcd_show_fullscreen_message_and_wait_P(r == bgcode::ERR_UNSUPPORTED ? _TX(MSG_BGCODE_UNSUPPORTED)
+                                           : r == bgcode::ERR_SPACE     ? _TX(MSG_BGCODE_NO_SPACE)
+                                                                        : _TX(MSG_BGCODE_FAILED));
+    lcd_return_to_status();
+}
+#endif
+
+static void menu_action_sdfile(const char* filename)
+{
+  if(eFilamentAction != FilamentAction::None) return;
+
+    const char *ext = strchr(filename, '.');
+    if (ext && ext[1] == 'B') {
+#ifdef BGCODE
+        lcd_bgcode_ask(filename);
+#else
+        // Binary G-code (.bgcode) cannot be printed: say so and go back to the list
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BGCODE_UNSUPPORTED));
+        lcd_clear();
+        lcd_draw_update = 2;
+#endif
+        return;
+    }
+    lcd_print_sdfile(filename);
+}
+
+static void lcd_print_sdfile(const char* filename, bool check)
+{
 
     // Create a copy of card.filename on the stack since card.filename pointer
     // will be modified by the SD card library when searching for the file
@@ -7418,7 +7491,7 @@ static void menu_action_sdfile(const char* filename)
         eeprom_update_block_notify(card.dir_names[i], (uint8_t*)EEPROM_DIRS + 8 * i, 8);
     }
 
-  if (!check_file(selected_filename)) {
+  if (check && !check_file(selected_filename)) {
       result = !lcd_show_multiscreen_message_cont_cancel_and_wait_P(_TX(MSG_FILE_INCOMPLETE), false);
       lcd_update_enable(true);
   }

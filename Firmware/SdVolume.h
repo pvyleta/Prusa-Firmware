@@ -59,6 +59,13 @@ union cache_t {
  */
 class SdVolume {
  public:
+#ifdef BGCODE
+  // binary G-code converter (bgcode_sd.cpp): the RAM the SD cache needs while it borrows the rest
+  static void bg_keep(void (*keep)(const void*, uint16_t)) {
+    keep(&cacheBuffer_, sizeof(cacheBuffer_)); keep(&cacheBlockNumber_, 4); keep(&sdCard_, 2);
+    keep(&cacheDirty_, 1); keep(&cacheMirrorBlock_, 4);
+  }
+#endif
   /** Create an instance of SdVolume */
   SdVolume() : fatType_(0) {}
   /** Clear the cache and returns a pointer to the cache.  Used by the WaveRP

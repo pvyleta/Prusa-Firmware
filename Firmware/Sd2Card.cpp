@@ -428,6 +428,175 @@ bool Sd2Card::readBlock(uint32_t blockNumber, uint8_t* dst) {
   chipSelectHigh();
   return false;
 }
+#ifdef BGCODE
+//------------------------------------------------------------------------------
+/** Select the card and wait until it has programmed the block writeBlockNoWait() left it with. cardCommand()
+ * alone waits only 300 ms and then sends the command anyway. */
+bool Sd2Card::writeDone() {
+  chipSelectLow();
+  if (waitNotBusy(SD_WRITE_TIMEOUT)) return true;
+  error(SD_CARD_ERROR_WRITE_TIMEOUT);
+  return false;
+}
+//------------------------------------------------------------------------------
+/** Read count bytes at offset of a block (binary G-code converter, bgcode_sd.cpp). The whole block is
+ * clocked in, only the wanted bytes are stored, and the block CRC is not checked: about a third of the
+ * time of readBlock(). */
+bool Sd2Card::readPartial(uint32_t blockNumber, uint16_t offset, uint8_t count, uint8_t* dst) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
+  if (cardCommand(CMD17, blockNumber)) {
+    error(SD_CARD_ERROR_CMD17);
+    goto fail;
+  }
+  {
+    uint16_t t0 = _millis();
+    while ((status_ = spiRec()) == 0XFF) {
+      if (((uint16_t)_millis() - t0) > SD_READ_TIMEOUT) {
+        error(SD_CARD_ERROR_READ_TIMEOUT);
+        goto fail;
+      }
+    }
+  }
+  if (status_ != DATA_START_BLOCK) {
+    error(SD_CARD_ERROR_READ);
+    goto fail;
+  }
+  {
+    // 512 data bytes + 2 CRC bytes; keep the next transfer going while handling the current byte
+    uint16_t n = 512 + 2;
+    uint16_t skip = offset;
+    SPDR = 0XFF;
+    while (--n) {
+      while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+      uint8_t b = SPDR;
+      SPDR = 0XFF;
+      if (skip) --skip;
+      else if (count) { *dst++ = b; --count; }
+    }
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+    (void)SPDR;
+  }
+  chipSelectHigh();
+  if (flash_air_compatible_) spiSend(0XFF);
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+//------------------------------------------------------------------------------
+/** Read a whole block without checking its CRC: for callers that check the data themselves (the binary
+ * G-code converter checks a CRC32 per G-code block). */
+bool Sd2Card::readRaw(uint32_t blockNumber, uint8_t* dst) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
+  if (cardCommand(CMD17, blockNumber)) {
+    error(SD_CARD_ERROR_CMD17);
+    goto fail;
+  }
+  {
+    uint16_t t0 = _millis();
+    while ((status_ = spiRec()) == 0XFF) {
+      if (((uint16_t)_millis() - t0) > SD_READ_TIMEOUT) {
+        error(SD_CARD_ERROR_READ_TIMEOUT);
+        goto fail;
+      }
+    }
+  }
+  if (status_ != DATA_START_BLOCK) {
+    error(SD_CARD_ERROR_READ);
+    goto fail;
+  }
+  {
+    uint8_t* end = dst + 512;
+    SPDR = 0XFF;
+    while (dst != end) {
+      while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+      uint8_t b = SPDR;
+      SPDR = 0XFF;
+      *dst++ = b;
+    }
+    // the two CRC bytes
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+    SPDR = 0XFF;
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+  }
+  chipSelectHigh();
+  if (flash_air_compatible_) spiSend(0XFF);
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+//------------------------------------------------------------------------------
+/** readRaw(), and the CRC-32 of the data computed while the next byte is on the wire. */
+// bgcode_asm.cpp: receives 512 B with the first transfer already started, updating a CRC-32 between
+// transfers; returns with the transfer after them started, as the loop in readRaw() does
+extern "C" uint32_t bg_spi_rx_crc(uint8_t* dst, uint32_t crc);
+bool Sd2Card::readRawCrc(uint32_t blockNumber, uint8_t* dst, uint32_t* crc) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
+  if (cardCommand(CMD17, blockNumber)) {
+    error(SD_CARD_ERROR_CMD17);
+    goto fail;
+  }
+  {
+    uint16_t t0 = _millis();
+    while ((status_ = spiRec()) == 0XFF) {
+      if (((uint16_t)_millis() - t0) > SD_READ_TIMEOUT) {
+        error(SD_CARD_ERROR_READ_TIMEOUT);
+        goto fail;
+      }
+    }
+  }
+  if (status_ != DATA_START_BLOCK) {
+    error(SD_CARD_ERROR_READ);
+    goto fail;
+  }
+  SPDR = 0XFF;
+  *crc = bg_spi_rx_crc(dst, *crc);
+  {
+    // the two CRC bytes
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+    SPDR = 0XFF;
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+  }
+  chipSelectHigh();
+  if (flash_air_compatible_) spiSend(0XFF);
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+//------------------------------------------------------------------------------
+/** Write a block and return while the card still programs it: the next raw command waits for it
+ * (writeDone), so the caller's work overlaps the card's busy time. writeStatus() checks at the end. */
+bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (!writeDone()) goto fail;
+  if (cardCommand(CMD24, blockNumber)) {
+    error(SD_CARD_ERROR_CMD24);
+    goto fail;
+  }
+  if (!writeData(DATA_START_BLOCK, src)) goto fail;
+  chipSelectHigh();
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+/** Wait for the card and read its status. The error bits stay set until read, so this covers every block
+ * written since the last CMD13. */
+bool Sd2Card::writeStatus() {
+  const bool ok = writeDone() && !cardCommand(CMD13, 0) && !spiRec();
+  chipSelectHigh();
+  return ok;
+}
+#endif // BGCODE
 //------------------------------------------------------------------------------
 /** Read one data block in a multiple block read sequence
  *

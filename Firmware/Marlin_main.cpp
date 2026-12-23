@@ -44,6 +44,7 @@
  */
 
 #include "Configuration.h"
+#include "bglend.h"
 #include "Marlin.h"
 #include "config.h"
 
@@ -189,7 +190,7 @@ float extruder_multiplier[EXTRUDERS] = {1.0
   #endif
 };
 
-float current_position[NUM_AXIS] = { 0.0, 0.0, 0.0, 0.0 };
+BG_LEND float current_position[NUM_AXIS];
 //shortcuts for more readable code
 #define _x current_position[X_AXIS]
 #define _y current_position[Y_AXIS]
@@ -267,7 +268,7 @@ uint32_t IP_address = 0;
 #define MSG_BED_LEVELING_FAILED_TIMEOUT 30
 
 const char axis_codes[NUM_AXIS] = {'X', 'Y', 'Z', 'E'};
-float destination[NUM_AXIS] = {  0.0, 0.0, 0.0, 0.0};
+BG_LEND float destination[NUM_AXIS];
 
 // For tracing an arc
 static float offset[2] = {0.0, 0.0};
@@ -1972,8 +1973,10 @@ static void gcode_M74() {
 // the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
 // method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
+// one axis' response, then its power (res_fit): scratch, filled anew by each M957
+uint16_t m957_amp[RES_POINTS]; // the .bgcode converter keeps its state here (bgcode_sd.cpp)
 static void gcode_M957() {
-    static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
+    uint16_t *const amp = m957_amp;
     bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
@@ -2176,7 +2179,7 @@ static bool fts_hc_on;
 #else
 #define FTS_HC_LAST Y_AXIS
 #endif
-static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
+BG_LEND static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
 static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
@@ -5786,6 +5789,38 @@ void process_commands()
       //processed in write to file routine above
       //card,saving = false;
       break;
+
+#ifdef BGCODE
+    /*!
+    ### M1100 - Convert binary G-code (BGCODE builds)
+    Converts a PrusaSlicer binary G-code file in the current SD folder to plain G-code next to it
+    (same 8.3 name, extension GCO; an existing one is replaced). Refused during a print and, without P, while a
+    heater is on: the heaters are off while it converts and stay off. Reports the result and time on the serial
+    line. With P and a space (what the SD menu sends): progress on the display, the .bgcode is removed
+    after a good conversion and the G-code is printed.
+    #### Usage
+
+        M1100 NAME.BGC
+        M1100 P NAME.BGC
+    */
+    case 1100: {
+        // M1100 P <name>: from the SD menu (lcd_bgcode_ask()): progress on the display, then print the G-code
+        const char *a = strchr_pointer + 5;
+        while (*a == ' ') ++a;
+        if (a[0] == 'P' && a[1] == ' ') { // a file name may start with P too
+            char gco[13];
+            lcd_bgcode_start();
+            const uint8_t r = card.bgcode_convert(a + 1, true, gco);
+            lcd_bgcode_converted(r, gco);
+        } else card.bgcode_convert(a);
+    } break;
+#ifdef BG_UPLOAD
+    // test builds only (printer-test/bgcode): M1101 O<size> NAME / D<base64> / R<offset> / C
+    case 1101:
+        card.bgcode_upload(strchr_pointer + 5);
+    break;
+#endif
+#endif
 
     /*!
     ### M30 - Delete file <a href="https://reprap.org/wiki/G-code#M30:_Delete_a_file_on_the_SD_card">M30: Delete a file on the SD card</a>
