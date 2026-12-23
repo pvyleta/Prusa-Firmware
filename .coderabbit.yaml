@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 #
 # CodeRabbit reviews every pull request into MK3 beside the Claude review, but is not a required approval: the merge
-# gate waits for its threads to be resolved, not for its approval. It never requests changes, which would block a merge
-# until it approves, and its free plan's review limit can hold that off. Below 10 stars it reviews only when asked;
-# .github/workflows/coderabbit.yml asks on every push.
+# gate waits for its review and for its threads to be resolved, not for its approval. It never requests changes, which
+# would block a merge until it approves, and its free plan's review limit can hold that off. Below 10 stars it reviews
+# only when asked; .github/workflows/coderabbit.yml asks on every push.
 language: en-US
 
 reviews:
