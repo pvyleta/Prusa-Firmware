@@ -2742,12 +2742,15 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 // Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5): two
 // touches in a row must stop within HOMING_TOUCH_DIFF mm, and the motor phase (MSCNT, 1024 = one electrical
 // period) within HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
-// next period. If not, it touches again, up to HOMING_TOUCHES_MAX times. When HOMING_LEARN touches agree with
+// next period. If not, it touches again, up to HOMING_TOUCHES_MAX times. A motor stalls at one of two or three
+// spots one full step (256) apart, so both phase limits must be above that, and below half a period (512), where
+// the alignment turns around. Measured on an MK3S with 0.9 degree motors: 316 and 574 on Y, 200, 450 and 702 on X,
+// each +-6, with calibrated phases of 56 and 696. When HOMING_LEARN touches agree with
 // each other but not with the calibrated phase (new motor, pulley moved), their phase is stored instead;
 // not while a print is saved (crash) or recovered, which must end up where the print was homed.
 constexpr float HOMING_TOUCH_DIFF = 0.2f;
-constexpr int16_t HOMING_PHASE_DIFF = 256;
-constexpr int16_t HOMING_LEARN_SPREAD = 128;
+constexpr int16_t HOMING_PHASE_DIFF = 320;
+constexpr int16_t HOMING_LEARN_SPREAD = 320;
 constexpr uint8_t HOMING_LEARN = 5;
 constexpr uint8_t HOMING_TOUCHES_MAX = 8;
 

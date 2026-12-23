@@ -261,7 +261,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'hchkX': 40, 'hchkY': 40, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
+COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -351,8 +351,10 @@ def sd_bgcode_script(d, mk404):
 # End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected.
 # The calibrated motor phase is the one at stop 0.
 HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200], 1),
+             # measured on the printer: stalls one full step (256) apart, up to two from the calibrated phase
+             ('full step late', [-240], 1), ('full step early', [240], 1), ('two full steps late, then one', [-518, -518, -240], 2),
              ('one touch a period off', [0, 1024, 0], 3), ('stall in mid-axis', [40000, 0], 3),
-             ('new motor phase', [600], 5), ('new motor phase, next home', [700], 1),
+             ('new motor phase', [400, 400, 660, 400, 660, 660], 5), ('new motor phase, next home', [700], 1),
              ('touches never agree', [0, 1000] * 5, 8)]
 
 def home_check_script(ax, fine):
@@ -1191,13 +1193,14 @@ def main():
     for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'daily_hchkX', 'daily_hchkY') if n in done]:
         got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
+        new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its touches, 556
         for (what, _, touches), (p, k, t) in zip(HOMECHECK, got):
-            ref = got[5 if what.startswith('new') else 0][0]
+            ref = got[new if what.startswith('new') else 0][0]
             if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
             if what == 'touches never agree':
                 if 'touches differ' not in t: bad.append(what + ': no message')
             elif p != ref: bad.append('%s: %+d/256 full steps off' % (what, p - ref))
-        if len(got) == len(HOMECHECK) and abs(got[5][0] - got[0][0] - 600) > 64: bad.append('new motor phase not learned')
+        if len(got) == len(HOMECHECK) and abs(got[new][0] - got[0][0] - 556) > 64: bad.append('new motor phase not learned')
         check('homing', n + ': X/Y homing is checked and always ends at the same place', not bad,
               '; '.join(bad) or 'positions ' + ' '.join(str(g[0]) for g in got))
     # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
