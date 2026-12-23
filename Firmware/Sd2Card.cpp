@@ -520,6 +520,46 @@ bool Sd2Card::readRaw(uint32_t blockNumber, uint8_t* dst) {
   return false;
 }
 //------------------------------------------------------------------------------
+/** readRaw(), and the CRC-32 of the data computed while the next byte is on the wire. */
+// bgcode_asm.cpp: receives 512 B with the first transfer already started, updating a CRC-32 between
+// transfers; returns with the transfer after them started, as the loop in readRaw() does
+extern "C" uint32_t bg_spi_rx_crc(uint8_t* dst, uint32_t crc);
+bool Sd2Card::readRawCrc(uint32_t blockNumber, uint8_t* dst, uint32_t* crc) {
+  if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
+  if (cardCommand(CMD17, blockNumber)) {
+    error(SD_CARD_ERROR_CMD17);
+    goto fail;
+  }
+  {
+    uint16_t t0 = _millis();
+    while ((status_ = spiRec()) == 0XFF) {
+      if (((uint16_t)_millis() - t0) > SD_READ_TIMEOUT) {
+        error(SD_CARD_ERROR_READ_TIMEOUT);
+        goto fail;
+      }
+    }
+  }
+  if (status_ != DATA_START_BLOCK) {
+    error(SD_CARD_ERROR_READ);
+    goto fail;
+  }
+  SPDR = 0XFF;
+  *crc = bg_spi_rx_crc(dst, *crc);
+  {
+    // the two CRC bytes
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+    SPDR = 0XFF;
+    while (!(SPSR & (1 << SPIF))) { /* Intentionally left empty */ }
+  }
+  chipSelectHigh();
+  if (flash_air_compatible_) spiSend(0XFF);
+  return true;
+
+ fail:
+  chipSelectHigh();
+  return false;
+}
+//------------------------------------------------------------------------------
 /** Write a block and return while the card still programs it: the next command waits for it
  * (cardCommand), so the caller's work overlaps the card's busy time. No CMD13 status check. */
 bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {

@@ -234,6 +234,8 @@ __asm__(R"ASM(
     .global bg_mp_run
     .type bg_mp_run, @function
     ; one packed nibble (not 0xF) in \R: digits and '.' are plain text, the rest goes through .Lmp_emit
+    ; one nibble: digits and '.' stored as they are; E, X, G and newline (the other packed characters with
+    ; NoSpaces) inline with their class from bg_tclass (E, X: param; G; newline); anything else .Lmp_emit
     .macro BG_NIB R
     movw r30, r6
     add r30, \R
@@ -244,7 +246,32 @@ __asm__(R"ASM(
     st X+, r24
     ldi r16, 2
     rjmp 9f
-8:  rcall .Lmp_emit
+8:  cpi r24, 0x0A
+    breq 10f
+    cpi r24, 0x47
+    breq 11f
+    cpi r24, 0x45
+    breq 12f
+    cpi r24, 0x58
+    breq 12f
+    rcall .Lmp_emit
+    rjmp 9f
+10: clr r17
+    cpi r16, 1
+    breq 13f
+    st X+, r24
+13: ldi r16, 1
+    rjmp 9f
+11: cpi r16, 2
+    breq 12f
+    ldi r17, 1
+    rjmp 14f
+12: tst r17
+    breq 14f
+    ldi r25, 0x20
+    st X+, r25
+14: st X+, r24
+    ldi r16, 2
 9:
     .endm
 bg_mp_run:
@@ -331,19 +358,22 @@ bg_mp_run:
     mov r19, r18
     andi r19, 0x0F
     cpi r19, 0x0F
-    breq .Lmp_lofull
-    BG_NIB r19
+    brne 1f
+    rjmp .Lmp_lofull
+1:  BG_NIB r19
     cpi r19, 12
-    breq .Lmp_next
-    swap r18
+    brne 1f
+    rjmp .Lmp_next
+1:  swap r18
     andi r18, 0x0F
     cpi r18, 0x0F
     breq .Lmp_hifull
     BG_NIB r18
 .Lmp_next:
     dec r13
-    brne .Lmp_byte
-    rjmp .Lmp_budget
+    breq 1f
+    rjmp .Lmp_byte
+1:  rjmp .Lmp_budget
 .Lmp_hifull:
     inc r14
     rjmp .Lmp_next
@@ -474,5 +504,49 @@ bg_crc32:
     rjmp 1b
 2:  ret
     .size bg_crc32, .-bg_crc32
+)ASM");
+// ---- bg_spi_rx_crc(dst, c): 512 B from SPI into dst, CRC-32 updated between the transfers -------------
+// The caller has started the first transfer (SPDR = 0xFF). Each byte: wait for it, start the next one, then
+// the table step of bg_crc32 while it is on the wire (16 cycles at F_CPU/2): the CRC costs next to nothing.
+// SPDR is written only after SPIF, so there is no write collision. Returns with the transfer after the 512th
+// byte started (the first CRC16 byte), as readRaw()'s loop does. SPSR/SPDR: I/O 0x2D/0x2E.
+__asm__(R"ASM(
+    .section .text.bg_spi_rx_crc,"ax",@progbits
+    .global bg_spi_rx_crc
+    .type bg_spi_rx_crc, @function
+bg_spi_rx_crc:
+    movw r26, r24
+    movw r24, r22
+    movw r22, r20
+    ldi r18, 0
+    ldi r19, 2
+    ldi r21, 0xFF
+1:  in r0, 0x2D
+    sbrs r0, 7
+    rjmp 1b
+    in r20, 0x2E
+    out 0x2E, r21
+    st X+, r20
+    eor r20, r22
+    mov r30, r20
+    ldi r31, 0
+    lsl r30
+    rol r31
+    lsl r30
+    rol r31
+    subi r30, lo8(-(bg_crc_table))
+    sbci r31, hi8(-(bg_crc_table))
+    lpm r22, Z+
+    eor r22, r23
+    lpm r23, Z+
+    eor r23, r24
+    lpm r24, Z+
+    eor r24, r25
+    lpm r25, Z
+    subi r18, 1
+    sbci r19, 0
+    brne 1b
+    ret
+    .size bg_spi_rx_crc, .-bg_spi_rx_crc
 )ASM");
 #endif

@@ -38,6 +38,9 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
 
 // Platform hooks (firmware: bgcode_sd.cpp, host test: prototype/bgcode/host.cpp).
 bool io_in_read(uint32_t block, uint8_t *dst);              // 512 B of the input file at block*512
+#ifdef __AVR__
+bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc); // the same, and *crc updated over all 512 B
+#endif
 bool io_tmp_write(uint16_t block, const uint8_t *src);      // 512 B temp block
 bool io_tmp_peek(uint16_t block, uint16_t off, uint8_t n, uint8_t *dst); // n <= 16 bytes of a temp block
 bool io_out_write(const uint8_t *src, uint16_t n);          // append G-code text

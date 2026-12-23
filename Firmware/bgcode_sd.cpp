@@ -60,7 +60,18 @@ static void keepalive() {
     }
 }
 
+extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
 namespace bgcode {
+bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc) {
+    if (!s_in_raw) {
+        if (!io_in_read(block, dst)) return false;
+        *crc = bg_crc32(*crc, dst, dst + 512);
+        return true;
+    }
+    keepalive();
+    Tm tm(0);
+    return s_card->readRawCrc(s_in_bgn + block, dst, crc);
+}
 bool io_in_read(uint32_t block, uint8_t *dst) {
     keepalive();
     Tm tm(0);

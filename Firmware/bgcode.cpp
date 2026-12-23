@@ -72,13 +72,16 @@ BG_STATE const uint8_t *s_ip;   // next byte in ram.in
 BG_STATE const uint8_t *s_iend; // end of valid data in ram.in
 BG_STATE const uint8_t *s_crc_mark; // bytes before this are in s_crc
 BG_STATE uint32_t s_crc;
+BG_STATE uint32_t s_crc_end; // file offset where the block's CRC ends; 0 = none (AVR: whole blocks CRC'd on read)
 BG_STATE bool s_err;
 
 #ifdef __AVR__
 extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
 static void crc_update() {
-    s_crc = bg_crc32(s_crc, s_crc_mark, s_ip);
-    s_crc_mark = s_ip;
+    if (s_ip > s_crc_mark) { // else the bytes came in with their CRC (in_seek)
+        s_crc = bg_crc32(s_crc, s_crc_mark, s_ip);
+        s_crc_mark = s_ip;
+    }
 }
 #else
 static void crc_update() {
@@ -97,6 +100,18 @@ static uint32_t in_pos() { return (s_blk << 9) + (uint16_t)(s_ip - s_ram->in); }
 static bool in_seek(uint32_t pos) {
     uint32_t blk = pos >> 9;
     if (blk != s_blk) {
+#ifdef __AVR__
+        // the next block, wholly inside the CRC: the CRC is computed while it comes in
+        if (s_crc_end && blk == s_blk + 1 && !((uint16_t)pos & 511) && pos + 512 <= s_crc_end) {
+            if (!io_in_read_crc(blk, s_ram->in, &s_crc)) return false;
+            ++s_st->in_reads;
+            s_blk = blk;
+            s_iend = s_ram->in + 512;
+            s_ip = s_ram->in;
+            s_crc_mark = s_iend; // in s_crc already
+            return true;
+        }
+#endif
         if (pos >= s_in_size || !io_in_read(blk, s_ram->in)) return false;
         ++s_st->in_reads;
         s_blk = blk;
@@ -820,6 +835,7 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
 static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats) {
     s_blk = 0xFFFFFFFF;
     s_err = false;
+    s_crc_end = 0;
     if (!in_seek(0)) return ERR_READ;
 
     // file header: "GCDE", version u32, checksum type u16
@@ -848,6 +864,7 @@ static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
             continue;
         }
         uint16_t enc = in_u16();
+        s_crc_end = cks ? in_pos() + cs : 0;
         if (comp != COMP_NONE && comp != COMP_HS_11_4 && comp != COMP_HS_12_4) return ERR_UNSUPPORTED;
         if (enc > ENC_MEATPACK_COMMENTS) return ERR_UNSUPPORTED;
         if (us > (uint32_t)tmp_blocks * 512) return ERR_UNSUPPORTED;
@@ -855,6 +872,7 @@ static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
                        ? decode_fast(us, cs)
                        : decode_block(us, cs, comp, enc);
         if (r != OK) return r;
+        s_crc_end = 0;
         if (cks) {
             crc_update();
             uint32_t crc = ~s_crc;

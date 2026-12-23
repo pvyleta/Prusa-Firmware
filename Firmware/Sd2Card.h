@@ -174,6 +174,7 @@ class Sd2Card {
 #ifdef BGCODE
   bool readPartial(uint32_t block, uint16_t offset, uint8_t count, uint8_t* dst);
   bool readRaw(uint32_t block, uint8_t* dst);                  // no CRC check (the caller checks its data)
+  bool readRawCrc(uint32_t block, uint8_t* dst, uint32_t* crc); // the same, *crc updated (CRC-32) as it comes
   bool writeBlockNoWait(uint32_t block, const uint8_t* src);   // returns while the card is still busy
 #endif
   /**
