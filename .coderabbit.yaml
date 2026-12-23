@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews every pull request into MK3 beside the Claude review, but is not a required approval: the merge
+# gate waits for its review and for its threads to be resolved, not for its approval. It never requests changes, which
+# would block a merge until it approves, and its free plan's review limit can hold that off. Below 10 stars it reviews
+# only when asked; .github/workflows/coderabbit.yml asks on every push.
+language: en-US
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+  commit_status: false
+  request_changes_workflow: false
+  review_status: true
+  # Its summary would go into the pull request's description, which the Claude review reads as the owner's words.
+  high_level_summary: false
+  poem: false
+  in_progress_fortune: false
+  suggested_reviewers: false
+  auto_apply_labels: false
+  # The same paths as "Not reviewed" in .github/claude-review/rules.md
+  path_filters:
+    - "!lang/po/**"
+    - "!**/*.hex"
+    - "!prototype/input_shaping/hex/**"
+    - "!build_gen/**"
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - AGENTS.md
+      - .github/claude-review/rules.md
+
+chat:
+  auto_reply: true

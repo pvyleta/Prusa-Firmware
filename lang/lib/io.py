@@ -2,6 +2,11 @@ import os
 import sys
 import ast
 
+# English texts of printers with external flash that are only in the catalogs: addresses and alignment,
+# same values as in Firmware/language.h (see there) and cmake/lang_ext.ld
+LANG_EXT_BASE = 0x8000
+LANG_EXT_ALIGN = 16
+
 def info(msg):
     print(os.path.basename(sys.argv[0]) + ": " + msg)
 

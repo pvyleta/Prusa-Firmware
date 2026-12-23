@@ -173,7 +173,7 @@ static void menu_draw_toggle_puts_P(const char* str, const char* toggle, const u
     uint8_t is_progmem = settings & 0x02;
     const char eol = (toggle == NULL) ? LCD_STR_ARROW_RIGHT[0] : ' ';
     if (toggle == NULL) toggle = _T(MSG_NA);
-    uint8_t len = 4 + (is_progmem ? strlen_P(toggle) : strlen(toggle));
+    uint8_t len = 4 + (is_progmem ? txt_len(toggle) : strlen(toggle));
 	lcd_putc_at(0, menu_row, (settings & 0x01) ? '>' : ' ');
     lcd_print_pad_P(str, LCD_WIDTH - len);
     lcd_putc('[');
@@ -193,7 +193,7 @@ static void menu_draw_toggle_puts_P(const char* str, const char* toggle, const u
 //! @param[out] buffer for formatted output
 void menu_format_sheet_E(const Sheet &sheet_E, SheetFormatBuffer &buffer)
 {
-    uint_least8_t index = sprintf_P(buffer.c, PSTR("%.10S "), _T(MSG_SHEET));
+    uint_least8_t index = sprintf_P(buffer.c, PSTR("%.10s "), _TR(MSG_SHEET));
     eeprom_read_block(&(buffer.c[index]), sheet_E.name, 7);
     //index += 7;
     buffer.c[index + 7] = '\0';
@@ -205,7 +205,7 @@ void menu_format_sheet_E(const Sheet &sheet_E, SheetFormatBuffer &buffer)
 //! @param[out] buffer for formatted output
 void menu_format_sheet_select_E(const Sheet &sheet_E, SheetFormatBuffer &buffer)
 {
-    uint_least8_t index = sprintf_P(buffer.c,PSTR("%-9.9S["), _T(MSG_SHEET));
+    uint_least8_t index = sprintf_P(buffer.c,PSTR("%-9.9s["), _TR(MSG_SHEET));
     eeprom_read_block(&(buffer.c[index]), sheet_E.name, sizeof(sheet_E.name)/sizeof(sheet_E.name[0]));
     for (const uint_least8_t start = index; static_cast<uint_least8_t>(index - start) < sizeof(sheet_E.name)/sizeof(sheet_E.name[0]); ++index)
     {
@@ -329,21 +329,39 @@ bool __attribute__((noinline)) menu_item_leave(){
     return ((menu_item == menu_line) && menu_clicked && (lcd_encoder == menu_item)) || menu_leaving;
 }
 
-void menu_item_function_P(const char* str, menu_func_t func)
+//! Draws a menu item, true when it was clicked: call the function and then menu_item_done()
+static bool __attribute__((noinline)) menu_item_clicked(const char* str, char number)
 {
 	if (menu_item == menu_line)
 	{
-		if (lcd_draw_update) menu_draw_item_puts_P(' ', str);
+		if (lcd_draw_update)
+		{
+			if (number) menu_draw_item_puts_P(' ', str, number);
+			else menu_draw_item_puts_P(' ', str);
+		}
 		if (menu_clicked && (lcd_encoder == menu_item))
 		{
 			lcd_update_enabled = 0;
-			if (func) func();
-			lcd_update_enabled = 1;
-			menu_item_ret();
-			return;
+			return true;
 		}
 	}
 	menu_item++;
+	return false;
+}
+
+static void menu_item_done()
+{
+	lcd_update_enabled = 1;
+	menu_item_ret();
+}
+
+void menu_item_function_P(const char* str, menu_func_t func)
+{
+	if (menu_item_clicked(str, 0))
+	{
+		if (func) func();
+		menu_item_done();
+	}
 }
 
 //! @brief Menu item function taking single parameter
@@ -357,19 +375,11 @@ void menu_item_function_P(const char* str, menu_func_t func)
 //! @retval 1 Item was clicked
 void menu_item_function_P(const char* str, char number, void (*func)(uint8_t), uint8_t fn_par)
 {
-    if (menu_item == menu_line)
-    {
-        if (lcd_draw_update) menu_draw_item_puts_P(' ', str, number);
-        if (menu_clicked && (lcd_encoder == menu_item))
-        {
-            lcd_update_enabled = 0;
-            if (func) func(fn_par);
-            lcd_update_enabled = 1;
-            menu_item_ret();
-            return;
-        }
-    }
-    menu_item++;
+	if (menu_item_clicked(str, number))
+	{
+		if (func) func(fn_par);
+		menu_item_done();
+	}
 }
 
 void menu_item_toggle_P(const char* str, const char* toggle, menu_func_t func, const uint8_t settings)
@@ -411,8 +421,8 @@ void menu_item_gcode_P(const char* str, const char* str_gcode)
 	menu_item++;
 }
 
-const char menu_fmt_float31[] PROGMEM = "%-12.12S%+8.1f";
-const char menu_fmt_float13[] PROGMEM = "%c%-13.13S%+5.3f";
+const char menu_fmt_float31[] PROGMEM = "%-12.12s%+8.1f";
+const char menu_fmt_float13[] PROGMEM = "%c%-13.13s%+5.3f";
 
 /// @brief Draw the label and value for a menu edit item
 /// @param chr 1 byte character
@@ -426,7 +436,7 @@ static void menu_draw_P(const char chr, const char* str, const int16_t val, cons
 	lcd_putc(':');
 
 	// Padding to compensate variable string length
-	const uint8_t len = strlen_P(str);
+	const uint8_t len = txt_len(str);
 #ifdef FTS_STEPPER
 	if (pbits & MENU_EDIT_TENTHS) {
 		lcd_space((LCD_WIDTH - 5) - (2 + len));
@@ -454,7 +464,7 @@ static void menu_draw_P(const char chr, const char* str, const int16_t val, cons
 //! There are similar functions around which may be shortened in a similar way
 void menu_draw_float31(const char* str, float val)
 {
-	lcd_printf_P(menu_fmt_float31, str, val);
+	lcd_printf_P(menu_fmt_float31, txt_ram(str), val);
 }
 
 //! @brief Draw up to 14 chars of text and a float number in format +1.234
@@ -469,7 +479,7 @@ void menu_draw_float31(const char* str, float val)
 //! Moreover, this function gets inlined in the final code, so removing it doesn't really help ;)
 void menu_draw_float13(const char* str, float val)
 {
-	lcd_printf_P(menu_fmt_float13, ' ', str, val);
+	lcd_printf_P(menu_fmt_float13, ' ', txt_ram(str), val);
 }
 
 static void _menu_edit_P()

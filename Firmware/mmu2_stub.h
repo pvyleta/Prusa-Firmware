@@ -52,8 +52,8 @@ public:
     bool unload() { return false; }
     bool load_filament(uint8_t) { return false; }
     bool load_filament_to_nozzle(uint8_t) { return false; }
-    bool eject_filament(uint8_t, bool = true) { return false; }
-    bool cut_filament(uint8_t, bool = true) { return false; }
+    void eject_filament(uint8_t, bool = true) {}
+    void cut_filament(uint8_t, bool = true) {}
     bool loading_test(uint8_t) { return false; }
     bool set_filament_type(uint8_t, uint8_t) { return false; }
     bool ReadRegister(uint8_t) { return false; }

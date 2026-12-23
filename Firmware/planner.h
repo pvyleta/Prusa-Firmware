@@ -129,6 +129,8 @@ typedef struct {
 
 #ifdef LIN_ADVANCE
   bool use_advance_lead;            // Whether the current block uses LA
+#endif
+#ifdef LA_STOCK
   uint16_t advance_rate,            // Step-rate for extruder speed
            max_adv_steps,           // max. advance steps to get cruising speed pressure (not always nominal_speed!)
            final_adv_steps;         // advance steps due to exit speed

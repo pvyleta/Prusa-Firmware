@@ -1,13 +1,118 @@
 diff --git a/parts/components/TMC2130.cpp b/parts/components/TMC2130.cpp
-index 1f1d6ad..8e5acf5 100644
+index 1f1d6ad..fd5727b 100644
 --- a/parts/components/TMC2130.cpp
 +++ b/parts/components/TMC2130.cpp
-@@ -192,6 +192,8 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
+@@ -184,6 +184,10 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
+ 	}
+     CancelTimer(m_fcnStandstill,this);
+ 	//TRACE2(printf("TMC2130 %c: STEP changed to %02x\n",m_cAxis,value));
++    // With AddStop the field runs on when the motor is held at the stop; half a period on, the motor slips back to it.
++    const bool bStops = !m_vStops.empty();
++    const bool bMSCNTDown = m_bDir != (bStops && cfg.bInverted);
++    if (bStops) m_iCurStep = m_iField;
+     if (m_bDir)
+ 	{
+         m_iCurStep-=m_uiStepIncrement;
+@@ -192,8 +196,32 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
  	{
          m_iCurStep+=m_uiStepIncrement;
  	}
 +    // MSCNT (0x6A): the microstep counter, 0-1023, moves with every step, also against an end stop
-+    m_regs.raw[0x6A] = (m_regs.raw[0x6A] + (m_bDir ? 1024U - m_uiStepIncrement : m_uiStepIncrement)) & 1023U;
++    m_regs.raw[0x6A] = (m_regs.raw[0x6A] + (bMSCNTDown ? 1024U - m_uiStepIncrement : m_uiStepIncrement)) & 1023U;
      bool bStall = false;
-     if (!cfg.bHasNoEndStops)
+-    if (!cfg.bHasNoEndStops)
++    if (bStops)
++    {
++        const int32_t iStop = m_vStops.front();
++        if (m_iCurStep < iStop - 512)
++        {
++            m_iCurStep += 1024;
++            m_iSlips++;
++        }
++        m_iField = m_iCurStep;
++        if (m_iField < iStop)
++        {
++            m_iCurStep = iStop;
++            m_bTouched = true;
++            bStall = m_bDir && m_iSlips >= m_iStallSlips; // stepping away from the stop is no stall
++        }
++        else if (m_bTouched && m_iField > std::max(iStop, m_vStops.size() > 1 ? m_vStops[1] : iStop) + 2048)
++        {
++            m_bTouched = false;
++            m_iSlips = 0;
++            if (m_vStops.size() > 1) m_vStops.erase(m_vStops.begin());
++        }
++    }
++    else if (!cfg.bHasNoEndStops)
      {
+         if (m_iCurStep<0)
+         {
+@@ -259,6 +287,11 @@ TMC2130::TMC2130(char cAxis):Scriptable(std::string("") + cAxis),GLMotor(cAxis)
+ 	RegisterActionAndMenu("ToggleStall","Toggles the stallguard condition on the next step.",ActToggleStall);
+ 	RegisterActionAndMenu("Stall","Sets the diag flag immediately.",ActSetDiag);
+ 	RegisterActionAndMenu("Reset","Clears the diag flag immediately",ActResetDiag);
++	RegisterAction("AddStop","Adds an end stop position in 1/256 full steps, one per touch (the last one stays). With one set, a motor held at the stop slips by whole electrical periods and MSCNT follows the DIR pin, as the chip's",ActAddStop,{ArgType::Int});
++	RegisterAction("ClearStops","Back to the simple end stop at 0",ActClearStops);
++	RegisterAction("SetSlips","How many electrical periods the motor slips at an AddStop stop before it reports the stall (default 0)",ActSetSlips,{ArgType::Int});
++	RegisterAction("SetMSCNT","Sets the motor's microstep counter, 0-1023 (which phase the end stop is at)",ActSetMSCNT,{ArgType::Int});
++	RegisterAction("PrintPos","Prints the axis position in 1/256 full steps from the end stop",ActPrintPos);
+ }
+ 
+ TMC2130::~TMC2130()
+@@ -266,7 +299,7 @@ TMC2130::~TMC2130()
+ 	CancelTimer(m_fcnStandstill,this);
+ }
+ 
+-Scriptable::LineStatus TMC2130::ProcessAction (unsigned int iAct, const std::vector<std::string> &)
++Scriptable::LineStatus TMC2130::ProcessAction (unsigned int iAct, const std::vector<std::string> &vArgs)
+ {
+ 	switch (iAct)
+ 	{
+@@ -279,6 +312,24 @@ Scriptable::LineStatus TMC2130::ProcessAction (unsigned int iAct, const std::vec
+ 		case ActResetDiag:
+ 			RaiseIRQ(DIAG_OUT,0);
+ 			return LineStatus::Finished;
++		case ActAddStop:
++			if (m_vStops.empty()) m_iField = m_iCurStep;
++			m_vStops.push_back(std::stoi(vArgs.at(0)));
++			return LineStatus::Finished;
++		case ActClearStops:
++			m_vStops.clear();
++			m_bTouched = false;
++			m_iSlips = 0;
++			return LineStatus::Finished;
++		case ActSetSlips:
++			m_iStallSlips = std::stoi(vArgs.at(0));
++			return LineStatus::Finished;
++		case ActSetMSCNT:
++			m_regs.raw[0x6A] = std::stoi(vArgs.at(0)) & 1023;
++			return LineStatus::Finished;
++		case ActPrintPos:
++			printf("%c position %d\n", m_cAxis.load(), m_iCurStep);
++			return LineStatus::Finished;
+ 	}
+ 	return LineStatus::Unhandled;
+ }
+diff --git a/parts/components/TMC2130.h b/parts/components/TMC2130.h
+index 9a7bbab..a2a20a3 100644
+--- a/parts/components/TMC2130.h
++++ b/parts/components/TMC2130.h
+@@ -82,8 +82,18 @@ class TMC2130: public SPIPeripheral, public Scriptable, public GLMotor
+ 			ActToggleStall,
+ 			ActSetDiag,
+ 			ActResetDiag,
++			ActAddStop,
++			ActClearStops,
++			ActSetSlips,
++			ActSetMSCNT,
++			ActPrintPos,
+ 		};
+ 
++        std::vector<int32_t> m_vStops; // end stop positions of the next touches (AddStop)
++        int32_t m_iField = 0; // position of the motor's field, past the stop when the motor is held there
++        bool m_bTouched = false;
++        int m_iSlips = 0, m_iStallSlips = 0; // electrical periods slipped in this touch, and before a stall shows
++
+         // SPI handlers.
+         uint8_t OnSPIIn(avr_irq_t *irq, uint32_t value) override;
+         void OnCSELIn(avr_irq_t *irq, uint32_t value) override;

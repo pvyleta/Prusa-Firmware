@@ -1,0 +1,102 @@
+# Asks CodeRabbit for a review on every push to a pull request into MK3, and holds the merge until that review is done.
+# Ported from the owner's gaggimate fork.
+#
+# CodeRabbit's free plan for open-source repositories reviews by itself only from 10 stars; below that it waits for
+# `@coderabbitai review`, and it ignores that comment from a bot. So the comment is posted with the owner's fine-grained
+# token CODERABBIT_TRIGGER_TOKEN (this repository only, Pull requests: read and write).
+#
+# A merge cancels a running review, so the merge gate requires `coderabbit-wait`. It passes when CodeRabbit has
+# finished, when it says that its review limit is reached, or 15 minutes after the request (the owner's decision,
+# 2026-12-23). It never fails because of what CodeRabbit found: its inline findings are threads, which the gate wants
+# resolved like any other. Its approval is not needed.
+#
+# Only the owner's pull requests from this repository are asked for; on any other, the owner asks by hand.
+name: CodeRabbit
+
+on:
+  pull_request:
+    types: [ opened, reopened, synchronize, ready_for_review ]
+
+permissions: {}
+
+concurrency:
+  group: coderabbit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ask-coderabbit:
+    if: >-
+      github.event.pull_request.base.ref == 'MK3'
+      && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      since: ${{ steps.ask.outputs.since }}
+    steps:
+      - name: Post the review request
+        id: ask
+        env:
+          GH_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::CODERABBIT_TRIGGER_TOKEN is not set; write @coderabbitai review on the pull request by hand"
+            exit 1
+          fi
+          since=$(gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body='@coderabbitai review' --jq .created_at)
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+
+  # Required by the ruleset, so it runs on every pull request, also when nothing was asked: there is then nothing to
+  # wait for, and it passes at once.
+  coderabbit-wait:
+    needs: ask-coderabbit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Wait for CodeRabbit's review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SINCE: ${{ needs.ask-coderabbit.outputs.since }}
+        run: |
+          if [ -z "$SINCE" ]; then
+            echo "::warning::CodeRabbit was not asked for a review, so there is none to wait for."
+            exit 0
+          fi
+          # Every push also gets a check that CodeRabbit skips at once ("manual review required"): not the review asked
+          # for. The limit gets no check, only a mark in CodeRabbit's summary comment, which it edits in place: the head
+          # commit named there tells this push's notice from an earlier one.
+          review='[.check_runs[]
+            | select(.app.slug == "coderabbitai" and .status == "completed" and .started_at >= env.SINCE)
+            | select((.conclusion == "skipped" and (.output.title // "" | contains("manual review required"))) | not)
+            | .conclusion][0] // empty'
+          limited='[.[]
+            | select(.user.login == "coderabbitai[bot]" and .updated_at >= env.SINCE)
+            | select(.body | contains("rate limited by coderabbit.ai") and contains(env.HEAD_SHA))][0].html_url // empty'
+          deadline=$(( $(date -d "$SINCE" +%s) + 15 * 60 ))
+          while :; do
+            # A failed request counts as no answer yet.
+            done=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?filter=all&per_page=100" --jq "$review") || done=
+            if [ -n "$done" ]; then
+              echo "CodeRabbit finished: $done"
+              exit 0
+            fi
+            over=$(timeout 30 gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?since=$SINCE&per_page=100" --jq "$limited") || over=
+            if [ -n "$over" ]; then
+              echo "::warning::CodeRabbit's review limit is reached, so this push gets no review from it: $over"
+              exit 0
+            fi
+            if (( $(date +%s) >= deadline )); then
+              echo "::warning::CodeRabbit did not finish within 15 minutes; not waiting any longer."
+              exit 0
+            fi
+            sleep 10
+          done

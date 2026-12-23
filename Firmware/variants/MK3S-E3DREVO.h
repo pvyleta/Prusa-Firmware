@@ -86,8 +86,6 @@
 
 #define TMC2130_SG_THRS_HOME_0_9 {4, 4, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E}
 
-#define HOMING_CNT_MIN_0_9 10  // 0.9 motors often home at much lower count
-
 /*------------------------------------
  AXIS SETTINGS
  *------------------------------------*/

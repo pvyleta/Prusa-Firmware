@@ -51,6 +51,14 @@ int main(int argc, char **argv)
     else if (!ok || !fts_set_taps(taps)) { fprintf(stderr, "bad shaper\n"); return 1; }
     // pressure advance K in 1/10000 s (M900 K0.05 = 500)
     if (getenv("FTS_PA_K")) fts_set_pa((uint16_t)atoi(getenv("FTS_PA_K")));
+    // FTS_PA_HALF_AT=h0,tick,h1: pressure advance triangle half width h0 (M572 W), h1 asked for
+    // from that tick on (taken over once no advanced E is in the window)
+    unsigned pa_h1 = 0; unsigned long pa_at = 0, nt = 0;
+    if (getenv("FTS_PA_HALF_AT")) {
+        unsigned h0 = 0;
+        sscanf(getenv("FTS_PA_HALF_AT"), "%u,%lu,%u", &h0, &pa_at, &pa_h1);
+        fts_set_pa_half((uint8_t)h0);
+    }
 #ifdef FTS_HC_GATE_TEST
     hc_gate_setup();
 #endif
@@ -64,7 +72,7 @@ int main(int argc, char **argv)
     // Same schedule as the AVR wiring: an event every 1/16 ms while moving; at the end of a
     // tick the next slice is loaded, and an idle tick waits a whole millisecond.
     while (idle < 200) {
-        while (fts_produce()) {}
+        while (fts_produce()) { if (pa_at && ++nt == pa_at) fts_set_pa_half((uint8_t)pa_h1); }
 #ifdef FTS_EVENT
         {
             // event-driven: the steps of a whole tick at their exact times (in DDA periods)

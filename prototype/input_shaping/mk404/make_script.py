@@ -5,7 +5,7 @@
 usage: make_script.py [--sd NAME] test.gcode out.txt [setup ...]
 
 Lines up to a line ';TRACE' run before the trace starts (homing, positioning); the setup
-G-codes given on the command line (for example 'M593 T2 X57 Y40.4') run first of all. A setup
+G-codes given on the command line (for example 'M960 T2 X57 Y40.4') run first of all. A setup
 entry with '::' in it is an MK404 script line and goes in before the firmware boots (for
 example 'EEPROM::Poke(3086,90)').
 

@@ -88,14 +88,35 @@ public:
     inline void Reset() { occurrences = maxOccurrences; }
 
 private:
-    StepStatus cause;
+    StepStatus cause = Processing;
     uint8_t occurrences = maxOccurrences;
 };
 
 /// Logic layer of the MMU vs. printer communication protocol
 class ProtocolLogic {
 public:
-    ProtocolLogic(MMU2Serial *uart, uint8_t extraLoadDistance, uint8_t pulleySlowFeedrate);
+    /// constexpr: the object is initialized by the linker, there is no constructor code
+    constexpr ProtocolLogic(MMU2Serial *uart, uint8_t extraLoadDistance, uint8_t pulleySlowFeedrate)
+        : explicitPrinterError(ErrorCode::OK)
+        , currentScope(Scope::Stopped)
+        , scopeState(ScopeState::Ready)
+        , plannedRq(RequestMsgCodes::unknown, 0)
+        , lastUARTActivityMs(0)
+        , dataTO()
+        , rsp(RequestMsg(RequestMsgCodes::unknown, 0), ResponseMsgParamCodes::unknown, 0)
+        , state(State::Stopped)
+        , lastReceivedBytes {}
+        , lrb(0)
+        , uart(uart)
+        , errorCode(ErrorCode::OK)
+        , progressCode(ProgressCode::OK)
+        , buttonCode(Buttons::NoButton)
+        , lastFSensor(0) // updated when the communication starts
+        , initRegs8 { extraLoadDistance, pulleySlowFeedrate }
+        , regIndex(0)
+        , mmuFwVersionBuild(0)
+        , retryAttempts(MAX_RETRIES)
+        , inAutoRetry(false) {}
 
     /// Start/Enable communication with the MMU
     void Start();
@@ -106,10 +127,6 @@ public:
     // Issue commands to the MMU
     void ToolChange(uint8_t slot);
     void Statistics();
-    void UnloadFilament();
-    void LoadFilament(uint8_t slot);
-    void EjectFilament(uint8_t slot);
-    void CutFilament(uint8_t slot);
     void ResetMMU(uint8_t mode = 0);
     void Button(uint8_t index);
     void Home(uint8_t mode);
@@ -157,11 +174,11 @@ public:
     }
 
     inline bool FindaPressed() const {
-        return regs8[0];
+        return (uint8_t)regs[0];
     }
 
     inline uint16_t FailStatistics() const {
-        return regs16[0];
+        return regs[3];
     }
 
     inline uint8_t MmuFwVersionMajor() const {
@@ -209,17 +226,17 @@ public:
 private:
 #endif
     StepStatus ExpectingMessage();
-    void SendMsg(RequestMsg rq);
-    void SendWriteMsg(RequestMsg rq);
     void SwitchToIdle();
+    void __attribute__((noinline)) SetCodes(ProgressCode pc, ErrorCode ec) {
+        progressCode = pc;
+        errorCode = ec;
+    }
     StepStatus SuppressShortDropOuts(const char *msg_P, StepStatus ss);
     StepStatus HandleCommunicationTimeout();
     StepStatus HandleProtocolError();
-    bool Elapsed(uint32_t timeout) const;
+    bool Elapsed(uint16_t timeout) const;
     void RecordUARTActivity();
     void RecordReceivedByte(uint8_t c);
-    void FormatLastReceivedBytes(char *dst);
-    void FormatLastResponseMsgAndClearLRB(char *dst);
     void LogRequestMsg(const uint8_t *txbuff, uint8_t size);
     void LogError(const char *reason_P);
     void LogResponse();
@@ -257,8 +274,7 @@ private:
         QuerySent,
         CommandSent,
         FilamentSensorStateSent,
-        Reading8bitRegisters,
-        Reading16bitRegisters,
+        ReadingRegisters,
         WritingInitRegisters,
         ButtonSent,
         ReadRegisterSent, // standalone requests for reading registers - from higher layers
@@ -287,16 +303,15 @@ private:
     /// All event checks to report immediately from the printer to the MMU shall be done in this method.
     /// So far, the only such a case is the filament sensor, but there can be more like this in the future.
     void CheckAndReportAsyncEvents();
+    void SendMsg(ScopeState nextState, RequestMsgCodes code, uint8_t value, uint16_t value2 = 0);
     void SendQuery();
-    void StartReading8bitRegisters();
-    void ProcessRead8bitRegister();
-    void StartReading16bitRegisters();
-    ScopeState ProcessRead16bitRegister(ProtocolLogic::ScopeState stateAtEnd);
+    void StartReadingRegisters();
+    void ReadNextRegister();
+    bool ProcessReadRegister();
     void StartWritingInitRegisters();
     /// @returns true when all registers have been written into the MMU
     bool ProcessWritingInitRegister();
     void SendAndUpdateFilamentSensor();
-    void SendButton(uint8_t btn);
     void SendVersion(uint8_t stage);
     void SendReadRegister(uint8_t index, ScopeState nextState);
     void SendWriteRegister(uint8_t index, uint16_t value, ScopeState nextState);
@@ -307,7 +322,7 @@ private:
     StepStatus ScopeStep();
 
     static constexpr uint8_t maxRetries = 6;
-    uint8_t retries;
+    uint8_t retries = 0;
 
     void StartSeqRestart();
     void DelayedRestartRestart();
@@ -343,11 +358,11 @@ private:
     RequestMsg plannedRq;
 
     /// Plan a command to be processed once the immediate response to a sent request arrives
-    void PlanGenericRequest(RequestMsg rq);
+    void PlanGenericRequest(RequestMsgCodes code, uint8_t value, uint16_t value2 = 0);
     /// Activate the planned state once the immediate response to a sent request arrived
     bool ActivatePlannedRequest();
 
-    uint32_t lastUARTActivityMs; ///< timestamp - last ms when something occurred on the UART
+    uint16_t lastUARTActivityMs; ///< timestamp - last ms when something occurred on the UART
     DropOutFilter dataTO; ///< Filter of short consecutive drop outs which are recovered instantly
 
     ResponseMsg rsp; ///< decoded response message from the MMU protocol
@@ -372,17 +387,10 @@ private:
                                                 ///< On MK3/S/+ the transmit buffer is allocated on the stack without restrictions
 #endif
 
-    // 8bit registers
-    static constexpr uint8_t regs8Count = 3;
-    static_assert(regs8Count > 0); // code is not ready for empty lists of registers
-    static const Register regs8Addrs[regs8Count] PROGMEM;
-    uint8_t regs8[regs8Count] = { 0, 0, 0 };
-
-    // 16bit registers
-    static constexpr uint8_t regs16Count = 2;
-    static_assert(regs16Count > 0); // code is not ready for empty lists of registers
-    static const Register regs16Addrs[regs16Count] PROGMEM;
-    uint16_t regs16[regs16Count] = { 0, 0 };
+    // registers read periodically
+    static constexpr uint8_t regsCount = 5;
+    static const Register regsAddrs[regsCount] PROGMEM;
+    uint16_t regs[regsCount] = { 0, 0, 0, 0, 0 };
 
     // 8bit init values to be sent to the MMU after line up
     static constexpr uint8_t initRegs8Count = 2;

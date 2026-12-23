@@ -46,7 +46,12 @@ extern const char _sPrinterMmuName[] PROGMEM;
 #endif
 
 // G-code language level
+#ifdef FTS_STEPPER
+// level 2 (Prusa's stock MK3.5 profile, M862.5 P2): M572, M486, M555, G29 P1/A are understood
+#define GCODE_LEVEL 2
+#else
 #define GCODE_LEVEL 1
+#endif
 
 #ifndef SOURCE_DATE_EPOCH
 #define SOURCE_DATE_EPOCH __DATE__
@@ -152,6 +157,12 @@ extern const char _sPrinterMmuName[] PROGMEM;
   // many degrees below the target (but not below 50 C). Its rise check (5 C in 20 s) otherwise trips
   // THERMAL RUNAWAY from a hot start. Comment out for the stock behaviour.
   #define PID_AUTOTUNE_COOLDOWN 30
+  // HOTEND_FAN_FF (build option): heater output added for the print fan, HOTEND_FAN_FF_GAIN times the extra heat
+  // loss in the calibrated thermal model, at most HOTEND_FAN_FF_MAX (of 255). An MK3S without a silicone sock
+  // needed about 75 % of what the model says (215 C, fan at 50 and 100 %). 50 % leaves room for a sock put on
+  // without calibrating the model again: too much power there would swing the temperature more than no boost.
+  #define HOTEND_FAN_FF_GAIN 0.5f
+  #define HOTEND_FAN_FF_MAX 100
   #define PID_dT ((OVERSAMPLENR * 10.0)/(F_CPU / 64.0 / 256.0)) //sampling period of the temperature routine
 
 // If you are using a pre-configured hotend then you can use one of the value sets by uncommenting it

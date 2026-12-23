@@ -3,12 +3,12 @@
 and checks what can be checked without a printer:
 
   - every run finishes (no script time-out, final position reported);
-  - FTS with no shaper (M593 T0) makes the same steps as stock: same count and net steps per
+  - FTS with no shaper (M960 T0) makes the same steps as stock: same count and net steps per
     axis, XY path within one step of the stock path;
   - FTS with MZV at the printer's 57 / 40.4 Hz ends at the same place (same net steps);
   - the ringing a fast single-axis move leaves on a 2nd order resonance is well below stock;
   - pressure advance (M900 K): with linear advance on, FTS makes the same net E steps as stock,
-    and its E leads by K times the E speed (averaged over 40 ms), as stock LA 1.5 roughly does;
+    and its E leads by K times the E speed (averaged with a 40 ms triangle), as stock LA 1.5 roughly does;
   - crash detection: a stalled X motor is detected, the printer recovers and keeps going;
   - power panic in an SD print at speed: the position saved to EEPROM is where the motors
     stopped (step trace), the print recovers on its own after the reset and ends where it should;
@@ -17,7 +17,9 @@ and checks what can be checked without a printer:
     the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
-  - M593: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
+  - M960 S0 (Shaper off): no shaping, XY follows stock, and pressure advance still works, also after M74 (daily build);
+    of the two K values an MK3S filament profile sends (M900 K0.05, then K30 for LA 1.0) the first one counts;
+  - M960: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
     garbage in its EEPROM bytes boots with no shaper and prints like stock;
   - SD card: the 'Print from SD' menu lists 34 entries with long shared name prefixes in order,
     by name and by time;
@@ -36,7 +38,7 @@ and checks what can be checked without a printer:
     Settings > Input shaping > Tone cancel toggle; blank EEPROM: on (event builds; off on the grid) with the measured defaults,
     garbage: defaults for the bad values only;
   - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
-    on the event builds M593 after each pass reports no time line shift and the latest boundary
+    on the event builds M960 after each pass reports no time line shift and the latest boundary
     within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
     the step period in the steady part of any pass;
   - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
@@ -64,7 +66,17 @@ and checks what can be checked without a printer:
     most ARCERR_GAIN of the time they take with M214 E0 (stock rules: 1 mm pieces, more than the main loop plans) on
     the daily build with tone cancelling and PA; r = 2.5 circles stay within ARCERR_DEV of a circle on stock (stock
     rules: 0.79 mm pieces, 0.031 mm); both end where they should;
+  - pressure advance and acceleration: two 100 mm moves with e/D 0.5 take as long with M900 K0.05 as with K0
+    (within PACAP_SAME) on the daily build, where the shaped stepper's smoothed pressure advance needs no E jerk cap;
+    on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
+    makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
+  - fan feed-forward (issue 211, HOTEND_FAN_FF, daily build): heater power steps up with the print fan when the thermal
+    model is calibrated; not with its default values, not with the model off, and never with the heater off;
+  - checked homing (issue 206), X and Y, 1.8 degree motors on stock and 0.9 degree ones on the daily build: wherever
+    in the electrical period the motor stalls at the end stop, home is the same place; a touch one period off, or a
+    stall in the middle of the axis, is touched again; a motor phase that changed for good is learned; touches that
+    never agree end the homing with a message; a good home still takes one slow touch;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -92,12 +104,12 @@ import vcd_tool as V
 RAMEND = 0x21FF
 FLASH_LIMIT = 253952          # 256 KB minus the 8 KB bootloader
 MIN_FREE = int(os.environ.get('MIN_FREE', 256))
-MZV = 'M593 T2 X57 Y40.4'
+MZV = 'M960 T2 X57 Y40.4'
 RING_RATIO = 0.25             # shaped ringing must be below this fraction of stock
 PA_K = 0.05                   # M900 K for the pressure advance runs
 PA_HALF = 0.020               # half the averaging window of the FTS pressure advance (FTS_PA_HALF)
 
-# M593 bytes in the EEPROM (Firmware/eeprom.h, EEPROM_FTS_SHAPER_*) filled with values out of range:
+# M960 bytes in the EEPROM (Firmware/eeprom.h, EEPROM_FTS_SHAPER_*) filled with values out of range:
 # enable 0x5A at 3086, type 0xC3 at 3085, X 0xABCD at 3083, Y 19 (1.9 Hz) at 3081
 GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083,205)', 'EEPROM::Poke(3084,171)',
            'EEPROM::Poke(3081,19)', 'EEPROM::Poke(3082,0)']
@@ -107,15 +119,15 @@ GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083
 ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
         enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
 MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily')
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 RUNS = {
     'stock_print': ('stock', 'print.gcode', []),
-    'fts0_print':  ('fts', 'print.gcode', ['M593 T0']),
+    'fts0_print':  ('fts', 'print.gcode', ['M960 T0']),
     'fts_print':   ('fts', 'print.gcode', [MZV]),
     'stock_home':  ('stock', 'home_between.gcode', []),
-    'fts0_home':   ('fts', 'home_between.gcode', ['M593 T0']),
+    'fts0_home':   ('fts', 'home_between.gcode', ['M960 T0']),
     'fts_home':    ('fts', 'home_between.gcode', [MZV]),
     'stock_ringx': ('stock', 'ring_x.gcode', []),
     'fts_ringx':   ('fts', 'ring_x.gcode', [MZV]),
@@ -124,19 +136,28 @@ RUNS = {
     'stock_pa':    ('stock', 'print.gcode', ['M900 K%g' % PA_K]),
     # PrusaSlicer's MK3.5 filament profiles set pressure advance with M572 S and label objects with M486
     'fts_pa':      ('fts', 'print.gcode', ['M572 S%g' % PA_K, 'M486 S0', MZV]),
+    # M572 W (Buddy's smooth time): a 10 ms triangle instead of 40 ms
+    'fts_paw':     ('fts', 'print.gcode', ['M572 S%g W0.01' % PA_K, 'M572', MZV]),
+    # Shaper off keeps pressure advance; M900 K30 is the LA 1.0 line of PrusaSlicer's MK3S filament profiles
+    'fts_paoff':   ('fts', 'print.gcode', ['M900 K%g' % PA_K, 'M900 K30', MZV, 'M960 S0']),
+    # M74 moves the Y shaper with the weight on the bed: not while shaping is off
+    'daily_paoff': ('daily', 'print.gcode', ['M594 E0', 'M900 K%g' % PA_K, 'M900 K30', MZV, 'M960 S0', 'M74 W1000']),
+    'fts_pawiden': ('fts', 'pa_widen.gcode', [MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
     'stock_pp':    ('stock', 'power_panic.txt', []),
     'fts_pp':      ('fts', 'power_panic.txt', [MZV]),
-    'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M593']),
-    'fts_settings': ('fts', 'm593_settings.txt', []),
-    'fts_menuopen': ('fts', 'm593_menu_open.txt', []),
-    'fts_menuedit': ('fts', 'm593_menu_edit.txt', []),
-    'fts_menudec': ('fts', 'm593_menu_dec.txt', []),
+    'fts_garbage': ('fts', 'print.gcode', GARBAGE + ['M960']),
+    'fts_settings': ('fts', 'm960_settings.txt', []),
+    'fts_menuopen': ('fts', 'm960_menu_open.txt', []),
+    'fts_menuedit': ('fts', 'm960_menu_edit.txt', []),
+    'fts_menudec': ('fts', 'm960_menu_dec.txt', []),
     'stock_sdname': ('stock', 'sd_sort_name', []),
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
     'fts_sdtime':  ('fts', 'sd_sort_time', []),
+    'stock_sdbgcode': ('stock', 'sd_bgcode', []),
+    'fts_sdbgcode': ('fts', 'sd_bgcode', []),
     'stock_pparc': ('stock', 'power_panic_arc.txt', []),
     'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
     'stock_crarc': ('stock', 'crash_arc.txt', []),
@@ -147,15 +168,35 @@ RUNS = {
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
     'stock_dbadhex': ('stock', 'dcode_badhex.txt', []),
+    'stock_tmnan': ('stock', 'tm_nan.txt', []),
+    'stock_fserr': ('stock', 'fsensor_error.txt', []),
+    'daily_fserr': ('daily', 'fsensor_error.txt', []),
     'stock_mbl':   ('stock', 'mbl.gcode', ZCAL),
     'fts_mbl':     ('fts', 'mbl.gcode', ZCAL + [MZV]),
     'stock_nameold': ('stock', 'name_old.txt', []),
     'stock_namecus': ('stock', 'name_custom.txt', []),
+    'stock_namepro': ('stock', 'name_pro.txt', []),
+    'stock_namestock': ('stock', 'name_stock.txt', []),
+    # the daily build with all languages (--dailylang: its MK3S_lang_base, next to the released MULTILANG hex):
+    # all texts are read from the external flash. LANG_HEX: with damaged catalogs
+    'dailylang_switch': ('dailylang', 'lang_switch.txt', []),
+    'dailylang_update': ('dailylang', 'lang_update.txt', []),
+    'dailylang_stale': ('dailylang', 'lang_stale.txt', []),
+    'dailylang_stale_set': ('dailylang', 'lang_stale_set.txt', []),
+    'dailylang_stale_pp': ('dailylang', 'lang_stale_pp.txt', []),
+    'dailylang_badcs': ('dailylang', 'lang_badcs.txt', []),
+    'dailylang_none': ('dailylang', 'lang_none.txt', []),
+    'dailylang_en': ('dailylang', 'lang_en.txt', []),
+    'dailylang_sd_many': ('dailylang', 'sd_many', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
+    # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
+    'stock_nozzle': ('stock', 'nozzle_dia.txt', []),
+    'daily_nozzle': ('daily', 'nozzle_dia.txt', []),
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'daily_fanff': ('daily', 'fan_ff.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
     'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
@@ -163,21 +204,31 @@ RUNS = {
     # M214 E0: the stock 1 mm arc pieces, 150 a second, as a load test of the main loop
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M214 E0']),
     'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05', 'M214 E0']),
-    'stock_extreme': ('stock', 'extreme_moves.gcode', []),
-    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M593 T0']),
+    # M214 E0: stock and FTS builds cut arcs at different rates (ARC_SEGMENTS_PER_SEC_MAX); the same pieces here
+    'stock_extreme': ('stock', 'extreme_moves.gcode', ['M214 E0']),
+    'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M960 T0', 'M214 E0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
     'fts_cancel':  ('fts', 'cancel_object.gcode', []),
+    # G-code sliced with Prusa's stock MK3.5 printer profile (M862.3 MK3.5, M555, G29 P1/A, Buddy M593)
+    'fts_mk35':    ('fts', 'mk35_gcode.gcode', ZCAL),
     'stock_jd':    ('stock', 'jd_curves.gcode', []),
     'daily_jd':    ('daily', 'jd_curves.gcode', [MZV]),
     'stock_arcerr': ('stock', 'arc_error.gcode', []),
     'daily_arcerr': ('daily', 'arc_error.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
+    'stock_pacap': ('stock', 'pa_accel.gcode', []),
+    'daily_pacap': ('daily', 'pa_accel.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']),
 }
+PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
+PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
+# dailylang runs: the hex, None as released, else a kind of lang_hex.py
+LANG_HEX = {'dailylang_en': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+            'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
@@ -191,7 +242,10 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
-for b in ('stock',) + VARIANTS:
+for ax in 'XY':
+    RUNS['stock_hchk' + ax] = ('stock', 'homecheck_' + ax, [])
+    RUNS['daily_hchk' + ax] = ('daily', 'homecheck_%s_0.9' % ax, [])
+for b in ('stock',) + VARIANTS[:-1]:  # not dailylang: its runs are the language ones
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
 for b in ('stock', 'fineharm', 'eventharm'):
     RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
@@ -209,9 +263,9 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
+COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -248,6 +302,9 @@ def sd_image(d, files, mk404):
         open(f, 'w').write(text); os.utime(f, (mtime, mtime))
         subprocess.run(['mcopy', '-m', '-i', img, f, '::' + n], check=True)
 
+SD_MENU = ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
+           'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
+
 def sd_sort_script(d, mk404, by):
     """SD card with 34 entries in shuffled directory order, names sharing long prefixes (the sort
     compares 13 characters per pass, so most need a second pass and two a fourth). Checks the
@@ -271,16 +328,72 @@ def sd_sort_script(d, mk404, by):
             if len(n) > 30:  # the end of the name shows only when the line scrolls
                 out += ['LCD::WaitForText(%s,-1)' % n[-12:]]
         return out
-    def menu():
-        return ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
-                'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
     order = sorted(names, key=lambda n: n.lower()) if by == 'name' else sorted(names, key=lambda n: -times[n])
     return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
         ['EEPROM::Poke(3849,%d)' % (by == 'name'),   # EEPROM_SD_SORT: 0 time, 1 name
-         'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + menu() + listed(order) + \
+         'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + SD_MENU + listed(order) + \
         ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
-SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
+def sd_bgcode_script(d, mk404):
+    """Issue 178: a .bgcode file was missing from the 'Print from SD' menu without a word. It must be
+    listed (here as the newest file), show a message when picked and then lead back to the list."""
+    t0 = 1700000000
+    names = ['old_part.gcode', 'new_part.bgcode', 'mid_part.gcode']
+    sd_image(d, {n: ('M117 %s\n' % n, t0 + 120 * k) for n, k in zip(names, (0, 2, 1))}, mk404)
+    return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(3849,0)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + SD_MENU + \
+        ['Encoder::TwistCW()', 'LCD::WaitForText(>new_part.bgcode,-1)',
+         'Encoder::PressAndRelease()', 'LCD::WaitForText(Binary G-code is not,0)', 'Board::WaitMs(500)',
+         'Encoder::PressAndRelease()', 'LCD::WaitForText(>new_part.bgcode,-1)',
+         'Encoder::TwistCW()', 'LCD::WaitForText(>mid_part.gcode,-1)',
+         'Encoder::TwistCW()', 'LCD::WaitForText(>old_part.gcode,-1)',
+         'Serial0::SendGCode(M20)', 'Serial0::WaitForLineContains(End file list)',
+         'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+# End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected,
+# electrical periods the motor slips before the stall shows (default 0).
+# The calibrated motor phase is the one at stop 0.
+HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200], 1),
+             # measured on the printer: stalls one full step (256) apart, up to two from the calibrated phase
+             ('full step late', [-240], 1), ('full step early', [240], 1), ('two full steps late, then one', [-518, -518, -240], 2),
+             # measured on the printer: the motor slips periods before the stall shows, so counted positions never agree
+             ('slips', [0], 1, 3), ('slips, full step late', [-240], 1, 3),
+             ('slips, two full steps late, then one', [-518, -518, -240], 2, 3),
+             ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
+             ('new motor phase', [400, 400, 660, 400, 660, 660], 5), ('new motor phase, next home', [700], 1),
+             ('touches never agree', [0, 13000] * 5, 8)]
+
+def home_check_script(ax, fine):
+    """Homes one axis per HOMECHECK entry and prints where it ended."""
+    x = ax == 'X'
+    out = ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(3832,1)', 'EEPROM::Poke(%d,2)' % (3838 if x else 3835),  # EEPROM_TMC2130_HOME_ENABLED, _X/_Y_ORIGIN
+         'Serial0::WaitForLineContains(SD init fail)', 'Board::WaitMs(1500)']
+    def gcode(*lines):
+        for g in lines: out.extend([g] if '::' in g else ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)'])
+    if fine:  # stepper_type of the axis = Moons 0.9 degree, in the settings stored by M500
+        gcode('M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230), 'M501', 'M350 %s8' % ax, 'M92 %s100' % ax)
+    gcode('G91', ax + '::AddStop(0)', ax + '::SetMSCNT(%d)' % (728 if x else 376))
+    for _, stops, _, *slips in HOMECHECK:
+        gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()',
+              '%s::SetSlips(%d)' % (ax, *(slips or [0])), *['%s::AddStop(%d)' % (ax, p) for p in stops])
+        gcode('G28 ' + ax, ax + '::PrintPos()')
+    return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+def sd_many_script(d, mk404):
+    """101 files on the SD card, one more than the list sorts: the warning of the first sort, in setup()."""
+    sd_image(d, {'f%03d.gcode' % i: ('M117\n', 1700000000 + 120 * i) for i in range(101)}, mk404)
+    return ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1)', 'LCD::WaitForText(Some files will not,0)',
+         'Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(Sorting files,-1)', 'Board::Quit()']
+
+SCRIPTS = {'sd_bgcode': sd_bgcode_script,
+           'sd_many': sd_many_script,
+           'homecheck_X': lambda d, mk404: home_check_script('X', False),
+           'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
+           'homecheck_X_0.9': lambda d, mk404: home_check_script('X', True),
+           'homecheck_Y_0.9': lambda d, mk404: home_check_script('Y', True),
+           'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
            'sd_sort_time': lambda d, mk404: sd_sort_script(d, mk404, 'time')}
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
 
@@ -304,6 +417,14 @@ def run1(name, hexes, mk404):
     else:
         # a raw MK404 script; the setup G-code goes in right after the wizard is skipped
         subprocess.run(['rm', '-rf', d]); os.makedirs(d)
+        if name in LANG_HEX:
+            bd = os.path.dirname(hexf)
+            if LANG_HEX[name] is None:
+                hexf = os.path.abspath(os.path.join(bd, 'MK3S_MULTILANG.hex'))
+            else:
+                hexf = os.path.join(d, 'fw.hex')
+                subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lang_hex.py'),
+                                LANG_HEX[name], bd, hexf], check=True)
         if test in SCRIPTS:
             lines = SCRIPTS[test](d, mk404)
         else:
@@ -412,6 +533,7 @@ def main():
         runs = shard(runs, k, n, a.jobs)
         print('part %d of %d: %s' % (k, n, ' '.join(runs)), flush=True)
     hexes = {k: v + '.hex' if os.path.exists(v + '.hex') else os.path.splitext(v)[0] + '.hex' for k, v in elfs.items()}
+    if 'dailylang' in elfs: hexes['dailylang'] = elfs['dailylang']  # made per run (LANG_HEX)
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
     # --- size and static RAM ---
@@ -444,7 +566,7 @@ def main():
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot'))
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot') or n in LANG_HEX)
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -490,7 +612,7 @@ def main():
                   'stock %.1f um, FTS MZV %.2f um' % (rs, rf))
 
     # --- pressure advance ---
-    def e_lead(ref, pa):
+    def e_lead(ref, pa, half=PA_HALF):
         # E of the run with advance minus E of the same run without, aligned on the time X
         # first reaches its largest position (X moves the same in both), and what that should be:
         # K times the E speed of the run without, averaged over the window.
@@ -518,8 +640,9 @@ def main():
         xy = (np.diff(V.position(r, 'X', t), prepend=0) != 0) | (np.diff(V.position(r, 'Y', t), prepend=0) != 0)
         eonly = (v > 0) & ~xy
         v[~xy] = 0                                                   # E-only moves get no advance
-        n = int(round(2 * PA_HALF * 1e3))
-        want = PA_K * 1e3 * np.convolve(v, np.ones(n) / n, mode='same')
+        n = int(round(half * 1e3))
+        tri = n - np.abs(np.arange(-n + 1, n))                      # the firmware's triangle (Bartlett)
+        want = PA_K * 1e3 * np.convolve(v, tri / tri.sum(), mode='same')
         got = e1 - e0
         # Near an E-only move (retract, unretract) the model above does not hold: the shaper
         # starts X and Y up to its length earlier than E, so which ticks are advanced is not
@@ -534,6 +657,34 @@ def main():
         check('gcode', 'M486: cancelled object skipped, the others print',
               abs(e - want) <= 2 and xmax < 65 and 'Unknown command' not in L,
               'E %d steps (want %d), X range %.1f mm (want 60; 140 with object 1)' % (e, want, xmax))
+    # --- stock MK3.5 profile G-code: G29 levels the print area once, shaper kept, next G28 levels ---
+    if 'fts_mk35' in done:
+        r = vcd('fts_mk35'); L = log('fts_mk35')
+        t = r['Z'][0]
+        xy = np.stack([V.position(r, 'X', t), V.position(r, 'Y', t)], 1)
+        pts, inv, cnt = np.unique(xy, axis=0, return_inverse=True, return_counts=True)
+        first = np.array([t[inv.ravel() == i].min() for i in range(len(pts))])
+        keep = cnt >= 20                           # where Z probes while X and Y stand
+        pts, first = pts[keep], first[keep]
+        order = np.argsort(first); pts, first = pts[order], first[order]
+        # two G80 runs: G29 A's, then the plain G28's at the end; split at the longest pause between probes
+        cut = int(np.argmax(np.diff(first))) + 1 if len(first) > 1 else len(first)
+        def span(p):
+            return max(np.ptp(p[:, 0]) / V.SPM['X'], np.ptp(p[:, 1]) / V.SPM['Y']) if len(p) else 0.0
+        s1, s2 = span(pts[:cut]), span(pts[cut:])
+        line = 'G80 X-1 Y-5 W82 H76'
+        # print area X 20-80 Y 30-70 + purge area X 0-51 Y -4-6 = X 0-80 Y -4-70, 1 mm margin.
+        # G80 with an area still probes the 3x3 points (bed corners), so count points, not span:
+        # the area run first (MK404: 11 new points), then the whole bed (31 more). Had the plain G28
+        # leveled the whole bed first, its 40+ points would come first.
+        check('gcode', 'MK3.5 G-code: one G80 over print + purge area, no prompt, shaper kept',
+              line in L and 'Unknown command' not in L and 4 <= cut <= 20
+              and 'X50.0 Y40.0' in ''.join(re.findall(r'Input shaping[^\n]*', L)[-1:]),
+              'G80 line %s, %d new probe points over %.0f mm, unknown %s, last shaper report %s' % (
+                  line in L, cut, s1, 'Unknown command' in L, re.findall(r'Input shaping[^\n]*', L)[-1:]))
+        check('gcode', 'MK3.5 G-code: a later plain G28 levels the whole bed',
+              len(pts) - cut > 20 and s2 > 150 and L.count('Measured points:') == 2 and 'leveling not active' not in L,
+              'second G80 over %.0f mm (%d points), mesh reports %d' % (s2, len(pts) - cut, L.count('Measured points:')))
     if 'fts_pa' in done:
         L = log('fts_pa')
         check('pressure', 'M572 S%g sets K, M486 is skipped quietly' % PA_K,
@@ -552,6 +703,34 @@ def main():
         check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
               % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
+    for n in ('fts_paoff', 'daily_paoff'):
+        if not all(r in minsp for r in ('stock_print', n)): continue
+        bad, dist, dur = same_motion('stock_print', n, False)
+        check('pressure', '%s: Shaper off: XY path and net steps = stock' % n, not bad and dist <= 1.0,
+              '; '.join(bad) or 'net steps equal, XY path within %.1f step, duration %+.1f ms' % (dist, dur * 1e3))
+        k = re.findall(r'Advance K=(\d+\.\d+)', log(n))[:2]
+        check('pressure', '%s: M900 K%g then K30: K stays %g' % (n, PA_K, PA_K),
+              [float(v) for v in k] == [PA_K] * 2 and 'K out of allowed range!' in log(n), 'K echoes %s' % k)
+    if 'fts0_print' in minsp and 'fts_paoff' in minsp:
+        got, want, far = e_lead('fts0_print', 'fts_paoff')
+        err = np.abs(got - want)[far]
+        ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
+        check('pressure', 'Shaper off: E lead = K x averaged E speed', ok,
+              'lead max %.0f steps (expected %.0f), deviation max %.1f, rms %.1f steps'
+              % (got.max(), want.max(), err.max(), np.sqrt(np.mean(err ** 2))))
+    if 'fts_pawiden' in done:
+        want_e = gcode_e_steps(os.path.join(MK, 'tests', 'pa_widen.gcode'))
+        e = abs(int(vcd('fts_pawiden')['E'][1].sum()))   # the E motor turns the other way in the trace
+        check('pressure', 'M572 W made wider between moves: net E steps = G-code', abs(e - want_e) <= 1,
+              'E net %d, G-code %.1f' % (e, want_e))
+    if 'fts_print' in minsp and 'fts_paw' in minsp:
+        L = log('fts_paw')
+        got, want, far = e_lead('fts_print', 'fts_paw', 0.005)
+        err = np.abs(got - want)[far]
+        ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
+        check('pressure', 'M572 W0.01: E lead = K x speed averaged over a 10 ms triangle', ok and 'W=0.01' in L,
+              'lead max %.0f steps (expected %.0f), deviation max %.1f, rms %.1f steps, report W %s'
+              % (got.max(), want.max(), err.max(), np.sqrt(np.mean(err ** 2)), re.findall(r'W=[0-9.]+', L)[:1]))
 
     # --- stock PrusaSlicer profile, printed from the SD card with a blank EEPROM ---
     if 'stock_profile' in done:
@@ -635,7 +814,7 @@ def main():
         if not b.startswith('event'): continue
         reps = [tuple(map(int, r)) for r in re.findall(
             r'Event stepping: late steps (\d+), shifts (\d+) \(resync \d+\), held ticks \d+, latest boundary (\d+) us', log(n))]
-        want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM593')
+        want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM960')
         shifts, late = sum(r[1] for r in reps), sum(r[0] for r in reps)
         # Late steps (an X / Y step over 20 us late) are reported, not checked: they are not a pause,
         # and the runners sometimes show one (CI on #94: 1 in 33 passes on event, 0 locally).
@@ -788,7 +967,7 @@ def main():
                   ', '.join(rep[k] or 'missing' for k in i))
         check('eeprom', '%s: M503 lists M594' % b, 'M594 E1 X A0 B0 C50 D90 R0\n' in L.replace('.\n', '\n'))
 
-    # --- M593 settings and their EEPROM bytes ---
+    # --- M960 settings and their EEPROM bytes ---
     if 'fts_settings' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_settings'))
         want = ['S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4', 'S1 T0 X0.0 Y0.0', 'S1 T2 X57.0 Y40.4',
@@ -798,27 +977,27 @@ def main():
         for what, i in (('blank EEPROM: S1, no shaper', [0]), ('M500, change, M501 restores', [1, 2, 3]),
                         ('T7, X4.9, Y500.1, X-1, Y1000 refused', [4, 5]), ('stored S0 kept over a reset', [6, 7]),
                         ('Settings menu: type and X Hz stored', [9, 10])):
-            check('eeprom', 'M593 ' + what, all(rep[k] == want[k] for k in i),
+            check('eeprom', 'M960 ' + what, all(rep[k] == want[k] for k in i),
                   ', '.join(rep[k] or 'missing' for k in i))
-        check('eeprom', 'M503 lists M593', 'M593 S1 T2 X57.0 Y40.4' in log('fts_settings'))
-    # m593_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M593 X55.5 Y45 + M500
+        check('eeprom', 'M503 lists M960', 'M960 S1 T2 X57.0 Y40.4' in log('fts_settings'))
+    # m960_menu_open.txt: X40 Y30 stored, the Input shaping menu opened, then M960 X55.5 Y45 + M500
     # (as the calibration M957 saves while the menu stays open), the menu left: the menu must not
     # write its stale 40/30 back, before or after a reset
     if 'fts_menuopen' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuopen'))
-        check('eeprom', 'M593 set while the Input shaping menu is open is kept on leaving it',
+        check('eeprom', 'M960 set while the Input shaping menu is open is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
-    # m593_menu_dec.txt: X49.4 Y47.3 stored, the menu shows 49.4, one knob step makes X 49.5,
+    # m960_menu_dec.txt: X49.4 Y47.3 stored, the menu shows 49.4, one knob step makes X 49.5,
     # stored (Y untouched keeps 47.3), also after a reset
     if 'fts_menudec' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menudec'))
         check('eeprom', 'Input shaping menu shows and edits 0.1 Hz',
               rep[-2:] == ['S1 T2 X49.5 Y47.3'] * 2, ', '.join(rep) or 'no report')
-    # m593_menu_edit.txt: the same, but X Hz is first edited in the menu to 40.3: the M593 sent after
+    # m960_menu_edit.txt: the same, but X Hz is first edited in the menu to 40.3: the M960 sent after
     # the edit wins (the menu shows it and stores nothing over it)
     if 'fts_menuedit' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_menuedit'))
-        check('eeprom', 'M593 after an Hz edit in the open menu is kept on leaving it',
+        check('eeprom', 'M960 after an Hz edit in the open menu is kept on leaving it',
               rep[-2:] == ['S1 T2 X55.5 Y45.0'] * 2, ', '.join(rep) or 'no report')
     if 'fts_garbage' in done and 'stock_print' in done:
         rep = re.findall(r'Input shaping (S\d T\d X\d+\.\d Y\d+\.\d)', log('fts_garbage'))
@@ -831,6 +1010,11 @@ def main():
     for n in [n for n in runs if RUNS[n][1].startswith('sd_sort_')]:
         check('sd', '%s: menu sorted by %s' % (n, RUNS[n][1][8:]), n in done,
               '34 entries in order' if n in done else 'see out/%s/clean.log' % n)
+
+    for n in [n for n in runs if RUNS[n][1] == 'sd_bgcode']:
+        check('sd', '%s: .bgcode listed, refused with a message' % n, n in done, 'see out/%s/clean.log' % n)
+        L = log(n)
+        check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
 
     # --- crash detection ---
     for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
@@ -991,6 +1175,39 @@ def main():
               'EEPROM 0x0f00 %s, %s' % (' -> '.join(d.strip() for d in dumps) or 'no dump',
               'answers M114' if m114 else 'no answer to M114'))
 
+    # --- a NaN in the stored thermal model (issue 203): with NaN in Ta_corr, the warning or the error threshold
+    # M501 must reject the calibration and load the defaults, else the model runs with thresholds that never trip.
+    # A stored calibration without NaN is accepted (no message) ---
+    if 'stock_tmnan' in runs:
+        part = re.split(r'^(valid|NaN in \w+|end)\.?$', log('stock_tmnan'), flags=re.M)
+        got = {k: t.count('TM: stored calibration invalid, resetting') for k, t in zip(part[1::2], part[2::2])}
+        want = {'valid': 0, 'NaN in Ta_corr': 1, 'NaN in W': 1, 'NaN in E': 1, 'end': 0}
+        check('gcode', 'NaN in the stored thermal model: calibration rejected', got == want,
+              'rejected: ' + (', '.join('%s %d' % kv for kv in got.items()) or 'no output'))
+
+    # --- filament sensor in its error state (issue 203; MK404: the 0.4 sensor reads 4.7 V, as when unplugged):
+    # Load and Unload filament must both be in the main menu (Unload was missing) ---
+    for n in ('stock_fserr', 'daily_fserr'):
+        if n in runs:
+            t = log(n)
+            check('gcode', '%s: faulty filament sensor, Load and Unload filament stay in the menu' % n,
+                  'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # --- checked homing (issue 206): where every home of HOMECHECK ended, and after how many slow touches
+    for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'daily_hchkX', 'daily_hchkY') if n in done]:
+        got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
+        bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
+        new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its touches, 556
+        for (what, _, touches, *_), (p, k, t) in zip(HOMECHECK, got):
+            ref = got[new if what.startswith('new') else 0][0]
+            if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
+            if what == 'touches never agree':
+                if 'touches differ' not in t: bad.append(what + ': no message')
+            elif p != ref: bad.append('%s: %+d/256 full steps off' % (what, p - ref))
+        if len(got) == len(HOMECHECK) and abs(got[new][0] - got[0][0] - 556) > 64: bad.append('new motor phase not learned')
+        check('homing', n + ': X/Y homing is checked and always ends at the same place', not bad,
+              '; '.join(bad) or 'positions ' + ' '.join(str(g[0]) for g in got))
     # --- PID autotune from a hot nozzle (issue 98): nozzle at 217 C, M303 E0 S210 C5. Stock trips its own rise
     # check (5 C in 20 s) with HOTEND THERMAL RUNAWAY; the nozzle must be cooled first, the rise check must start
     # from a real sample after the cool-down (not 0) and be passed (12+ reports at 2 s). In MK404 the thermal
@@ -1003,8 +1220,25 @@ def main():
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
 
-    # --- printer name (M115 MACHINE_TYPE): the name earlier builds stored becomes 'Prusa i3 MK3S PRO', an owner's stays ---
-    for n, want in (('stock_nameold', 'Prusa i3 MK3S PRO'), ('stock_namecus', 'My printer 0.9')):
+    # --- fan feed-forward (issue 211): hotend at 215 C, M106 S255. The fan does not cool MK404's hotend, so without
+    # the feed-forward the heater output (@, 0-127) stays put. With a calibration's fan losses (21 and 9.25 K/W) it must
+    # step up by ~19, less what the PID takes back for the sensor's 0.8 C steps (0.5 * 190 K * (1/9.25 - 1/21) / 38 W * 127); not with the default losses or the model off ---
+    if 'daily_fanff' in runs:
+        part = re.split(r'^((?:before|fan on) [a-z ]+|heater off|end)\.?$', log('daily_fanff'), flags=re.M)
+        pwm = {k: [int(v) for v in re.findall(r'^T:.* @:(\d+)', t, re.M)] for k, t in zip(part[1::2], part[2::2])}
+        step = {k: (float(max(pwm['fan on ' + k]) - np.mean(pwm['before ' + k]))
+                    if pwm.get('fan on ' + k) and pwm.get('before ' + k) else float('nan'))
+                for k in ('default losses', 'model off', 'calibrated')}
+        off = pwm.get('heater off', [])
+        ok = 8 <= step['calibrated'] <= 30 and abs(step['default losses']) < 5 and abs(step['model off']) < 5 \
+            and len(off) >= 2 and max(off) == 0
+        check('heat', 'heater power follows the print fan, only with a calibrated thermal model and the heater on', ok,
+              ', '.join('%s %+.0f' % kv for kv in step.items()) + ', heater off max %s' % (max(off) if off else '-'))
+
+    # --- printer name (M115 MACHINE_TYPE): stock's and earlier builds' default names become 'Prusa i3 MK3.5ish', an owner's stays ---
+    for n, want in (('stock_nameold', 'Prusa i3 MK3.5ish'), ('stock_namepro', 'Prusa i3 MK3.5ish'),
+                    ('stock_namestock', 'Prusa i3 MK3.5ish'),
+                    ('stock_namecus', 'My printer 0.9')):
         if n in runs:
             m = re.search(r'MACHINE_TYPE:(.*?) EXTRUDER_COUNT', log(n))
             got = m.group(1) if m else None
@@ -1048,7 +1282,7 @@ def main():
             reps = [tuple(map(int, x)) for x in re.findall(r'Event stepping: late steps (\d+), shifts (\d+)', L)]
             # late steps (over 20 us) are reported, not checked, as in the tick test
             if n == 'daily_travel' and (len(reps) < 2 or reps[-1][1]):
-                bad.append('M593 event reports %s (want the last one with no time line shift)' % reps)
+                bad.append('M960 event reports %s (want the last one with no time line shift)' % reps)
             check('travel', '%s: M203 cap %d, passes at %d mm/s end where stock ends' % (n, cap, cap), not bad,
                   '; '.join(bad) or 'top X %.0f / Y %.0f mm/s, extent X %d Y %d steps, net as stock%s'
                   % (sp['X'], sp['Y'], extent(r, 'X'), extent(r, 'Y'), ', after the passes %d late steps, %d time line shifts' % reps[-1] if reps else ''))
@@ -1116,6 +1350,28 @@ def main():
               's per r60 circle with JD %.3f (%.0f mm/s), with M205 J0 %.3f (%.0f mm/s), ends at X95 Y105'
               % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1]))
 
+    # --- pressure advance and acceleration: groups of steps split by the G4 pauses: K0, K0.05, K0.05 with M572 W0 ---
+    for n in ('stock_pacap', 'daily_pacap'):
+        if n not in done: continue
+        r = vcd(n); L = log(n)
+        t = np.sort(r['X'][0])
+        g = np.where(np.diff(t) > 0.15)[0]
+        blocks = [t[b] - t[a] for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))] if len(t) else []
+        end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
+        bad = [] if end == [('20.00', '105.00')] else ['ends at %s (want X20 Y105)' % end]
+        if len(blocks) != 3:
+            bad.append('%d groups of steps in the trace (want 3)' % len(blocks)); q = w = 0.0
+        else:
+            q, w = blocks[1] / blocks[0], blocks[2] / blocks[0]
+            if n == 'daily_pacap' and not q <= PACAP_SAME:
+                bad.append('K0.05 takes %.3fx the time of K0 (want <= %.2f, no E jerk cap)' % (q, PACAP_SAME))
+            if n == 'stock_pacap' and not q >= PACAP_STOCK:
+                bad.append('K0.05 takes %.3fx the time of K0 (want >= %.2f, stock E jerk cap)' % (q, PACAP_STOCK))
+            if not w >= PACAP_STOCK:
+                bad.append('K0.05 with M572 W0 takes %.3fx the time of K0 (want >= %.2f, E jerk cap)' % (w, PACAP_STOCK))
+        check('pacap', '%s: moves with pressure advance (K0.05, e/D 0.5) vs K0' % n, not bad, '; '.join(bad) or
+              'K0.05 %.3fx, with M572 W0 %.3fx the time of K0, ends at X20 Y105' % (q, w))
+
     # --- arc pieces from a chord error (issue 152): groups of steps split by the G4 pauses: r60 circles with M214
     # E0.01 and E0 (time), r2.5 circles with E0.01 and E0 (distance from a circle fitted to the path) ---
     for n in ('stock_arcerr', 'daily_arcerr'):
@@ -1143,7 +1399,7 @@ def main():
                 bad.append('%.3f s per r60 circle vs %.3f with M214 E0 (want <= %.2fx)' % (c[0], c[1], ARCERR_GAIN))
             if n == 'stock_arcerr' and not (dev[0] <= ARCERR_DEV and dev[0] < dev[1]):
                 bad.append('r2.5 path %.3f mm from a circle, %.3f with M214 E0 (want <= %.3f and less)' % (dev[0], dev[1], ARCERR_DEV))
-        check('arc', '%s: arc pieces from the chord error (M214 E0.01) vs stock rules (E0)' % n, not bad, '; '.join(bad) or
+        check('arc', '%s: arc pieces from the chord error (M214 E0.005) vs stock rules (E0)' % n, not bad, '; '.join(bad) or
               's per r60 circle at 200 mm/s %.3f (%.0f mm/s) vs %.3f (%.0f mm/s); r2.5 path within %.3f mm of a circle vs %.3f; ends at X95 Y105'
               % (c[0], 120 * np.pi / c[0], c[1], 120 * np.pi / c[1], dev[0], dev[1]))
 
@@ -1153,6 +1409,30 @@ def main():
         t = log('daily_calib')
         check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # The nozzle diameters of the menu, 0.2 and 0.3 mm too (issue 176)
+    for n in ('stock_nozzle', 'daily_nozzle'):
+        if n in runs:
+            t = log(n)
+            check('gcode', '%s: Nozzle d. cycles 0.20 to 0.80, 0.30 is kept and passes M862.1 P0.3' % n,
+                  'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # All languages in the daily build: menus, screens printed with a format and full-screen messages
+    # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE), all from the external flash
+    for n, what in (('dailylang_en', 'English menu and nozzle warning, as flashed'),
+                    ('dailylang_sd_many', 'over 100 files on the SD card at the start: the sorting warning, not the one about the texts'),
+                    ('dailylang_switch', 'unknown language set: menu asks, switch to Czech and back to English without a restart; Czech statistics screen'),
+                    ('dailylang_update', 'after flashing with Czech set: starts in Czech without asking'),
+                    ('dailylang_stale', 'texts of another firmware: note at the start and for long texts, "Text missing" in the menu'),
+                    ('dailylang_stale_set', 'the same with Czech set: note, no question, setting kept; the language menu only leads back'),
+                    ('dailylang_stale_pp', 'the same with a print to recover: no note at the start, the note with Yes/No instead of the recovery question'),
+                    ('dailylang_badcs', 'after flashing with Czech set, damaged Czech catalog: refused, English stays'),
+                    ('dailylang_none', 'no language data: note, then the printer works')):
+        if n in runs:
+            t = log(n)
+            check('lang', what, 'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # --- stack ---
     for b in elfs:

@@ -93,12 +93,13 @@ jobs:
       run: |
         builds=stock:-DFTS_STEPPER=OFF
         if grep -q FTS_STEPPER CMakeLists.txt; then
-          builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON"
+          # harm and eventharm: farm mode off (-2.2 KB), these two variants with the MMU code were full (PR 166)
+          builds="$builds fts:-DFTS_STEPPER=ON fine:-DFTS_STEPPER=ON,-DFTS_FINE=ON harm:-DFTS_STEPPER=ON,-DFTS_HARMONICS=ON,-DFARM_MODE=OFF"
           builds="$builds fineharm:-DFTS_STEPPER=ON,-DFTS_FINE=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=1"
-          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2"
+          builds="$builds event:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFW_SIZE_OPT=1 eventharm:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DFW_SIZE_OPT=2,-DFARM_MODE=OFF"
           if grep -q ACCEL_ADXL345 CMakeLists.txt; then
             # the owner's daily build
-            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON"
+            builds="$builds daily:-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
@@ -114,7 +115,10 @@ jobs:
         pids=()
         for v in $builds; do
           name=${v%%:*}
-          ninja -C build_$name MK3S_ENGLISH >> build_$name.log 2>&1 &
+          targets=MK3S_ENGLISH
+          # the daily build also with all languages (the release firmware): dailylang runs
+          [ "$name" = daily ] && targets="$targets MK3S_MULTILANG"
+          ninja -C build_$name $targets >> build_$name.log 2>&1 &
           pids+=("$!:$name")
         done
         fail=0
@@ -137,7 +141,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch') }}-ubuntu-24.04
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch') }}-ubuntu-24.04-boot
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -152,7 +156,7 @@ jobs:
         cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=0 -DENABLE_PCH=0 \
           -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio"
         ninja -C build MK404
-        mkdir -p ~/mk404-bin && cp build/MK404 ~/mk404-bin/
+        mkdir -p ~/mk404-bin && cp build/MK404 assets/Firmware/stk500boot_v2_mega2560.hex ~/mk404-bin/
 
     - name: Simulator runs (part ${{ matrix.part }})
       run: |
@@ -160,6 +164,7 @@ jobs:
         for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
+        [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts \
           --mk404 ~/mk404-bin/MK404 --jobs 4 --shard ${{ matrix.part }}/$PARTS --run-only
@@ -169,7 +174,9 @@ jobs:
           tar -cf "$GITHUB_WORKSPACE/sim-out-${{ matrix.part }}.tar" -T -
     - name: Pack the builds
       if: matrix.part == 1
-      run: tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
+      run: |
+        tar -cf builds.tar build_*/build_gen/MK3S/MK3S_ENGLISH build_*/build_gen/MK3S/MK3S_ENGLISH.hex
+        if [ -d build_daily ]; then tar -rf builds.tar build_daily/build_gen/MK3S/MK3S_lang_base; fi
     - uses: actions/upload-artifact@v4
       with:
         name: sim-out-${{ matrix.part }}
@@ -206,6 +213,7 @@ jobs:
         for b in fts fine harm fineharm event eventharm daily; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
+        [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
         python3 prototype/input_shaping/ci/sim_tests.py \
           --stock build_stock/build_gen/MK3S/MK3S_ENGLISH $fts --check-only
     - name: All parts ran

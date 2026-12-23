@@ -403,6 +403,12 @@ void serial_echopair_P(const char *s_P, double v)
 void serial_echopair_P(const char *s_P, unsigned long v)
     { serialprintPGM(s_P); SERIAL_ECHO(v); }
 
+// a text for the display, also one from the external flash
+static void serial_text(const char *s) {
+    char c;
+    for (s = txt_open_full(s); (c = txt_rd(s)); ++s) MYSERIAL.write(c);
+}
+
 void serialprintPGM(const char *str) {
     while(uint8_t ch = pgm_read_byte(str)) {
         MYSERIAL.write((char)ch);
@@ -605,7 +611,7 @@ void crashdet_fmt_error(char* buf, uint8_t mask)
     if(mask & X_AXIS_MASK) *buf++ = axis_codes[X_AXIS];
     if(mask & Y_AXIS_MASK) *buf++ = axis_codes[Y_AXIS];
     *buf++ = ' ';
-    strcpy_P(buf, _T(MSG_CRASH_DETECTED));
+    txt_get(buf, _T(MSG_CRASH_DETECTED), LCD_WIDTH - 3); // buf: LCD_WIDTH + 1
 }
 
 void crashdet_detected(uint8_t mask)
@@ -864,7 +870,7 @@ void factory_reset()
 //! @brief try to check if firmware is on right type of printer
 static void check_if_fw_is_on_right_printer() {
     if (fsensor.probeOtherType()) {
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_FW_MK3_DETECTED));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FW_MK3_DETECTED));
     }
 }
 #endif //defined(FILAMENT_SENSOR) && defined(FSENSOR_PROBING)
@@ -887,48 +893,6 @@ uint8_t check_printer_version()
 #if (LANG_MODE != 0) //secondary language support
 
 #ifdef XFLASH
-
-
-// language update from external flash
-#define LANGBOOT_BLOCKSIZE 0x1000u
-#define LANGBOOT_RAMBUFFER 0x0800
-
-void update_sec_lang_from_external_flash()
-{
-	if ((boot_app_magic == BOOT_APP_MAGIC) && (boot_app_flags & BOOT_APP_FLG_USER0))
-	{
-		uint8_t lang = boot_reserved >> 3;
-		uint8_t state = boot_reserved & 0x07;
-		lang_table_header_t header;
-		uint32_t src_addr;
-		if (lang_get_header(lang, &header, &src_addr))
-		{
-			lcd_puts_at_P(1,0,PSTR("Language update"));
-			for (uint8_t i = 0; i < state; i++)
-				lcd_print('.');
-			_delay(100);
-			boot_reserved = (boot_reserved & 0xF8) | ((state + 1) & 0x07);
-			if ((state * LANGBOOT_BLOCKSIZE) < header.size)
-			{
-				cli();
-				uint16_t size = header.size - state * LANGBOOT_BLOCKSIZE;
-				if (size > LANGBOOT_BLOCKSIZE) size = LANGBOOT_BLOCKSIZE;
-				xflash_rd_data(src_addr + state * LANGBOOT_BLOCKSIZE, (uint8_t*)LANGBOOT_RAMBUFFER, size);
-				if (state == 0)
-				{
-					//TODO - check header integrity
-				}
-				bootapp_ram2flash(LANGBOOT_RAMBUFFER, _SEC_LANG_TABLE + state * LANGBOOT_BLOCKSIZE, size);
-			}
-			else
-			{
-				//TODO - check sec lang data integrity
-				eeprom_update_byte_notify((unsigned char *)EEPROM_LANG, LANG_ID_SEC);
-			}
-		}
-	}
-	boot_app_magic = 0;
-}
 
 
 #ifdef DEBUG_XFLASH
@@ -1100,7 +1064,7 @@ void setup()
 	{
 		optiboot_status = optiboot_xflash_enter();
 #if (LANG_MODE != 0) //secondary language support
-        update_sec_lang_from_external_flash();
+        boot_app_magic = 0;
 #endif //(LANG_MODE != 0)
 	}
 #else
@@ -1159,7 +1123,7 @@ void setup()
 
 	//SERIAL_ECHOPAIR("Active sheet before:", static_cast<unsigned long int>(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet))));
 
-#ifdef DEBUG_SEC_LANG
+#if defined(DEBUG_SEC_LANG) && !defined(XFLASH)
 	lang_table_header_t header;
 	uint32_t src_addr = 0x00000;
 	if (lang_get_header(1, &header, &src_addr))
@@ -1399,6 +1363,9 @@ void setup()
 	// Enable Toshiba FlashAir SD card / WiFi enahanced card.
 	card.ToshibaFlashAir_enable(eeprom_read_byte((unsigned char*)EEPROM_TOSHIBA_FLASH_AIR_COMPATIBLITY) == 1);
 
+	// Before the SD card is mounted: sorting its files shows texts.
+	bool lang_ok = lang_init();
+
 	// Force SD card update. Otherwise the SD card update is done from loop() on card.checkautostart(false),
 	// but this times out if a blocking dialog is shown in setup().
 	card.mount();
@@ -1467,10 +1434,25 @@ void setup()
 #endif //DEBUG_XFLASH
 
 //	lang_reset();
-	if (!lang_select(eeprom_read_byte((uint8_t*)EEPROM_LANG)))
+#ifdef XFLASH
+	if (!lang_is_loaded())
+	{
+		// The external flash belongs to another firmware (e.g. only the main chip was programmed). Say so at every
+		// start and go on without texts; the language setting is kept for the right firmware.
+		// Not while a print waits to be recovered: the bed must not cool down.
+		if (eeprom_init_default_byte((uint8_t*)EEPROM_UVLO, PowerPanic::NO_PENDING_RECOVERY) == PowerPanic::NO_PENDING_RECOVERY)
+		{
+			lcd_update_enable(true);
+			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
+			lcd_update_enable(true);
+		}
+		lang_ok = true;
+	}
+#endif //XFLASH
+	if (!lang_ok)
 		lcd_language();
 
-#ifdef DEBUG_SEC_LANG
+#if defined(DEBUG_SEC_LANG) && !defined(XFLASH)
 	uint16_t sec_lang_code = lang_get_code(1);
 	uint16_t ui = _SEC_LANG_TABLE; //table pointer
 	printf_P(_n("lang_selected=%d\nlang_table=0x%04x\nSEC_LANG_CODE=0x%04x (%c%c)\n"), lang_selected, ui, sec_lang_code, sec_lang_code >> 8, sec_lang_code & 0xff);
@@ -1515,15 +1497,15 @@ void setup()
 	  //if motherboard or printer type was changed inform user as it can indicate flashing wrong firmware version
 	  //if user confirms with knob, new hw version (printer and/or motherboard) is written to eeprom and message will be not shown next time
 	case(0b01):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_MOTHERBOARD));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_MOTHERBOARD));
 		eeprom_write_word_notify((uint16_t*)EEPROM_BOARD_TYPE, MOTHERBOARD);
 		break;
 	case(0b10):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_PRINTER));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_PRINTER));
 		eeprom_write_word_notify((uint16_t*)EEPROM_PRINTER_TYPE, PRINTER_TYPE);
 		break;
 	case(0b11):
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHANGED_BOTH));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHANGED_BOTH));
 		eeprom_write_word_notify((uint16_t*)EEPROM_PRINTER_TYPE, PRINTER_TYPE);
 		eeprom_write_word_notify((uint16_t*)EEPROM_BOARD_TYPE, MOTHERBOARD);
 		break;
@@ -1531,7 +1513,7 @@ void setup()
   }
 
   if (!previous_settings_retrieved) {
-	  lcd_show_fullscreen_message_and_wait_P(_T(MSG_DEFAULT_SETTINGS_LOADED)); //if EEPROM version or printer type was changed, inform user that default setting were loaded
+	  lcd_show_fullscreen_message_and_wait_P(_TX(MSG_DEFAULT_SETTINGS_LOADED)); //if EEPROM version or printer type was changed, inform user that default setting were loaded
 	  Config_StoreSettings();
   }
 
@@ -1546,7 +1528,7 @@ void setup()
           static const uint16_t v3_2_0_4[] PROGMEM = {3, 2, 0, 4};
           if (eeprom_fw_version_older_than_p(v3_2_0_4)) {
               // printer upgraded from FW<3.2.0.4 and requires re-running selftest
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_FORCE_SELFTEST));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FORCE_SELFTEST));
               calibration_status &= ~CALIBRATION_STATUS_SELFTEST;
           }
       }
@@ -1571,20 +1553,20 @@ void setup()
   else {
       if (!calibration_status_get(CALIBRATION_STATUS_SELFTEST)) {
           // aborted or missing wizard: show a single warning
-          lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_CALIBRATION_FLOW));
+          lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FOLLOW_CALIBRATION_FLOW));
       }
       else if (!calibration_status_get(CALIBRATION_STATUS_Z)) {
           // wizard reset after service prep
-          lcd_show_fullscreen_message_and_wait_P(_T(MSG_FOLLOW_Z_CALIBRATION_FLOW));
+          lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FOLLOW_Z_CALIBRATION_FLOW));
       } else {
           // warn about other important steps individually
 #ifndef SKIP_LIVE_Z_NOTICE // test builds: do not block start-up (and the serial line) on this notice
           if (!calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BABYSTEP_Z_NOT_SET));
 #endif //SKIP_LIVE_Z_NOTICE
 #ifdef THERMAL_MODEL
           if (!calibration_status_get(CALIBRATION_STATUS_THERMAL_MODEL) && thermal_model_enabled())
-              lcd_show_fullscreen_message_and_wait_P(_T(MSG_TM_NOT_CAL));
+              lcd_show_fullscreen_message_and_wait_P(_TX(MSG_TM_NOT_CAL));
 #endif //THERMAL_MODEL
       }
   }
@@ -1975,8 +1957,9 @@ static void gcode_M74() {
     float fy = fts_freq_y();
     uint8_t r = 0;
     if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f) {
-        const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0;
-        while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], fts_shaper_type, fy)) == 2 && fy + 0.5f < fts_y_now)
+        const uint8_t ty = fts_shaper_active_type();
+        const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? ty : 0;
+        while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], ty, fy)) == 2 && fy + 0.5f < fts_y_now)
             fy += 0.5f;
     }
     if (r == 1) fts_y_now = fy;
@@ -1997,13 +1980,13 @@ void m957_bg_lend(bg_lend_fn f) { f(m957_amp, sizeof(m957_amp), BG_IDLE); }
 #endif
 static void gcode_M957() {
     uint16_t *const amp = m957_amp;
-    res_fit_t fit[2];
+    bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
     // the menu the command was started from stays on the screen while homing: replace it
-    lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+    lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_WAIT));
     // home (Z too if it isn't known), lift to 50 mm (room for the sensor on the bed) and go to the
     // bed centre before the sensor is put anywhere: homing Z probes the bed
     gcode_G28(true, true, !axis_known_position[Z_AXIS]);
@@ -2015,27 +1998,29 @@ static void gcode_M957() {
     current_position[Y_AXIS] = (Y_MIN_POS + Y_MAX_POS) / 2;
     plan_buffer_line_curposXYZE(homing_feedrate[X_AXIS] / 60);
     st_synchronize();
-    lcd_show_fullscreen_message_and_wait_P(w ? PSTR("Sensor and weight on bed")
-        : first == X_AXIS ? PSTR("Sensor on extruder") : PSTR("Sensor on bed"));
+    lcd_show_fullscreen_message_and_wait_P(_TX(w ? MSG_SENSOR_WEIGHT_ON_BED
+        : first == X_AXIS ? MSG_SENSOR_ON_EXTRUDER : MSG_SENSOR_ON_BED));
     float f[2] = { fts_shaper_freq[X_AXIS], fts_shaper_freq[Y_AXIS] }; // the axis not measured keeps its value
     for (uint8_t axis = first; axis <= last; ++axis) {
         // the sensor may be unplugged and plugged in again here: each sweep starts it anew
-        if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(PSTR("Sensor on bed"));
+        if (axis == Y_AXIS && first == X_AXIS) lcd_show_fullscreen_message_and_wait_P(_TX(MSG_SENSOR_ON_BED));
         uint8_t detail, r;
         do { // a sensor not found (unplugged, loose plug) may be fixed and tried again
-            lcd_display_message_fullscreen_P(_T(MSG_PLEASE_WAIT));
+            lcd_display_message_fullscreen_P(_TX(MSG_PLEASE_WAIT));
             r = res_sweep(axis, 75, amp, true, &detail);
         } while (r == RES_ERR_SENSOR &&
-                 lcd_show_multiscreen_message_yes_no_and_wait_P(PSTR("Sensor not found. Try again?"), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
+                 lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_SENSOR_NOT_FOUND), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
             printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
-            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
             lcd_update_enable(true);
             return;
         }
-        res_fit(amp, RES_POINTS, &fit[axis]);
-        f[axis] = fit[axis].freq10 * 0.1f;
-        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit[axis].vibr);
+        res_fit_t fit;
+        res_fit(amp, RES_POINTS, &fit);
+        f[axis] = fit.freq10 * 0.1f;
+        odd |= fit.freq10 < 350 || fit.freq10 > 700;
+        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit.vibr);
     }
     lcd_clear();
     if (w) {
@@ -2044,9 +2029,9 @@ static void gcode_M957() {
         const float m = d > 0 ? w * fy * fy / d : 0;
         printf_P(PSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
-            lcd_show_fullscreen_message_and_wait_P(PSTR("Failed, see serial log"));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
-            lcd_printf_P(PSTR("Carriage %.0f g\nSave?"), (double)m);
+            lcd_printf_P(PSTR("%s %.0f g\n%s"), _TR(MSG_BED_CARRIAGE), (double)m, _TR(MSG_SAVE));
             if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
                 fts_carriage_g = (uint16_t)m;
                 fts_shaper_store();
@@ -2055,15 +2040,13 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
-    bool odd = false;
-    for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%SSave?"), (double)f[X_AXIS], (double)f[Y_AXIS], odd ? PSTR("Not 35-70 Hz, belts?\n") : PSTR(""));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%s%S%s"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _TR(MSG_RES_CHECK_BELTS) : "", odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
         fts_shaper_freq[Y_AXIS] = f[Y_AXIS];
-        st_fts_set_enabled(true);
+        fts_shaper_on = true;
         fts_shaper_apply();
         fts_shaper_store();
     }
@@ -2072,6 +2055,7 @@ static void gcode_M957() {
 #endif //FTS_EXCITE
 
 #ifdef FTS_STEPPER
+bool fts_shaper_on = true;
 uint8_t fts_shaper_type = 0;
 float fts_shaper_freq[2] = { 0, 0 };
 
@@ -2079,14 +2063,15 @@ float fts_shaper_freq[2] = { 0, 0 };
 static bool fts_shaping_xy; // a shaper runs on both X and Y
 
 void fts_shaper_apply() {
+    const uint8_t type = fts_shaper_active_type();
 #ifdef FTS_EXCITE
     const float fy = fts_y_now = fts_freq_y(); // lower with the print's weight (M74)
 #else
     const float fy = fts_shaper_freq[Y_AXIS];
 #endif
-    const bool ok = st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? fts_shaper_type : 0, fts_shaper_freq[X_AXIS],
-                                      fy > 0 ? fts_shaper_type : 0, fy);
-    fts_shaping_xy = ok && fts_shaper_type && fts_shaper_freq[X_AXIS] > 0 && fy > 0;
+    const bool ok = st_fts_set_shaper(fts_shaper_freq[X_AXIS] > 0 ? type : 0, fts_shaper_freq[X_AXIS],
+                                      fy > 0 ? type : 0, fy);
+    fts_shaping_xy = ok && type && fts_shaper_freq[X_AXIS] > 0 && fy > 0;
     if (!ok) {
         SERIAL_ERROR_START;
         SERIAL_ERRORLNPGM("Shaper does not fit, frequency too low");
@@ -2106,7 +2091,7 @@ void fts_shaper_store() {
 #ifdef FTS_HARMONICS
     fts_hc_store();
 #endif //FTS_HARMONICS
-    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, st_fts_enabled() ? 1 : 0);
+    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_ENABLE, fts_shaper_on);
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_SHAPER_TYPE, fts_shaper_type);
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
         eeprom_update_word_notify((uint16_t*)(axis == X_AXIS ? EEPROM_FTS_SHAPER_X : EEPROM_FTS_SHAPER_Y),
@@ -2133,8 +2118,8 @@ void fts_shaper_load() {
     const uint16_t m = eeprom_read_word((uint16_t*)EEPROM_FTS_CARRIAGE_G);
     fts_carriage_g = m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX ? m : FTS_CARRIAGE_G_DEF;
 #endif
-    // S is the time-sliced stepper itself (on by default); only a stored 0/1 changes it
-    if (en <= 1) st_fts_set_enabled(en == 1);
+    // on by default; only a stored 0/1 changes it
+    if (en <= 1) fts_shaper_on = en == 1;
     // blank EEPROM at boot: nothing to send, the stepper starts with shaping off
     if (stored || had_shaper) fts_shaper_apply();
 #ifdef FTS_HARMONICS
@@ -2143,16 +2128,16 @@ void fts_shaper_load() {
 }
 
 void fts_shaper_print() {
-    printf_P(PSTR("%SInput shaping:\n%S  M593 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, st_fts_enabled() ? 1 : 0,
+    printf_P(PSTR("%SInput shaping:\n%S  M960 S%d T%d X%.1f Y%.1f\n"), echomagic, echomagic, fts_shaper_on,
              fts_shaper_type, (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_HARMONICS
     fts_hc_print();
 #endif //FTS_HARMONICS
 }
 
-static inline void gcode_M593() {
+static inline void gcode_M960() {
     bool changed = false;
-    if (code_seen('S')) st_fts_set_enabled(code_value_uint8() != 0);
+    if (code_seen('S')) { fts_shaper_on = code_value_uint8() != 0; changed = true; }
     // Values that could not be stored are refused
     if (code_seen('T')) { const uint8_t t = code_value_uint8(); if (t <= FTS_SHAPER_LAST) { fts_shaper_type = t; changed = true; } }
     for (uint8_t axis = X_AXIS; axis <= Y_AXIS; ++axis)
@@ -2162,7 +2147,7 @@ static inline void gcode_M593() {
         }
     if (changed) fts_shaper_apply();
     SERIAL_ECHO_START;
-    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), st_fts_enabled() ? 1 : 0, fts_shaper_type,
+    printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), fts_shaper_on, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
 #ifdef FTS_EVENT
     st_fts_ev_report();
@@ -2407,7 +2392,15 @@ static void co_update() {
     co_skip = co_current >= 0 && co_cancelled_get(co_current);
 }
 
+// MK3.5 G-code state, see gcode_M555() below
+static int16_t mk35_print[4]; // M555 print area: x0, y0, x1, y1 in mm
+static int16_t mk35_mbl[4];   // union of the G29 P1 areas
+static uint8_t mk35_state;
+enum { MK35_PRINT = 1, MK35_MBL = 2, MK35_WHOLE_BED = 4, MK35_G28 = 8 };
+
+// a new print (or its end): also forgets the MK3.5 print area
 void co_reset() {
+    mk35_state = 0;
     co_count = 0;
     co_current = -1;
     co_cancelled = 0;
@@ -2477,6 +2470,59 @@ static void gcode_M486() {
     if (code_seen('U')) { const int8_t o = co_value(); if (o >= 0) co_cancelled_set(o, false); }
     co_update();
 }
+
+// G-code from Prusa's stock MK3.5 printer profile (Buddy firmware): M555 sets the print area,
+// G29 P1 asks for mesh bed leveling over the print area (and more areas with X Y W H),
+// G29 P3.x interpolates and G29 A activates. Here G29 A runs G80 over the union of the areas,
+// and a plain G28 after M555 does not level the whole bed first (G29 follows).
+static bool mk35_area(int16_t a[4]) {
+    int16_t v[4];
+    for (uint8_t k = 0; k < 4; ++k) {
+        if (!code_seen("XYWH"[k])) return false;
+        v[k] = code_value_short(); // whole mm: the 1 mm margin below covers the fraction
+    }
+    a[0] = v[0] - 1;
+    a[1] = v[1] - 1;
+    a[2] = v[0] + v[2] + 1;
+    a[3] = v[1] + v[3] + 1;
+    return true;
+}
+
+static void gcode_M555() {
+    if (mk35_area(mk35_print)) mk35_state |= MK35_PRINT | MK35_G28;
+}
+
+static void mk35_mbl_add(const int16_t a[4]) {
+    if (!(mk35_state & MK35_MBL)) {
+        memcpy(mk35_mbl, a, sizeof(mk35_mbl));
+        mk35_state |= MK35_MBL;
+    } else {
+        for (uint8_t k = 0; k < 2; ++k) {
+            if (a[k] < mk35_mbl[k]) mk35_mbl[k] = a[k];
+            if (a[k + 2] > mk35_mbl[k + 2]) mk35_mbl[k + 2] = a[k + 2];
+        }
+    }
+}
+
+static void gcode_G29() {
+    if (code_seen('A')) {
+        char cmd[32];
+        if ((mk35_state & (MK35_MBL | MK35_WHOLE_BED)) == MK35_MBL)
+            sprintf_P(cmd, PSTR("G80 X%d Y%d W%d H%d"), mk35_mbl[0], mk35_mbl[1],
+                      mk35_mbl[2] - mk35_mbl[0], mk35_mbl[3] - mk35_mbl[1]);
+        else
+            strcpy_P(cmd, PSTR("G80"));
+        mk35_state = 0; // done: a later plain G28 levels the whole bed again
+        enquecommand_front(cmd);
+        return;
+    }
+    // P1: probe an area; P3.x (interpolate, extrapolate): G80 does it
+    if (!code_seen('P') || code_value_uint8() != 1) return;
+    int16_t a[4];
+    if (mk35_area(a)) mk35_mbl_add(a);
+    else if (mk35_state & MK35_PRINT) mk35_mbl_add(mk35_print);
+    else mk35_state |= MK35_WHOLE_BED | MK35_MBL;
+}
 #endif //FTS_STEPPER
 
 #ifdef LIN_ADVANCE
@@ -2485,6 +2531,9 @@ static void gcode_M486() {
     *
     *  K<factor>                  Set advance K factor
     */
+#ifdef FTS_STEPPER
+static uint8_t pa_smooth_half = 20; // M572 W / 2 in ticks (FTS_PA_HALF, 0.04 s); RAM only
+#endif
 static void set_advance_K(float newK) {
 #ifdef LA_NOCOMPAT
     if (newK >= 0 && newK < LA_K_MAX)
@@ -2604,7 +2653,7 @@ void raise_z_above(float target)
 #ifdef TMC2130
 bool calibrate_z_auto()
 {
-	//lcd_display_message_fullscreen_P(_T(MSG_CALIBRATE_Z_AUTO));
+	//lcd_display_message_fullscreen_P(_TX(MSG_CALIBRATE_Z_AUTO));
 	lcd_clear();
 	lcd_puts_at_P(0, 1, _T(MSG_CALIBRATE_Z_AUTO));
 	bool endstops_enabled = enable_endstops(true);
@@ -2659,6 +2708,27 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 }
 
 #ifdef TMC2130
+// Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5). The motor slips
+// by whole electrical periods before the driver reports the stall (2 or 3, up to 0.96 mm, on an MK3S with 0.9 degree motors),
+// so the counted position of a touch only tells a stall in mid-axis: it must be within HOMING_TOUCH_EARLY mm before
+// and HOMING_TOUCH_LATE mm behind the last touch. The motor phase (MSCNT, 1024 = one electrical period) must be within
+// HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
+// next period. If not, it touches again, up to HOMING_TOUCHES_MAX times. A motor stalls at one of two or three
+// spots one full step (256) apart, so both phase limits must be above that, and below half a period (512), where
+// the alignment turns around. Measured on an MK3S with 0.9 degree motors: 316 and 574 on Y, 200, 450 and 702 on X,
+// each +-6, with calibrated phases of 56 and 696. When HOMING_LEARN touches agree with
+// each other but not with the calibrated phase (new motor, pulley moved), their phase is stored instead;
+// not while a print is saved (crash) or recovered, which must end up where the print was homed.
+constexpr float HOMING_TOUCH_EARLY = 0.3f;
+constexpr float HOMING_TOUCH_LATE = 3.f;
+constexpr float HOMING_REACH = 10.f + HOMING_TOUCH_LATE + 1.f; // 10 mm back, then past the stop by more than _LATE
+constexpr int16_t HOMING_PHASE_DIFF = 320;
+constexpr int16_t HOMING_LEARN_SPREAD = 320;
+constexpr uint8_t HOMING_LEARN = 5;
+constexpr uint8_t HOMING_TOUCHES_MAX = 8;
+
+static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
+
 void homeaxis(uint8_t axis, uint8_t cnt, uint8_t* pstep)
 #else
 void homeaxis(uint8_t axis, uint8_t cnt)
@@ -2701,6 +2771,16 @@ void homeaxis(uint8_t axis, uint8_t cnt)
         destination[axis] = 1.1 * axis_home_dir * max_length(axis);
         plan_buffer_line_destinationXYZE(feedrate_mm_s);
         st_synchronize();
+#ifdef TMC2130
+		const bool check = cnt == 1; // not the calibration, which takes all its touches
+		const bool aligned = tmc2130_home_enabled && tmc2130_home_origin[axis] <= 63;
+		const uint16_t origin = tmc2130_home_origin[axis] * 16 + 8;
+		float reach = check ? HOMING_REACH : 11.f;
+		uint8_t same = 0; // touches in a row that agree with each other
+		uint16_t first = 0;
+		int16_t sum = 0;
+		if (check) cnt = HOMING_TOUCHES_MAX;
+#endif //TMC2130
 		for (uint8_t i = 0; i < cnt; i++)
 		{
 			// Move away from the collision to a known distance from the left end stop with the collision detection disabled.
@@ -2714,10 +2794,11 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			endstops_hit_on_purpose();
 			// Now move left up to the collision, this time with a repeatable velocity.
 			enable_endstops(true);
-			destination[axis] = 11.f * axis_home_dir;
 #ifdef TMC2130
+			destination[axis] = reach * axis_home_dir;
 			feedrate = homing_feedrate[axis];
 #else //TMC2130
+			destination[axis] = 11.f * axis_home_dir;
 			feedrate = homing_feedrate[axis] / 2;
       feedrate_mm_s = get_feedrate_mm_s(feedrate);
 #endif //TMC2130
@@ -2726,7 +2807,29 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 			uint16_t mscnt = tmc2130_rd_MSCNT(axis);
 			if (pstep) pstep[i] = mscnt >> 4;
-			printf_P(PSTR("%3d step=%2d mscnt=%4d\n"), i, mscnt >> 4, mscnt);
+			printf_P(PSTR("%3d step=%2d mscnt=%4d pos=%ld\n"), i, mscnt >> 4, mscnt, (long)st_get_position(axis));
+			if (!check) continue;
+			if (planner_aborted) break;
+			// The last touch was at 0. Without a stop within reach this one ends too far behind it: the last
+			// one was not the end stop, so the next one goes all the way.
+			const float behind = st_get_position_mm(axis) * axis_home_dir;
+			const bool repeats = behind >= -HOMING_TOUCH_EARLY && behind <= HOMING_TOUCH_LATE;
+			reach = repeats ? HOMING_REACH : 1.1f * max_length(axis);
+			if (repeats && (!aligned || abs(mscnt_diff(mscnt, origin)) <= HOMING_PHASE_DIFF)) break;
+			const int16_t d = mscnt_diff(mscnt, first);
+			if (repeats && same && abs(d) <= HOMING_LEARN_SPREAD) {
+				same++;
+				sum += d;
+			} else {
+				same = 1;
+				first = mscnt;
+				sum = 0;
+			}
+			if (same >= HOMING_LEARN && !saved_printing && !printer_recovering()) {
+				tmc2130_home_set_origin(axis, ((uint16_t)(first + sum / same) & 1023) >> 4);
+				break;
+			}
+			if (i == HOMING_TOUCHES_MAX - 1) printf_P(PSTR("homing %c: touches differ\n"), axis_codes[axis]);
 #endif //TMC2130
 		}
 		endstops_hit_on_purpose();
@@ -2735,14 +2838,19 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 		uint8_t orig = tmc2130_home_origin[axis];
 		uint8_t back = tmc2130_home_bsteps[axis];
-    
-    //0.9 motors often home at much lower count
-    uint8_t homing_cnt_min = (cs.stepper_type[axis] != STEPPER_DEFAULT) ? HOMING_CNT_MIN_0_9 : 63;
+		uint8_t rest = 0;
+		// "back" presses the axis into the end stop, for 0.9 degree motors by 1.5 electrical periods: whether
+		// they slip back by one or two of them is chance, so they don't do it.
+		const bool fine = cs.stepper_type[axis] != STEPPER_DEFAULT;
 
-    if (tmc2130_home_enabled && (orig <= homing_cnt_min))
+		if (tmc2130_home_enabled && orig <= 63)
 		{
-			tmc2130_goto_step(axis, orig, 2, 1000, tmc2130_get_res(axis));
-			if (back > 0)
+			// the origin is in 1/64 electrical period, the driver steps in microsteps
+			const uint16_t res = tmc2130_get_res(axis);
+			tmc2130_goto_step(axis, (orig * res) >> 4, 2, 1000, res);
+			if (fine)
+				rest = 8; // ends where a home without a calibrated phase does
+			else if (back > 0)
 				tmc2130_do_steps(axis, back, -axis_home_dir, 1000);
 		}
 		else
@@ -2758,7 +2866,7 @@ void homeaxis(uint8_t axis, uint8_t cnt)
         axis_known_position[axis] = true;
         // Move from minimum
 #ifdef TMC2130
-        float dist = - axis_home_dir * 0.01f * tmc2130_home_fsteps[axis];
+        float dist = - axis_home_dir * 0.01f * (tmc2130_home_fsteps[axis] - rest);
 #else //TMC2130
         float dist = - axis_home_dir * 0.01f * 64;
 #endif //TMC2130
@@ -3208,7 +3316,7 @@ static void gcode_G80()
     // probe. The probing itself (down to the PINDA) is the stock code on the stock interrupt.
     constexpr float MBL_FAST_TRAVEL_FEEDRATE = 200; // mm/s, still capped by M203
     constexpr float MBL_FAST_TRAVEL_ACCEL = 3000;   // mm/s^2, X and Y not capped by M201
-    const bool fast_travel = st_fts_enabled() && fts_shaping_xy
+    const bool fast_travel = fts_shaping_xy
 #ifdef TMC2130
         && tmc2130_mode == TMC2130_MODE_NORMAL
 #endif
@@ -3386,7 +3494,7 @@ static void gcode_G80()
 
         // Go down until endstop is hit
         if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-            printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+            serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
             break;
         }
         if (init_z_bckp - current_position[Z_AXIS] < 0.f) { //broken cable or initial Z coordinate too low. Go to MESH_HOME_Z_SEARCH and repeat last step (z-probe) again to distinguish between these two cases.
@@ -3395,7 +3503,7 @@ static void gcode_G80()
             st_synchronize();
 
             if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-                printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+                serial_text(MSG_BED_LEVELING_FAILED_POINT_LOW);
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
@@ -3426,14 +3534,14 @@ static void gcode_G80()
     if (mesh_point != MESH_NUM_X_POINTS * MESH_NUM_Y_POINTS) {
         if (g80_fail_cnt++ >= 1) {
             print_stop();
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_MBL_FAILED));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_MBL_FAILED));
             lcd_z_calibration_prompt(false);
             goto exit;
         }
         Sound_MakeSound(e_SOUND_TYPE_StandardAlert);
         bool bState;
         do   {                             // repeat until Z-leveling o.k.
-            lcd_display_message_fullscreen_P(_T(MSG_ZLEVELING_ENFORCED));
+            lcd_display_message_fullscreen_P(_TX(MSG_ZLEVELING_ENFORCED));
 #ifdef TMC2130
             lcd_wait_for_click_delay(MSG_BED_LEVELING_FAILED_TIMEOUT);
             calibrate_z_auto();           // Z-leveling (X-assembly stay up!!!)
@@ -3592,7 +3700,7 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 	// Home in the XY plane.
 	//set_destination_to_current();
 	int l_feedmultiply = setup_for_endstop_move();
-	lcd_display_message_fullscreen_P(_T(MSG_AUTO_HOME));
+	lcd_display_message_fullscreen_P(_TX(MSG_AUTO_HOME));
   raise_z_above(MESH_HOME_Z_SEARCH);
 	home_xy();
 
@@ -3610,14 +3718,14 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 	if (lcd_calibrate_z_end_stop_manual(onlyZ))
 	{
 #endif //TMC2130
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_CONFIRM_NOZZLE_CLEAN));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CONFIRM_NOZZLE_CLEAN));
 		if(onlyZ){
 			prompt_steel_sheet_on_bed(true);
-			lcd_display_message_fullscreen_P(_T(MSG_MEASURE_BED_REFERENCE_HEIGHT_LINE1));
+			lcd_display_message_fullscreen_P(_TX(MSG_MEASURE_BED_REFERENCE_HEIGHT_LINE1));
 			lcd_puts_at_P(0,3,_n("1/9"));
 		}else{
-			//lcd_show_fullscreen_message_and_wait_P(_T(MSG_PAPER));
-			lcd_display_message_fullscreen_P(_T(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
+			//lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PAPER));
+			lcd_display_message_fullscreen_P(_TX(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
 			lcd_puts_at_P(0,3,_n("1/4"));
 		}
 
@@ -3632,9 +3740,9 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 		{
 			KEEPALIVE_STATE(PAUSED_FOR_USER);
 			prompt_steel_sheet_on_bed(false);
-			lcd_show_fullscreen_message_and_wait_P(_T(MSG_PAPER));
+			lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PAPER));
 			KEEPALIVE_STATE(IN_HANDLER);
-			lcd_display_message_fullscreen_P(_T(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
+			lcd_display_message_fullscreen_P(_TX(MSG_FIND_BED_OFFSET_AND_SKEW_LINE1));
 			lcd_puts_at_P(0,3,_n("1/4"));
 		}
 
@@ -3723,7 +3831,7 @@ bool gcode_M45(bool onlyZ, int8_t verbosity_level)
 					// Calibration valid, the machine should be able to print. Advise the user to run the V2Calibration.gcode.
 					calibration_status_set(CALIBRATION_STATUS_XYZ | CALIBRATION_STATUS_Z);
 					if (!eeprom_read_byte((uint8_t*)EEPROM_WIZARD_ACTIVE))
-						lcd_show_fullscreen_message_and_wait_P(_T(MSG_BABYSTEP_Z_NOT_SET));
+						lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BABYSTEP_Z_NOT_SET));
 					final_result = true;
 				}
 			}
@@ -3907,7 +4015,7 @@ static void gcode_M600(const bool automatic, const float x_position, const float
         {
             KEEPALIVE_STATE(PAUSED_FOR_USER);
             uint8_t choice =
-                lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_UNLOAD_SUCCESSFUL), false, LCD_LEFT_BUTTON_CHOICE);
+                lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_UNLOAD_SUCCESSFUL), false, LCD_LEFT_BUTTON_CHOICE);
             lcd_update_enable(false);
             if (choice == LCD_MIDDLE_BUTTON_CHOICE) {
                 lcd_clear();
@@ -3915,7 +4023,7 @@ static void gcode_M600(const bool automatic, const float x_position, const float
                 current_position[X_AXIS] = 100;
                 plan_buffer_line_curposXYZE(FILAMENTCHANGE_XYFEED);
                 st_synchronize();
-                lcd_show_fullscreen_message_and_wait_P(_T(MSG_CHECK_IDLER));
+                lcd_show_fullscreen_message_and_wait_P(_TX(MSG_CHECK_IDLER));
             }
             M600_load_filament(filament_name);
         }
@@ -4211,7 +4319,7 @@ static void gcode_M861_print_pinda_cal_eeprom() {
             mm = ((float)usteps) / cs.axis_steps_per_mm[Z_AXIS];
             SERIAL_PROTOCOL(i - 1);
         } else {
-          SERIAL_PROTOCOLRPGM(MSG_NA);
+          SERIAL_PROTOCOLRPGM(_O(MSG_NA));
         }
         SERIAL_PROTOCOLRPGM(comma_sep);
         SERIAL_PROTOCOL(35 + (i * 5));
@@ -4967,10 +5075,34 @@ void process_commands()
       gcode_G28(home_x, home_x_value, home_y, home_y_value, home_z, home_z_value, without_mbl);
 #endif //TMC2130
       if ((home_x || home_y || without_mbl || home_z) == false) {
+#ifdef FTS_STEPPER
+          // MK3.5 G-code: G29 levels the print area next. Once only, and only in a print: a host
+          // print's end or cancel leaves no trace here, and a later plain G28 (first layer
+          // calibration) must level again.
+          const bool skip = (mk35_state & MK35_G28) && printJobOngoing();
+          mk35_state &= ~MK35_G28;
+          if (!skip)
+#endif
           gcode_G80();
       }
       break;
     }
+
+#ifdef FTS_STEPPER
+    /*!
+    ### G29 - Mesh bed leveling, MK3.5 style
+    Build option FTS_STEPPER. For G-code sliced with Prusa's stock MK3.5 printer profile.
+    `G29 P1` collects an area to level: the `M555` print area, or the area given by `X Y W H`
+    (several `G29 P1` add up). `G29 A` runs `G80` over all of it (the whole bed without an area).
+    `G29 P3.x` (interpolation) is accepted and does nothing: `G80` does it.
+    #### Usage
+
+        G29 [ P1 [ X | Y | W | H | C ] | P3.x | A ]
+    */
+    case 29:
+      gcode_G29();
+      break;
+#endif //FTS_STEPPER
 
 #ifdef MESH_BED_LEVELING
 
@@ -4991,7 +5123,7 @@ void process_commands()
 
             find_bed_induction_sensor_point_z(-10.f, 3);
 
-			printf_P(_N("%S X: %.5f Y: %.5f Z: %.5f\n"), _T(MSG_BED), _x, _y, _z);
+			printf_P(_N("%s X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
 
             clean_up_after_endstop_move(l_feedmultiply);
             homing_flag = false;
@@ -5044,7 +5176,7 @@ void process_commands()
         if (!calibration_status_get(CALIBRATION_STATUS_XYZ)) {
             //we need to know accurate position of first calibration point
             //if xyz calibration was not performed yet, interrupt temperature calibration and inform user that xyz cal. is needed
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_RUN_XYZ));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RUN_XYZ));
             break;
         }
 
@@ -5057,8 +5189,8 @@ void process_commands()
             enquecommand_front_P(G28W);
             break;
         }
-        lcd_show_fullscreen_message_and_wait_P(_T(MSG_TEMP_CAL_WARNING));
-        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_T(MSG_STEEL_SHEET_CHECK), false);
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_TEMP_CAL_WARNING));
+        uint8_t result = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_STEEL_SHEET_CHECK), false);
 
         if (result == LCD_LEFT_BUTTON_CHOICE)
         {
@@ -5068,7 +5200,7 @@ void process_commands()
             current_position[Y_AXIS] = 180;
             plan_buffer_line_curposXYZE(3000 / 60);
             st_synchronize();
-            lcd_show_fullscreen_message_and_wait_P(_T(MSG_REMOVE_STEEL_SHEET));
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_REMOVE_STEEL_SHEET));
             current_position[Y_AXIS] = pgm_read_float(bed_ref_points_4 + 1);
             current_position[X_AXIS] = pgm_read_float(bed_ref_points_4);
             plan_buffer_line_curposXYZE(3000 / 60);
@@ -5280,7 +5412,7 @@ void process_commands()
 			disable_z();
 			disable_e0();
 			setTargetBed(0); //set bed target temperature back to 0
-		lcd_show_fullscreen_message_and_wait_P(_T(MSG_PINDA_CALIBRATION_DONE));
+		lcd_show_fullscreen_message_and_wait_P(_TX(MSG_PINDA_CALIBRATION_DONE));
 		eeprom_update_byte_notify((unsigned char *)EEPROM_TEMP_CAL_ACTIVE, 1);
 		lcd_update_enable(true);
 		lcd_update(2);
@@ -6413,9 +6545,12 @@ void process_commands()
     case 18: //compatibility
     case 84: // M84
 #ifdef FTS_STEPPER
-        // Motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
-        // default) send it, also when the host cancels without telling the printer. Never sent mid-print.
-        co_reset();
+        // All motors off ends a print: PrusaSlicer's end G-code and a host's cancel script (OctoPrint's
+        // default) send it, also when the host cancels without telling the printer. Not while paused
+        // (Disable steppers in the menu), and M84 S (idle timeout) or one axis off is no print end.
+        if (!code_seen('S') && !code_seen('X') && !code_seen('Y') && !code_seen('Z') && !code_seen('E')
+            && !printingIsPaused() && !saved_printing)
+            co_reset();
 #endif
       if(code_seen('S')){
         stepper_inactive_time = code_value() * 1000;
@@ -7138,7 +7273,7 @@ void process_commands()
             and maximum segment length.  Set to 0 to disable.
     - `F` - An int representing the number of segments per second, unless this results in segment lengths
             greater than or less than the minimum and maximum segment length.  Set to 0 to disable.
-    - `E` - (ARC_CHORD_ERROR builds) The largest distance in mm between a piece and the arc (default 0.01, RAM only).
+    - `E` - (ARC_CHORD_ERROR builds) The largest distance in mm between a piece and the arc (default 0.005, RAM only).
             The piece length then follows from it and the radius, P, S, R and F do not apply. Set to 0 for the rules above.
     */
     case 214:
@@ -7721,7 +7856,7 @@ void process_commands()
     {
         Config_ResetDefault();
 #ifdef FTS_STEPPER
-        st_fts_set_enabled(true);
+        fts_shaper_on = true;
         fts_shaper_type = 0;
         fts_shaper_freq[X_AXIS] = fts_shaper_freq[Y_AXIS] = 0;
 #ifdef FTS_EXCITE
@@ -8226,7 +8361,7 @@ void process_commands()
     ### M862 - Print checking <a href="https://reprap.org/wiki/G-code#M862:_Print_checking">M862: Print checking</a>
     Checks the parameters of the printer and gcode and performs compatibility check
 
-      - M862.1 { P<nozzle_diameter> | Q } 0.25/0.40/0.60
+      - M862.1 { P<nozzle_diameter> | Q } 0.20/0.25/0.30/0.40/0.50/0.60/0.80
       - M862.2 { P<model_code> | Q }
       - M862.3 { P"<model_name>" | Q }
       - M862.4 { P<fw_version> | Q }
@@ -8351,11 +8486,24 @@ void process_commands()
         M572 S
 
     #### Parameters
-    - `S` - Pressure advance in seconds (0 turns it off). Without S, prints the current value.
+    - `S` - Pressure advance in seconds (0 turns it off).
+    - `W` - Smooth time in seconds: the full width of the triangle (Bartlett window) the E speed is
+      averaged with, as in Buddy. 0 to 0.04 (default 0.04; more is taken as 0.04, the delay line's
+      limit). RAM only.
+    Without S or W, prints the current values.
     */
     case 572:
+        if (code_seen('W')) {
+            const float w = code_value();
+            const uint8_t h = w <= 0 ? 0 : w >= 0.04f ? 20 : (uint8_t)(w * 500.f + 0.5f);
+            pa_smooth_half = h;
+            st_fts_set_pa_smooth(h);
+        }
         if (code_seen('S')) set_advance_K(code_value());
-        else { SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHOLN(extruder_advance_K); }
+        else if (!code_seen('W')) {
+            SERIAL_ECHO_START; SERIAL_ECHOPGM("Advance K="); SERIAL_ECHO(extruder_advance_K);
+            SERIAL_ECHOPGM(" W="); MYSERIAL.println(pa_smooth_half * 0.002f, 3);
+        }
     break;
 #endif //FTS_STEPPER
 #endif //LIN_ADVANCE
@@ -8380,24 +8528,51 @@ void process_commands()
     case 486:
         gcode_M486();
     break;
+
+    /*!
+    ### M555 - Print area
+    Build option FTS_STEPPER. Sent by Prusa's stock MK3.5 printer profile: the area `G29 P1` levels.
+    After it, the next plain `G28` homes without leveling the whole bed (`G29` follows). Forgotten
+    after `G29 A` and at the start and end of a print.
+    #### Usage
+
+        M555 X Y W H
+
+    #### Parameters
+    - `X`, `Y` - front left corner, mm
+    - `W`, `H` - width and depth, mm
+    */
+    case 555:
+        gcode_M555();
+    break;
 #endif //FTS_STEPPER
 
 #ifdef FTS_STEPPER
     /*!
-    ### M593 - Input shaping (time-sliced stepper)
+    ### M960 - Input shaping (time-sliced stepper)
     Without parameters prints the current settings. M500 stores them, M501 loads them, M502 resets them (S1, no shaper).
     #### Usage
 
-        M593 [ S | T | X | Y ]
+        M960 [ S | T | X | Y ]
+
+    Was M593 up to and including 3.15.0 (M593 is Marlin 2 / Buddy's input shaper command, which sliced G-code sends).
 
     #### Parameters
-    - `S` - 1: print moves use the time-sliced stepper (default), 0: stock stepper interrupt
+    - `S` - 1: shaping on (default), 0: shaping off, type and frequencies are kept. Pressure advance works with both
     - `T` - Shaper type for X and Y: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI
     - `X` - Resonance frequency of the X axis in Hz: 0 (no shaper) or 5 to 500
     - `Y` - Resonance frequency of the Y axis in Hz: 0 (no shaper) or 5 to 500
     */
+    case 960:
+        gcode_M960();
+    break;
+
+    /*!
+    ### M593 - Input shaper, Marlin 2 / Buddy syntax (ignored)
+    Build option FTS_STEPPER. Sliced G-code sends it (the stock MK3.5 end G-code: `M593 X T2 F0`);
+    the shaper here is set with M960 or the menu only, so it is accepted and does nothing.
+    */
     case 593:
-        gcode_M593();
     break;
 #ifdef FTS_HARMONICS
     case 594:
@@ -8428,7 +8603,7 @@ void process_commands()
     wizard: homes (Z too if not homed yet), lifts the nozzle to 50 mm, moves to the bed centre,
     measures X (sensor on the extruder) and Y (sensor on the bed; it may be unplugged and plugged
     in again in between), picks the MZV frequency per axis with Klipper's method, flags results
-    outside 35-70 Hz, shows them and saves them if confirmed (as M593 T2 + M500 would).
+    outside 35-70 Hz, shows them and saves them if confirmed (as M960 T2 + M500 would).
     #### Usage
 
         M957 [ X | Y | W ]
@@ -9971,7 +10146,8 @@ void kill(const char *full_screen_message) {
     SERIAL_ERRORLNRPGM(PSTR("Printer halted. kill() called!"));
 
     if (full_screen_message != NULL) {
-        SERIAL_ERRORLNRPGM(full_screen_message);
+        serial_text(full_screen_message);
+        MYSERIAL.println();
     } else {
         full_screen_message = PSTR("KILLED.");
     }
@@ -11327,7 +11503,7 @@ void M600_wait_for_user() {
 
 		unsigned long waiting_start_time = _millis();
 		uint8_t wait_for_user_state = 0;
-		lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_UNLOAD));
+		lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_UNLOAD));
 
 		while (!(wait_for_user_state == 0 && lcd_clicked())){
 			manage_heater();
@@ -11339,7 +11515,7 @@ void M600_wait_for_user() {
 				delay_keep_alive(4);
 
 				if (_millis() > waiting_start_time + (unsigned long)M600_TIMEOUT * 1000) {
-					lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_PREHEAT));
+					lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_PREHEAT));
 					wait_for_user_state = 1;
 					setTargetHotend(0);
 					st_synchronize();
@@ -11357,7 +11533,7 @@ void M600_wait_for_user() {
 				break;
 			case 2: //waiting for nozzle to reach target temperature
 				if (fabs(degTargetHotend(active_extruder) - degHotend(active_extruder)) < TEMP_HYSTERESIS) {
-					lcd_display_message_fullscreen_P(_T(MSG_PRESS_TO_UNLOAD));
+					lcd_display_message_fullscreen_P(_TX(MSG_PRESS_TO_UNLOAD));
 					waiting_start_time = _millis();
 					wait_for_user_state = 0;
 				} else {

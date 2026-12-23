@@ -17,10 +17,13 @@
 #define NOZZLE_TYPE "E3Dv6full"
 
 // Printer name
-// Starts with the stock "Prusa i3 MK3S", which custom G-code and host scripts may match; 17 characters is the limit
-#define CUSTOM_MENDEL_NAME "Prusa i3 MK3S PRO"
-// The name earlier builds of this fork stored in the EEPROM: it is replaced by the one above at start
+// Starts with "Prusa i3 MK3", which custom G-code and host scripts may match; 17 characters is the limit
+#define CUSTOM_MENDEL_NAME "Prusa i3 MK3.5ish"
+// Default names stock firmware and earlier builds of this fork stored in the EEPROM: they are replaced by the
+// one above at start; a name the owner chose stays
 #define CUSTOM_MENDEL_NAME_OLD "Prusa i3 MK3S 0.9"
+#define CUSTOM_MENDEL_NAME_OLD2 "Prusa i3 MK3S PRO"
+#define CUSTOM_MENDEL_NAME_OLD3 "Prusa i3 MK3S"
 
 // Electronics
 #define MOTHERBOARD BOARD_EINSY_1_0a
@@ -96,8 +99,6 @@
 #define TMC2130_SG_THRS_E_0_9 3
 
 #define TMC2130_SG_THRS_HOME_0_9 {4, 4, TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E}
-
-#define HOMING_CNT_MIN_0_9 10  // 0.9 motors often home at much lower count
 
 /*------------------------------------
  AXIS SETTINGS

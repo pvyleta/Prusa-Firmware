@@ -31,6 +31,24 @@ On the author's printer several chopper sets (2 2 0 2, 3 5 1 2, 4 4 0 2, 3 4 0 1
 Run and hold currents are stored per axis. Higher currents give more torque but make crash detection
 less sensitive; see [Crash detection tuning](crash-detection.md).
 
+## Checked X/Y homing
+
+After a passed selftest the firmware knows the motor phase (the driver's position within one electrical period:
+0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
+is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
+of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier
+or 3 mm later; the motor slips up to about 1 mm at the stop before the driver notices). Otherwise it touches again, up
+to 8 slow touches. A good home takes as long as before. If 5 touches agree with each other but not with the stored
+phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
+`homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
+
+Measured on an MK3S with 0.9° motors, 21 cold homes per axis. Before, X stalled at three spots and Y at two, 0.08 mm (one
+full motor step) apart, and X was not lined up. With the check, every home ended at the stored phase: X took one slow
+touch each time, Y one in 16 homes, two in 4 and three in 1. The motor slipped two or three periods (0.64 or 0.96 mm) at
+the stop. The carriage position itself was not measured.
+
+Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
+
 ## Linearity correction
 
 Settings > Lin. correction sets the correction per axis, as in stock, and adds a choice of wave algorithm:

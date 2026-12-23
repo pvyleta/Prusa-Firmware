@@ -67,7 +67,10 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 set(TEXT_REGION_LENGTH 248K CACHE STRING "Flash for the application; 248K leaves the bootloader its 8K")
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 (proof of concept)" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345 BGCODE)
+# Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
+# after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
+option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE)
   if(${opt})
     add_compile_definitions(${opt})
   endif()
@@ -460,6 +463,22 @@ add_custom_target(ALL_MULTILANG)
 add_dependencies(ALL_FIRMWARE ALL_ENGLISH ALL_MULTILANG)
 set_target_properties(ALL_MULTILANG PROPERTIES EXCLUDE_FROM_ALL FALSE)
 
+# Linker script for the multi-language builds of printers with external flash: with the section of the
+# English texts that are not part of the firmware image (cmake/lang_ext.ld)
+set(LINKER_SCRIPT_LANG_EXT ${CMAKE_BINARY_DIR}/avr6_lang_ext.xn)
+if(CMAKE_CROSSCOMPILING)
+  set(LINKER_SCRIPT_MARK "  /* Stabs debugging sections.  */")
+  file(READ ${PRUSA_BOARDS_DIR}/ldscripts/avr6.xn LINKER_SCRIPT_TEXT)
+  file(READ ${CMAKE_SOURCE_DIR}/cmake/lang_ext.ld LANG_EXT_TEXT)
+  string(REPLACE "${LINKER_SCRIPT_MARK}" "${LANG_EXT_TEXT}${LINKER_SCRIPT_MARK}" LINKER_SCRIPT_NEW "${LINKER_SCRIPT_TEXT}")
+  if(LINKER_SCRIPT_NEW STREQUAL LINKER_SCRIPT_TEXT)
+    message(FATAL_ERROR "avr6.xn: no place found for cmake/lang_ext.ld")
+  endif()
+  file(CONFIGURE OUTPUT ${LINKER_SCRIPT_LANG_EXT} CONTENT "${LINKER_SCRIPT_NEW}" @ONLY)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/cmake/lang_ext.ld)
+endif()
+
+# variant_name [linker script]
 function(add_base_binary variant_name)
   add_executable(${variant_name} ${FW_SOURCES} ${FW_HEADERS} ${VARIANT_CFG_DST})
   set_target_properties(${variant_name} PROPERTIES EXCLUDE_FROM_ALL TRUE)
@@ -475,6 +494,10 @@ function(add_base_binary variant_name)
 
   # configure linker script
   set(LINKER_SCRIPT ${PRUSA_BOARDS_DIR}/ldscripts/avr6.xn)
+  if(ARGC GREATER 1)
+    set(LINKER_SCRIPT ${ARGV1})
+  endif()
+  set_property(TARGET ${variant_name} APPEND PROPERTY LINK_DEPENDS ${LINKER_SCRIPT})
   target_link_options(${variant_name} PUBLIC -Wl,-T,${LINKER_SCRIPT})
 
   # limit the text section to 248K (256K - 8k reserved for the bootloader); a larger one only for simulator
@@ -562,7 +585,13 @@ function(fw_add_variant variant_name)
   # Multi-language build/s
   set(FW_LANG_BASE "${variant_name}_lang_base")
   set(FW_LANG_PATCH "${variant_name}_lang_patch")
-  add_base_binary(${FW_LANG_BASE})
+  string(FIND ${variant_name} "MK3" HAS_XFLASH)
+  if(${HAS_XFLASH} GREATER_EQUAL 0)
+    # English texts outside of the firmware image (PROGMEM_I1 in Firmware/language.h)
+    add_base_binary(${FW_LANG_BASE} ${LINKER_SCRIPT_LANG_EXT})
+  else()
+    add_base_binary(${FW_LANG_BASE})
+  endif()
   target_compile_definitions(${FW_LANG_BASE} PUBLIC LANG_MODE=1 FW_VARIANT="${variant_header}")
 
   # Construct language map
@@ -573,9 +602,8 @@ function(fw_add_variant variant_name)
     OUTPUT ${LANG_MAP}
     COMMAND ${CMAKE_OBJCOPY} -O binary -R .noinit ${FW_LANG_BASE} ${FW_LANG_PATCH}.bin
     COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-map.py ${FW_LANG_BASE} ${FW_LANG_PATCH}.bin > ${LANG_MAP}
-    COMMAND ${CMAKE_OBJCOPY} -I binary -O ihex ${FW_LANG_PATCH}.bin ${FW_LANG_PATCH}.hex
-    DEPENDS ${FW_LANG_BASE}
-    BYPRODUCTS ${FW_LANG_PATCH}.bin ${FW_LANG_PATCH}.hex
+    DEPENDS ${FW_LANG_BASE} ${CMAKE_SOURCE_DIR}/lang/lang-map.py
+    BYPRODUCTS ${FW_LANG_PATCH}.bin
     COMMENT "Generating ${variant_name} language map"
     )
 
@@ -583,8 +611,35 @@ function(fw_add_variant variant_name)
   add_custom_target(check_lang_${variant_name})
   add_dependencies(check_lang check_lang_${variant_name})
 
+  # Use of the translated texts in the sources
+  set(LANG_SRC_CHECK ${LANG_TMP_DIR}/check_src.stamp)
+  add_custom_command(
+    OUTPUT ${LANG_SRC_CHECK}
+    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-check-src.py ${CMAKE_SOURCE_DIR}/Firmware ${LANG_SRC_CHECK}
+    DEPENDS ${FW_LANG_BASE} ${CMAKE_SOURCE_DIR}/lang/lang-check-src.py
+    COMMENT "Checking the use of texts in ${variant_name}"
+    )
+  if(${HAS_XFLASH} GREATER_EQUAL 0)
+    set(LANG_BUILD_XFLASH_ARGS --xflash)
+    set(LANG_BIN_CHECK_MAX 16384) # offsets from LANG_XVP_BASE (Firmware/language.h)
+  else()
+    set(LANG_BUILD_XFLASH_ARGS "")
+    set(LANG_BIN_CHECK_MAX ${LANG_MAX_SIZE})
+  endif()
+
   # Build language catalogs
   set(LANG_BINS "")
+  if(${HAS_XFLASH} GREATER_EQUAL 0)
+    # English is a catalog too: the first one (see lcd_language_menu)
+    set(LANG_BIN_EN ${LANG_TMP_DIR}/${variant_name}_en.bin)
+    add_custom_command(
+      OUTPUT ${LANG_BIN_EN}
+      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-build.py ${LANG_BUILD_XFLASH_ARGS} ${LANG_MAP} en ${LANG_BIN_EN}
+      DEPENDS ${LANG_MAP} ${LANG_SRC_CHECK} ${CMAKE_SOURCE_DIR}/lang/lang-build.py
+      COMMENT "Generating ${variant_name}_en.bin"
+      )
+    list(APPEND LANG_BINS ${LANG_BIN_EN})
+  endif()
   foreach(LANG IN LISTS SELECTED_LANGUAGES)
     set(LANG_BIN ${LANG_TMP_DIR}/${variant_name}_${LANG}.bin)
     set(PO_FILE "${CMAKE_SOURCE_DIR}/lang/po/Firmware_${LANG}.po")
@@ -605,17 +660,16 @@ function(fw_add_variant variant_name)
       # Check po file for errors _only_
       COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-check.py --errors-only --map ${LANG_MAP} ${PO_FILE}
       # Build the catalog
-      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-build.py ${LANG_MAP} ${PO_FILE} ${LANG_BIN}
+      COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-build.py ${LANG_BUILD_XFLASH_ARGS} ${LANG_MAP} ${PO_FILE} ${LANG_BIN}
       # Check bin size
-      COMMAND ${CMAKE_COMMAND} -DLANG_MAX_SIZE=${LANG_MAX_SIZE} -DLANG_FILE=${LANG_BIN} -P
+      COMMAND ${CMAKE_COMMAND} -DLANG_MAX_SIZE=${LANG_BIN_CHECK_MAX} -DLANG_FILE=${LANG_BIN} -P
               ${PROJECT_CMAKE_DIR}/Check_lang_size.cmake
-      DEPENDS ${LANG_MAP} ${PO_FILE}
+      DEPENDS ${LANG_MAP} ${PO_FILE} ${LANG_SRC_CHECK} ${CMAKE_SOURCE_DIR}/lang/lang-build.py
       COMMENT "Generating ${variant_name}_${LANG}.bin"
       )
     list(APPEND LANG_BINS ${LANG_BIN})
   endforeach()
 
-  string(FIND ${variant_name} "MK3" HAS_XFLASH)
   if(${HAS_XFLASH} GREATER_EQUAL 0)
     # X-Flash based build (catalogs appended to patched binary)
     set(FW_LANG_FINAL "${variant_name}_MULTILANG")
@@ -630,6 +684,13 @@ function(fw_add_variant variant_name)
     #message(STATUS "Hex debug filename: ${LANG_DEBUG_HEX}")
     set(LANG_CATBIN ${LANG_TMP_DIR}/${variant_name}_cat.bin)
     set(LANG_CATHEX ${LANG_TMP_DIR}/${variant_name}_cat.hex)
+
+    add_custom_command(
+      OUTPUT ${FW_LANG_PATCH}.hex
+      COMMAND ${CMAKE_OBJCOPY} -I binary -O ihex ${FW_LANG_PATCH}.bin ${FW_LANG_PATCH}.hex
+      DEPENDS ${LANG_MAP}
+      COMMENT "Generating ${FW_LANG_PATCH}.hex"
+      )
 
     add_custom_command(
       OUTPUT ${LANG_CATBIN}

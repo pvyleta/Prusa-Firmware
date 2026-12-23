@@ -5,10 +5,12 @@
 //
 // Fast path, for x = M * 2^(E-23) with the 24 bit mantissa M:
 //   t = M / 2^23 * (1 or 2) in [1, 4), so that sqrt(x) = sqrt(t) * 2^floor(E/2) and sqrt(t) in [1, 2).
-//   1. s0 ~ sqrt(t) and y ~ 1/sqrt(t) (Q1.15) by linear interpolation in a 65 entry table (32 intervals
-//      on [1, 2) and 32 on [2, 4), 8 bit interpolation fraction), good to about 15 and 13 bits.
+//   1. s0 ~ sqrt(t) and y ~ 1/sqrt(t) (Q1.15) by linear interpolation in a 33 entry table (16 intervals
+//      on [1, 2) and 16 on [2, 4), 8 bit interpolation fraction), good to about 13 and 11 bits.
 //   2. One Newton step with the remainder: q = s0 * 2^8 + y * (t - s0^2) / 2, a 24 bit estimate of the
-//      result mantissa within -1.2 .. +1 of sqrt(N), N = t * 2^46 (the exact radicand, an integer).
+//      result mantissa within -1.16 .. +1.13 of sqrt(N), N = t * 2^46 (the exact radicand, an integer).
+//      (The table nodes are shifted to centre the interpolation error, see fast_sqrt_tab.h; a 65 entry
+//      table is 128 B bigger and 3 cycles faster.)
 //   3. Exact remainder R = N - q^2 (mod 2^32, |R| < 2^27) decides the correctly rounded result:
 //      q + 1 if R > q, q - 1 if R <= -q, else q. (round(sqrt(N)) = q + k with k the unique integer for
 //      which (q + k - 1/2)^2 < N < (q + k + 1/2)^2; N is an integer so no ties.)
@@ -22,7 +24,7 @@
 #include <avr/pgmspace.h>
 #include "fast_sqrt.h"
 
-const uint16_t fast_sqrt_tab[65 * 2] PROGMEM = {
+const uint16_t fast_sqrt_tab[33 * 2] PROGMEM = {
 #include "fast_sqrt_tab.h"
 };
 
@@ -41,11 +43,12 @@ float fast_sqrt(float x)
         "rol  r27\n\t"
         "subi r27, 1\n\t"
         "ori  r24, 0x80\n\t"            // r24:r23:r22 = M
-        // Z (RAMPZ) = table + 4 * (32 * p + 5 top fraction bits)
+        // Z (RAMPZ) = table + 4 * (16 * p + 4 top fraction bits)
         "mov  r30, r24\n\t"
-        "andi r30, 0x7c\n\t"
+        "andi r30, 0x78\n\t"
+        "lsr  r30\n\t"
         "sbrc r27, 0\n\t"
-        "ori  r30, 0x80\n\t"
+        "ori  r30, 0x40\n\t"
         "ldi  r31, 0\n\t"
         "ldi  r26, lo8(%[tab])\n\t"
         "add  r30, r26\n\t"
@@ -57,6 +60,8 @@ float fast_sqrt(float x)
         // r26 = u: the next 8 fraction bits
         "mov  r26, r23\n\t"
         "mov  r25, r24\n\t"
+        "lsr  r25\n\t"
+        "ror  r26\n\t"
         "lsr  r25\n\t"
         "ror  r26\n\t"
         "lsr  r25\n\t"
@@ -82,7 +87,7 @@ float fast_sqrt(float x)
         "clr  r25\n\t"
         "add  r18, r1\n\t"
         "adc  r19, r25\n\t"             // r19:r18 = s0
-        // y = Y0 + floor((Y1 - Y0) * u / 256), high byte signed (always 0xfe or 0xff)
+        // y = Y0 + floor((Y1 - Y0) * u / 256), Y1 - Y0 < 0: its high byte is taken as signed
         "mul  r31, r26\n\t"
         "add  r20, r0\n\t"
         "adc  r21, r1\n\t"

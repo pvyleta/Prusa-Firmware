@@ -25,35 +25,21 @@ constexpr float MMM_TO_MMS(float MM_M) { return MM_M / 60.0f; }
 
 namespace MMU2 {
 
-template <typename F>
-void waitForHotendTargetTemp(uint16_t delay, F f) {
+static void __attribute__((noinline)) waitForHotendTargetTemp(void (*f)() = nullptr) {
     while (((thermal_degTargetHotend() - thermal_degHotend()) > 5)) {
-        f();
-        safe_delay_keep_alive(delay);
+        if (f) {
+            f();
+        }
+        safe_delay_keep_alive(100);
     }
 }
 
 void WaitForHotendTargetTempBeep() {
-    waitForHotendTargetTemp(200, [] {});
+    waitForHotendTargetTemp();
     MakeSound(Prompt);
 }
 
-MMU2 mmu2;
-
-MMU2::MMU2()
-    : logic(&mmu2Serial, MMU2_TOOL_CHANGE_LOAD_LENGTH, MMU2_LOAD_TO_NOZZLE_FEED_RATE)
-    , extruder(MMU2_NO_TOOL)
-    , tool_change_extruder(MMU2_NO_TOOL)
-    , resume_position()
-    , resume_hotend_temp(0)
-    , logicStepLastStatus(StepStatus::Finished)
-    , state(xState::Stopped)
-    , mmu_print_saved(SavedState::None)
-    , loadFilamentStarted(false)
-    , unloadFilamentStarted(false)
-    , toolchange_counter(0)
-    , tmcFailures(0) {
-}
+MMU2 mmu2; // constexpr constructor, no code at start-up
 
 void MMU2::Status() {
     // Useful information to see during bootup and change state
@@ -82,14 +68,12 @@ void MMU2::Start() {
     logic.Start();
 }
 
-MMU2::~MMU2() {}
-
 void MMU2::Stop() {
     StopKeepPowered();
     PowerOff();
 }
 
-void MMU2::StopKeepPowered() {
+void __attribute__((noinline)) MMU2::StopKeepPowered() {
     state = xState::Stopped;
     logic.Stop();
     mmu2Serial.close();
@@ -411,7 +395,7 @@ bool MMU2::tool_change(char code, uint8_t slot) {
 
     switch (code) {
     case '?': {
-        waitForHotendTargetTemp(100, [] {});
+        waitForHotendTargetTemp();
         load_filament_to_nozzle(slot);
     } break;
 
@@ -422,7 +406,7 @@ bool MMU2::tool_change(char code, uint8_t slot) {
     } break;
 
     case 'c': {
-        waitForHotendTargetTemp(100, [] {});
+        waitForHotendTargetTemp();
         execute_load_to_nozzle_sequence();
     } break;
     }
@@ -473,19 +457,25 @@ void MMU2::UnloadInner() {
 
     // we assume the printer managed to relieve filament tip from the gears,
     // so repeating that part in case of an MMU restart is not necessary
+    RunCommand(RequestMsgCodes::Unload, 0);
+    NoActiveTool();
+}
+
+void MMU2::RunCommand(RequestMsgCodes code, uint8_t slot) {
     for (;;) {
         Disable_E0();
-        logic.UnloadFilament();
-        if (manage_response(false, true)) {
-            break;
+        logic.PlanGenericRequest(code, slot);
+        if (manage_response(false, code != RequestMsgCodes::Load)) {
+            return;
         }
         IncrementMMUFails();
     }
-    MakeSound(Confirm);
+}
 
-    // no active tool
+void MMU2::NoActiveTool() {
     SetCurrentTool(MMU2_NO_TOOL);
     tool_change_extruder = MMU2_NO_TOOL;
+    MakeSound(Confirm);
 }
 
 bool MMU2::unload() {
@@ -505,37 +495,35 @@ bool MMU2::unload() {
 }
 
 void MMU2::CutFilamentInner(uint8_t slot) {
-    for (;;) {
-        Disable_E0();
-        logic.CutFilament(slot);
-        if (manage_response(false, true)) {
-            break;
-        }
-        IncrementMMUFails();
-    }
+    RunCommand(RequestMsgCodes::Cut, slot);
 }
 
-bool MMU2::cut_filament(uint8_t slot, bool enableFullScreenMsg /*= true*/) {
+void MMU2::CutOrEject(RequestMsgCodes code, uint8_t slot, bool enableFullScreenMsg) {
     if (!WaitForMMUReady()) {
-        return false;
+        return;
     }
 
     if (enableFullScreenMsg) {
-        FullScreenMsgCut(slot);
+        if (code == RequestMsgCodes::Cut) {
+            FullScreenMsgCut(slot);
+        } else {
+            FullScreenMsgEject(slot);
+        }
     }
     {
         if (FindaDetectsFilament()) {
             unload();
         }
 
-        ReportingRAII rep(CommandInProgress::CutFilament);
-        CutFilamentInner(slot);
-        SetCurrentTool(MMU2_NO_TOOL);
-        tool_change_extruder = MMU2_NO_TOOL;
-        MakeSound(SoundType::Confirm);
+        ReportingRAII rep(CommandInProgress::CutFilament); // also for eject: the value is not used
+        RunCommand(code, slot);
+        NoActiveTool();
     }
     ScreenUpdateEnable();
-    return true;
+}
+
+void MMU2::cut_filament(uint8_t slot, bool enableFullScreenMsg /*= true*/) {
+    CutOrEject(RequestMsgCodes::Cut, slot, enableFullScreenMsg);
 }
 
 bool MMU2::loading_test(uint8_t slot) {
@@ -555,14 +543,7 @@ bool MMU2::load_filament(uint8_t slot) {
     FullScreenMsgLoad(slot);
     {
         ReportingRAII rep(CommandInProgress::LoadFilament);
-        for (;;) {
-            Disable_E0();
-            logic.LoadFilament(slot);
-            if (manage_response(false, false)) {
-                break;
-            }
-            IncrementMMUFails();
-        }
+        RunCommand(RequestMsgCodes::Load, slot);
         MakeSound(SoundType::Confirm);
     }
     ScreenUpdateEnable();
@@ -596,34 +577,8 @@ bool MMU2::load_filament_to_nozzle(uint8_t slot) {
     return true;
 }
 
-bool MMU2::eject_filament(uint8_t slot, bool enableFullScreenMsg /* = true */) {
-    if (!WaitForMMUReady()) {
-        return false;
-    }
-
-    if (enableFullScreenMsg) {
-        FullScreenMsgEject(slot);
-    }
-    {
-        if (FindaDetectsFilament()) {
-            unload();
-        }
-
-        ReportingRAII rep(CommandInProgress::EjectFilament);
-        for (;;) {
-            Disable_E0();
-            logic.EjectFilament(slot);
-            if (manage_response(false, true)) {
-                break;
-            }
-            IncrementMMUFails();
-        }
-        SetCurrentTool(MMU2_NO_TOOL);
-        tool_change_extruder = MMU2_NO_TOOL;
-        MakeSound(Confirm);
-    }
-    ScreenUpdateEnable();
-    return true;
+void MMU2::eject_filament(uint8_t slot, bool enableFullScreenMsg /* = true */) {
+    CutOrEject(RequestMsgCodes::Eject, slot, enableFullScreenMsg);
 }
 
 void MMU2::Button(uint8_t index) {
@@ -660,7 +615,7 @@ void MMU2::SaveAndPark(bool move_axes) {
 
         if (move_axes) {
             mmu_print_saved |= SavedState::ParkExtruder;
-            resume_position = planner_current_position(); // save current pos
+            planner_current_position(resume_position); // save current pos
 
             // lift Z
             move_raise_z(MMU_ERR_Z_PAUSE_LIFT);
@@ -688,7 +643,7 @@ void MMU2::ResumeHotendTemp() {
         FullScreenMsgRestoringTemperature();
         //@todo better report the event and let the GUI do its work somewhere else
         ReportErrorHookSensorLineRender();
-        waitForHotendTargetTemp(100, [] {
+        waitForHotendTargetTemp([] {
             marlin_manage_inactivity(true);
             mmu2.mmu_loop_inner(false);
             ReportErrorHookDynamicRender();
@@ -704,10 +659,10 @@ void MMU2::ResumeUnpark() {
         LogEchoEvent_P(PSTR("Resuming XYZ"));
 
         // Move XY to starting position, then Z
-        motion_do_blocking_move_to_xy(resume_position.xyz[0], resume_position.xyz[1], feedRate_t(NOZZLE_PARK_XY_FEEDRATE));
+        motion_do_blocking_move_to_xy(resume_position, feedRate_t(NOZZLE_PARK_XY_FEEDRATE));
 
         // Move Z_AXIS to saved position
-        motion_do_blocking_move_to_z(resume_position.xyz[2], feedRate_t(NOZZLE_PARK_Z_FEEDRATE));
+        motion_do_blocking_move_to_z(resume_position, feedRate_t(NOZZLE_PARK_Z_FEEDRATE));
 
         // From this point forward, power panic should not use
         // the partial backup in RAM since the extruder is no

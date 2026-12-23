@@ -6,6 +6,7 @@
 #else
 
 #include "mmu2_state.h"
+#include "mmu2_config.h"
 #include "mmu2_marlin.h"
 
 #ifdef __AVR__
@@ -36,8 +37,19 @@ struct Version {
 /// Most of the public methods share the original naming convention as well.
 class MMU2 {
 public:
-    MMU2();
-    ~MMU2();
+    constexpr MMU2()
+        : logic(&mmu2Serial, MMU2_TOOL_CHANGE_LOAD_LENGTH, MMU2_LOAD_TO_NOZZLE_FEED_RATE)
+        , extruder(MMU2_NO_TOOL)
+        , tool_change_extruder(MMU2_NO_TOOL)
+        , resume_position(0, 0, 0)
+        , resume_hotend_temp(0)
+        , logicStepLastStatus(StepStatus::Finished)
+        , state(xState::Stopped)
+        , mmu_print_saved(SavedState::None)
+        , loadFilamentStarted(false)
+        , unloadFilamentStarted(false)
+        , toolchange_counter(0)
+        , tmcFailures(0) {}
 
     /// Powers ON the MMU, then initializes the UART and protocol logic
     void Start();
@@ -128,12 +140,11 @@ public:
 
     /// Move MMU's selector aside and push the selected filament forward.
     /// Usable for improving filament's tip or pulling the remaining piece of filament out completely.
-    bool eject_filament(uint8_t slot, bool enableFullScreenMsg = true);
+    void eject_filament(uint8_t slot, bool enableFullScreenMsg = true);
 
     /// Issue a Cut command into the MMU
     /// Requires unloaded filament from the printer (obviously)
-    /// @returns false if the operation cannot be performed (Stopped)
-    bool cut_filament(uint8_t slot, bool enableFullScreenMsg = true);
+    void cut_filament(uint8_t slot, bool enableFullScreenMsg = true);
 
     /// Issue a planned request for statistics data from MMU
     void get_statistics();
@@ -347,6 +358,9 @@ private:
     void HelpUnloadToFinda();
     void UnloadInner();
     void CutFilamentInner(uint8_t slot);
+    void RunCommand(RequestMsgCodes code, uint8_t slot);
+    void CutOrEject(RequestMsgCodes code, uint8_t slot, bool enableFullScreenMsg);
+    void NoActiveTool();
 
     void SetCurrentTool(uint8_t ex);
 

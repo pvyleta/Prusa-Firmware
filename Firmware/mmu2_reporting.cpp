@@ -48,6 +48,21 @@ extern void ReportErrorHookDynamicRender(void){
     lcd_printf_P(PSTR("%3d"), (int)(degHotend(0) + 0.5));
 }
 
+/// Selected button on the error screen, 0 is the left one
+static uint8_t errorScreenSelection;
+
+struct ErrorScreenButtons {
+    uint8_t op[2]; ///< operations of the left and the middle button
+    uint8_t more; ///< index of the last button - "More": 1 on a screen with two buttons, 2 on a screen with three
+
+    explicit ErrorScreenButtons(uint8_t ei) {
+        const uint8_t button_operation = PrusaErrorButtons(ei);
+        op[0] = BUTTON_OP_MIDDLE(button_operation);
+        op[1] = BUTTON_OP_RIGHT(button_operation);
+        more = op[1] == (uint8_t)ButtonOperations::NoOperation ? 1 : 2;
+    }
+};
+
 /**
  * @brief Renders any characters that are static on the MMU error screen i.e. they don't change.
  * @param[in] ei Error code index
@@ -60,29 +75,27 @@ static void ReportErrorHookStaticRender(uint8_t ei) {
     //! |prusa.io/04504      |     <- URL max 20 characters
     //! |FI:1 FS:1  5>3 t201°|     <- status line, t is thermometer symbol
     //! |>Retry   >Done    >W|     <- buttons
-    bool two_choices = false;
-
-    // Read and determine what operations should be shown on the menu
-    const uint8_t button_operation   = PrusaErrorButtons(ei);
-    const uint8_t button_op_right = BUTTON_OP_RIGHT(button_operation);
-    const uint8_t button_op_middle  = BUTTON_OP_MIDDLE(button_operation);
-
-    // Check if the menu should have three or two choices
-    if (button_op_right == (uint8_t)ButtonOperations::NoOperation){
-        // Two operations not specified, the error menu should only show two choices
-        two_choices = true;
-    }
+    const ErrorScreenButtons buttons(ei);
+    errorScreenSelection = buttons.more - 1; // default selection is the button next to "More"
 
     lcd_update_enable(false);
     lcd_clear();
 
     // Print title and header
-    lcd_printf_P(PSTR("%.20S\nprusa.io/04%hu"), _T(PrusaErrorTitle(ei)), PrusaErrorCode(ei) );
+    lcd_printf_P(PSTR("%.20s\nprusa.io/04%hu"), _TR(PrusaErrorTitle(ei)), PrusaErrorCode(ei) );
 
     ReportErrorHookSensorLineRender();
 
     // Render the choices
-    lcd_show_choices_prompt_P(two_choices ? LCD_LEFT_BUTTON_CHOICE : LCD_MIDDLE_BUTTON_CHOICE, _T(PrusaErrorButtonTitle(button_op_middle)), two_choices ? PrusaErrorButtonMore() : _T(PrusaErrorButtonTitle(button_op_right)), two_choices ? 18 : 9, two_choices ? nullptr : PrusaErrorButtonMore());
+    const char *second = PrusaErrorButtonMore();
+    const char *third = nullptr;
+    uint8_t col = 18;
+    if (buttons.more != 1) {
+        third = second;
+        second = _T(PrusaErrorButtonTitle(buttons.op[1]));
+        col = 9;
+    }
+    lcd_show_choices_prompt_P(errorScreenSelection, _T(PrusaErrorButtonTitle(buttons.op[0])), second, col, third);
 }
 
 void ReportErrorHookSensorLineRender(){
@@ -102,118 +115,48 @@ void ReportErrorHookSensorLineRender(){
  * again if the error is not solved.
  */
 static uint8_t ReportErrorHookMonitor(uint8_t ei) {
-    uint8_t ret = 0;
-    bool two_choices = false;
-    static uint8_t reset_button_selection;
-
-    // Read and determine what operations should be shown on the menu
-    const uint8_t button_operation   = PrusaErrorButtons(ei);
-    const uint8_t button_op_right = BUTTON_OP_RIGHT(button_operation);
-    const uint8_t button_op_middle  = BUTTON_OP_MIDDLE(button_operation);
-
-    // Check if the menu should have three or two choices
-    if (button_op_right == (uint8_t)ButtonOperations::NoOperation){
-        // Two operations not specified, the error menu should only show two choices
-        two_choices = true;
-    }
-
-    static int8_t current_selection = two_choices ? LCD_LEFT_BUTTON_CHOICE : LCD_MIDDLE_BUTTON_CHOICE;
-    static int8_t choice_selected = -1;
-
-    if (reset_button_selection) {
-        // If a new error screen is shown, we must reset the button selection
-        // Default selection is different depending on how many buttons are present
-        current_selection = two_choices ? LCD_LEFT_BUTTON_CHOICE : LCD_MIDDLE_BUTTON_CHOICE;
-        choice_selected = -1;
-        reset_button_selection = 0;
+    const ErrorScreenButtons buttons(ei);
+    if (errorScreenSelection > buttons.more) {
+        errorScreenSelection = buttons.more; // the error changed to one with fewer buttons
     }
 
     // Check if knob was rotated
     if (lcd_encoder) {
-        if (two_choices == false) { // third_choice is not nullptr, safe to dereference
-            if (lcd_encoder < 0 && current_selection != LCD_LEFT_BUTTON_CHOICE) {
-                // Rotating knob counter clockwise
-                current_selection--;
-            } else if (lcd_encoder > 0 && current_selection != LCD_RIGHT_BUTTON_CHOICE) {
-                // Rotating knob clockwise
-                current_selection++;
+        if (lcd_encoder < 0) {
+            if (errorScreenSelection != 0) {
+                errorScreenSelection--;
             }
-        } else {
-            if (lcd_encoder < 0 && current_selection != LCD_LEFT_BUTTON_CHOICE) {
-                // Rotating knob counter clockwise
-                current_selection = LCD_LEFT_BUTTON_CHOICE;
-            } else if (lcd_encoder > 0 && current_selection != LCD_MIDDLE_BUTTON_CHOICE) {
-                // Rotating knob clockwise
-                current_selection = LCD_MIDDLE_BUTTON_CHOICE;
-            }
+        } else if (errorScreenSelection != buttons.more) {
+            errorScreenSelection++;
         }
 
         // Update '>' render only
-        //! @brief Button menu
-        //!
-        //! @code{.unparsed}
-        //! |01234567890123456789|
-        //! |                    |
-        //! |                    |
-        //! |                    |
-        //! |>(left)             |
-        //! ----------------------
         //! Three choices
         //! |>(left)>(mid)>(righ)|
-        //! ----------------------
         //! Two choices
-        //! ----------------------
-        //! |>(left)   >(mid)    |
-        //! ----------------------
-        //! @endcode
-        //
-        lcd_putc_at(0, 3, current_selection == LCD_LEFT_BUTTON_CHOICE ? '>': ' ');
-        if (two_choices == false)
-        {
-            lcd_putc_at(9, 3, current_selection == LCD_MIDDLE_BUTTON_CHOICE ? '>': ' ');
-            lcd_putc_at(18, 3, current_selection == LCD_RIGHT_BUTTON_CHOICE ? '>': ' ');
-        } else {
-            // More button for two button screen
-            lcd_putc_at(18, 3, current_selection == LCD_MIDDLE_BUTTON_CHOICE ? '>': ' ');
+        //! |>(left)          >M |
+        for (uint8_t i = 0; i <= buttons.more; ++i) {
+            lcd_putc_at(i == buttons.more ? 18 : i * 9, 3, errorScreenSelection == i ? '>' : ' ');
         }
         // Consume rotation event
         lcd_encoder = 0;
     }
 
     // Check if knob was clicked and consume the event
-    if (lcd_clicked()) {
-        choice_selected = current_selection;
-    } else {
-        // continue monitoring
-        return ret;
+    if (!lcd_clicked()) {
+        return 0; // continue monitoring
     }
 
-    if ((two_choices && choice_selected == LCD_MIDDLE_BUTTON_CHOICE)      // Two choices and middle button selected
-        || (!two_choices && choice_selected == LCD_RIGHT_BUTTON_CHOICE)) // Three choices and right most button selected
-    {
+    if (errorScreenSelection == buttons.more) {
         // 'More' show error description
-        lcd_show_fullscreen_message_and_wait_P(_T(PrusaErrorDesc(ei)));
-        ret = 1;
-    } else if(choice_selected == LCD_MIDDLE_BUTTON_CHOICE) {
-        SetButtonResponse((ButtonOperations)button_op_right);
-        ret = 2;
-    } else {
-        SetButtonResponse((ButtonOperations)button_op_middle);
-        ret = 2;
+        lcd_show_fullscreen_message_and_wait_P(_TX(PrusaErrorDesc(ei)));
+        return 1;
     }
-
-    // Next MMU error screen should reset the choice selection
-    reset_button_selection = 1;
-    return ret;
+    SetButtonResponse((ButtonOperations)buttons.op[errorScreenSelection]);
+    return 2;
 }
 
-enum class ReportErrorHookStates : uint8_t {
-    RENDER_ERROR_SCREEN  = 0,
-    MONITOR_SELECTION    = 1,
-    DISMISS_ERROR_SCREEN = 2,
-};
-
-enum ReportErrorHookStates ReportErrorHookState = ReportErrorHookStates::RENDER_ERROR_SCREEN;
+static bool errorScreenRendered;
 
 // Helper variable to monitor knob in MMU error screen in blocking functions e.g. manage_response
 static bool is_mmu_error_monitor_active;
@@ -238,59 +181,33 @@ bool TuneMenuEntered() {
 void ReportErrorHook(CommandInProgress /*cip*/, ErrorCode ec, uint8_t /*es*/) {
     if (putErrorScreenToSleep) return;
 
-    if (mmu2.MMUCurrentErrorCode() == ErrorCode::OK && mmu2.MMULastErrorSource() == MMU2::ErrorSourceMMU) {
-        // If the error code suddenly changes to OK, that means
-        // a button was pushed on the MMU and the LCD should
-        // dismiss the error screen until MMU raises a new error
-        ReportErrorHookState = ReportErrorHookStates::DISMISS_ERROR_SCREEN;
-    }
-
-    const uint8_t ei = PrusaErrorCodeIndex((ErrorCode)ec);
-
-    switch ((uint8_t)ReportErrorHookState) {
-    case (uint8_t)ReportErrorHookStates::RENDER_ERROR_SCREEN:
-        KEEPALIVE_STATE(PAUSED_FOR_USER);
-        ReportErrorHookStaticRender(ei);
-        ReportErrorHookState = ReportErrorHookStates::MONITOR_SELECTION;
-        [[fallthrough]];
-    case (uint8_t)ReportErrorHookStates::MONITOR_SELECTION:
+    // If the error code suddenly changes to OK, that means a button was pushed on the MMU
+    // and the LCD should dismiss the error screen (action 2) until MMU raises a new error
+    uint8_t action = 2;
+    if (mmu2.MMUCurrentErrorCode() != ErrorCode::OK || mmu2.MMULastErrorSource() != MMU2::ErrorSourceMMU) {
+        const uint8_t ei = PrusaErrorCodeIndex((ErrorCode)ec);
+        if (!errorScreenRendered) {
+            KEEPALIVE_STATE(PAUSED_FOR_USER);
+            ReportErrorHookStaticRender(ei);
+            errorScreenRendered = true;
+        }
         is_mmu_error_monitor_active = true;
         ReportErrorHookDynamicRender(); // Render dynamic characters
         sound_wait_for_user();
-        switch (ReportErrorHookMonitor(ei)) {
-            case 0:
-                // No choice selected, return to loop()
-                break;
-            case 1:
-                // More button selected, change state
-                ReportErrorHookState = ReportErrorHookStates::RENDER_ERROR_SCREEN;
-                break;
-            case 2:
-                // Exit error screen and enable lcd updates
-                lcd_update_enable(true);
-                lcd_return_to_status();
-                sound_wait_for_user_reset();
-                // Reset the state in case a new error is reported
-                is_mmu_error_monitor_active = false;
-                KEEPALIVE_STATE(IN_HANDLER);
-                ReportErrorHookState = ReportErrorHookStates::RENDER_ERROR_SCREEN;
-                break;
-            default:
-                break;
-        }
-        return; // Always return to loop() to let MMU trigger a call to ReportErrorHook again
-        break;
-    case (uint8_t)ReportErrorHookStates::DISMISS_ERROR_SCREEN:
+        action = ReportErrorHookMonitor(ei);
+    }
+
+    if (action == 0) {
+        return; // No choice selected, return to loop() to let MMU trigger a call to ReportErrorHook again
+    }
+    errorScreenRendered = false; // "More" was shown or a new error gets reported: render the screen next time
+    if (action == 2) {
+        // Exit error screen and enable lcd updates
         lcd_update_enable(true);
         lcd_return_to_status();
         sound_wait_for_user_reset();
-        // Reset the state in case a new error is reported
         is_mmu_error_monitor_active = false;
         KEEPALIVE_STATE(IN_HANDLER);
-        ReportErrorHookState = ReportErrorHookStates::RENDER_ERROR_SCREEN;
-        break;
-    default:
-        break;
     }
 }
 
@@ -394,7 +311,7 @@ void FullScreenMsgLoad(uint8_t slot){
 }
 
 void FullScreenMsgRestoringTemperature(){
-    lcd_display_message_fullscreen_P(_T(MSG_MMU_RESTORE_TEMP));
+    lcd_display_message_fullscreen_P(_TX(MSG_MMU_RESTORE_TEMP));
 }
 
 void ScreenUpdateEnable(){

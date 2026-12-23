@@ -56,10 +56,17 @@ void eeprom_init()
     } //else SERIAL_ECHOLN("Found Custom Mendel Name");
 #ifdef CUSTOM_MENDEL_NAME_OLD
     else {
-        // the fork's earlier default name becomes the new one (M115 MACHINE_TYPE); any other stored name stays
+        // stock's and the fork's earlier default names become the new one (M115 MACHINE_TYPE); any other stored name stays
         char name[MAX_CUSTOM_MENDEL_NAME_LENGTH];
         eeprom_read_block(name, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME, MAX_CUSTOM_MENDEL_NAME_LENGTH);
-        if (strncmp_P(name, PSTR(CUSTOM_MENDEL_NAME_OLD), MAX_CUSTOM_MENDEL_NAME_LENGTH) == 0)
+        if (strncmp_P(name, PSTR(CUSTOM_MENDEL_NAME_OLD), MAX_CUSTOM_MENDEL_NAME_LENGTH) == 0
+#ifdef CUSTOM_MENDEL_NAME_OLD2
+            || strncmp_P(name, PSTR(CUSTOM_MENDEL_NAME_OLD2), MAX_CUSTOM_MENDEL_NAME_LENGTH) == 0
+#endif
+#ifdef CUSTOM_MENDEL_NAME_OLD3
+            || strncmp_P(name, PSTR(CUSTOM_MENDEL_NAME_OLD3), MAX_CUSTOM_MENDEL_NAME_LENGTH) == 0
+#endif
+           )
             eeprom_update_block_notify(CUSTOM_MENDEL_NAME, (uint8_t*)EEPROM_CUSTOM_MENDEL_NAME,
                 sizeof(CUSTOM_MENDEL_NAME) < MAX_CUSTOM_MENDEL_NAME_LENGTH ? sizeof(CUSTOM_MENDEL_NAME) : MAX_CUSTOM_MENDEL_NAME_LENGTH);
     }

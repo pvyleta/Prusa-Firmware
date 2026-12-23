@@ -1,80 +1,103 @@
+# Comments on a pull request how much flash and SRAM it costs, in the owner's daily build and in the default (stock)
+# build. One comment per pull request, updated on every push. Not a required check.
+#
+# Compared are GitHub's merge of the pull request into its base and that base, so commits that only the base has do
+# not count. The build job runs the pull request's code and has a read-only token; the comment job can write and runs
+# no code from the repository. A pull request from another repository gets no write token: its table is only in the
+# run's summary.
 name: pr-size
 
 on:
-  pull_request_target:
-    branches: [ MK3, MK3_* ]
+  pull_request:
+    paths: # what can change the size
+      - "Firmware/**"
+      - "lang/**"
+      - "lib/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "utils/bootstrap.py"
+      - ".github/workflows/pr-size.*"
 
-env:
-    TARGETS: "MK3S_MULTILANG MK3_MULTILANG"
+permissions: {}
+
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: pr-size
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      table: ${{ steps.table.outputs.table }}
+    steps:
+      # The merge commit: its first parent is the base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3-pyelftools python3-regex python3-polib
+      - name: Cache firmware dependencies
+        uses: actions/cache@v4
+        with:
+          path: .dependencies
+          key: build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux
+      - name: Build the pull request and its base
+        run: |
+          build() {
+            ./utils/bootstrap.py
+            sudo chmod -R 744 .dependencies
+            local cmake=(cmake -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release)
+            # Same options as the "daily" build in sim-tests.yml and the release build in build.yml, keep them in sync.
+            "${cmake[@]}" -B "$1/daily" -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
+              -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON
+            ninja -C "$1/daily" MK3S_MULTILANG
+            "${cmake[@]}" -B "$1/stock"
+            ninja -C "$1/stock" MK3S_MULTILANG
+          }
+          cp .github/workflows/pr-size.sh "$RUNNER_TEMP/"
+          build build-pr
+          git checkout --quiet --force HEAD^1
+          build build-base
+      - name: Compare
+        id: table
+        run: |
+          sh "$RUNNER_TEMP/pr-size.sh" build-base build-pr \
+            "daily=MK3.5ish (daily build)" "stock=MK3S (default options)" >"$RUNNER_TEMP/table.md"
+          cat "$RUNNER_TEMP/table.md" >>"$GITHUB_STEP_SUMMARY"
+          { echo "table<<END_OF_TABLE"; cat "$RUNNER_TEMP/table.md"; echo END_OF_TABLE; } >>"$GITHUB_OUTPUT"
+
+  comment:
+    name: pr-size-comment
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pull-requests: write
-
     steps:
+      - name: Add or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          TABLE: ${{ needs.build.outputs.table }}
+        run: |
+          marker='<!-- pr-size -->'
+          body="$marker
+          $TABLE
 
-    # setup base required dependencies
-    - name: Setup dependencies
-      run: |
-          sudo apt-get update
-          sudo apt-get install cmake ninja-build python3-pyelftools python3-regex python3-polib
-
-    # build the base branch
-    - name: Checkout base
-      uses: actions/checkout@v4
-
-    - name: Cache Dependencies
-      uses: actions/cache@v4
-      id: cache-pkgs
-      with:
-          path: ".dependencies"
-          key: "build-deps-${{ hashFiles('utils/bootstrap.py') }}-linux"
-
-    - name: Setup build dependencies
-      run: |
-          ./utils/bootstrap.py
-
-    - name: Cache permissions
-      run: sudo chmod -R 744 .dependencies
-
-    - name: Build base
-      run: |
-          rm -rf build-base
-          mkdir build-base
-          cd build-base
-          cmake .. -DCMAKE_TOOLCHAIN_FILE="../cmake/AvrGcc.cmake" -DCMAKE_BUILD_TYPE=Release -G Ninja
-          ninja $TARGETS
-
-    # save pr-size for later use
-    - name: Save base data
-      run: |
-          cp -f ./.github/workflows/pr-size.sh build-base
-
-    # build the PR branch
-    - name: Checkout PR
-      uses: actions/checkout@v4
-      with:
-        clean: false
-        ref: ${{ github.event.pull_request.head.sha }}
-
-    - name: Build PR
-      run: |
-          ./utils/bootstrap.py
-          rm -rf build-pr
-          mkdir build-pr
-          cd build-pr
-          cmake .. -DCMAKE_TOOLCHAIN_FILE="../cmake/AvrGcc.cmake" -DCMAKE_BUILD_TYPE=Release -G Ninja
-          ninja $TARGETS
-
-    # extract/show build differences
-    - name: Calculate binary changes
-      run: |
-          rm -rf build-changes
-          ./build-base/pr-size.sh build-changes build-base build-pr $TARGETS
-
-    - name: Add PR Comment
-      uses: mshick/add-pr-comment@v2
-      with:
-        message-path: build-changes
+          Measured at $SHA."
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq \
+            ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" --jq .html_url
+          fi

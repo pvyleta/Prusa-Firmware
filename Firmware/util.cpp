@@ -171,6 +171,12 @@ inline int8_t is_provided_version_newer(const char *version_string)
     uint16_t ver_gcode[4];
     if (! parse_version(version_string, ver_gcode))
         return -1;
+#ifdef FTS_STEPPER
+    // G-code for Prusa's 32-bit printers (stock MK3.5 profile: M115 U6.x / U8.x) asks for Buddy
+    // firmware, a different line: no upgrade for this printer.
+    if (ver_gcode[0] >= 4)
+        return 0;
+#endif
     for (uint8_t i = 0; i < 4; ++ i)
     {
         uint16_t v = (uint16_t)pgm_read_word(&FW_VERSION_NR[i]);
@@ -211,7 +217,7 @@ bool show_upgrade_dialog_if_version_newer(const char *version_string)
         return false;
 
     if (upgrade) {
-        lcd_display_message_fullscreen_P(_T(MSG_NEW_FIRMWARE_AVAILABLE));
+        lcd_display_message_fullscreen_P(_TX(MSG_NEW_FIRMWARE_AVAILABLE));
         lcd_puts_at_P(0, 2, PSTR(""));
         for (const char *c = version_string; ! is_whitespace_or_nl_or_eol(*c); ++ c)
             lcd_putc(*c);
@@ -293,8 +299,8 @@ void nozzle_diameter_check(uint16_t nDiameter) {
     // SERIAL_ECHOLN((float)(nDiameter/1000.0));
 
     render_M862_warnings(
-        _T(MSG_NOZZLE_DIFFERS_CONTINUE)
-        ,_T(MSG_NOZZLE_DIFFERS_CANCELLED)
+        _TX(MSG_NOZZLE_DIFFERS_CONTINUE)
+        ,_TX(MSG_NOZZLE_DIFFERS_CANCELLED)
         ,(uint8_t)oCheckMode
     );
 
@@ -316,8 +322,8 @@ void printer_model_check(uint16_t nPrinterModel, uint16_t actualPrinterModel) {
     // SERIAL_ECHOPGM("expected: ");
     // SERIAL_ECHOLN(nPrinterModel);
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_PRINTER_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_PRINTER_CANCELLED)
+        _TX(MSG_GCODE_DIFF_PRINTER_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_PRINTER_CANCELLED)
         ,(uint8_t)oCheckModel
     );
 }
@@ -367,8 +373,8 @@ void fw_version_check(const char *pVersion) {
 */
 
     render_M862_warnings(
-        _T(MSG_GCODE_NEWER_FIRMWARE_CONTINUE)
-        ,_T(MSG_GCODE_NEWER_FIRMWARE_CANCELLED)
+        _TX(MSG_GCODE_NEWER_FIRMWARE_CONTINUE)
+        ,_TX(MSG_GCODE_NEWER_FIRMWARE_CANCELLED)
         ,(uint8_t)oCheckVersion
     );
 }
@@ -382,14 +388,14 @@ bool filament_presence_check() {
     }
 #endif // MMU_SUPPORT_DISABLED
 
-    if (fsensor.isEnabled() && !fsensor.getFilamentPresent()) {
+    if (fsensor.isReady() && !fsensor.getFilamentPresent()) {
         if (oCheckFilament == ClCheckMode::_None) {
             goto done;
         }
 
         render_M862_warnings(
-            _T(MSG_MISSING_FILAMENT)
-            ,_T(MSG_MISSING_FILAMENT) //Identical messages
+            _TX(MSG_MISSING_FILAMENT)
+            ,_TX(MSG_MISSING_FILAMENT) //Identical messages
             ,(uint8_t)oCheckFilament
         );
 
@@ -417,8 +423,8 @@ void gcode_level_check(uint16_t nGcodeLevel) {
     // SERIAL_ECHOLN(nGcodeLevel);
 
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_CANCELLED)
+        _TX(MSG_GCODE_DIFF_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_CANCELLED)
         ,(uint8_t)oCheckGcode
     );
 }
@@ -433,11 +439,23 @@ void printer_smodel_check(const char *pStrPos, const char *actualPrinterSModel) 
         if(compareLength == smodel.GetLength()) {
             if (strncmp_P(smodel.GetUnquotedString(), actualPrinterSModel, compareLength) == 0) return;
         }
+#if defined(FTS_STEPPER) && (PRINTER_TYPE == PRINTER_MK3 || PRINTER_TYPE == PRINTER_MK3S)
+        // A shared printer gets G-code sliced for the MK3, MK3S and MK3.5: same frame, bed, motors
+        // and hotend, and the MK3.5 profile's G-code is understood (M572, M486, M555, G29).
+        // Not with the MMU on: those files name an MMU model.
+        if (actualPrinterSModel == _sPrinterName) {
+            static const char compatible[] PROGMEM = "MK3\0MK3S\0MK3.5\0";
+            for (const char *m = compatible; pgm_read_byte(m); m += strlen_P(m) + 1) {
+                const uint8_t n = strlen_P(m);
+                if (n == smodel.GetLength() && strncmp_P(smodel.GetUnquotedString(), m, n) == 0) return;
+            }
+        }
+#endif
     }
 
     render_M862_warnings(
-        _T(MSG_GCODE_DIFF_PRINTER_CONTINUE)
-        ,_T(MSG_GCODE_DIFF_PRINTER_CANCELLED)
+        _TX(MSG_GCODE_DIFF_PRINTER_CONTINUE)
+        ,_TX(MSG_GCODE_DIFF_PRINTER_CANCELLED)
         ,(uint8_t)oCheckModel
     );
 }

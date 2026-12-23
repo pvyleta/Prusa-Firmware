@@ -29,7 +29,8 @@
 float arc_chord_error = ARC_CHORD_ERROR_MM;
 
 // Piece length for an arc of this radius at this feed rate (mm/s) (M214 E > 0). The G-code feed rate, without the M220
-// factor: that can change while an arc is queued, and power panic must cut a resumed arc into the same pieces.
+// factor: that can change while an arc is queued, and power panic must cut a resumed arc into the same pieces. Whole
+// mm/min, as power panic saves it (block_t::gcode_feedrate), for an arc without F after a fractional F.
 static inline float arc_segment_length(float radius, float feed_rate)
 {
     // A chord c of a circle of radius r is at most e = c^2 / (8 r) from it in the middle.
@@ -78,7 +79,7 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
 #ifdef ARC_CHORD_ERROR
     if (arc_chord_error > 0.f)
     {
-        mm_per_arc_segment = arc_segment_length(radius, feedrate * (1.f / 60.f)); // without M220, see there
+        mm_per_arc_segment = arc_segment_length(radius, (uint16_t)feedrate * (1.f / 60.f)); // without M220, see there
     }
     else
     {

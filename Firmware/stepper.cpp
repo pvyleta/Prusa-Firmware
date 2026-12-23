@@ -256,8 +256,8 @@ static volatile uint8_t fts_mode;      // Timer1 is run by the time-sliced path
 #endif
 static volatile uint8_t fts_producing; // the producer is running (it is not reentrant)
 static volatile uint8_t fts_to_stock;  // the next block wants the stock interrupt
-static bool fts_on = true;             // use the time-sliced path for print moves
-BG_LEND static fts_block_t fts_blk;            // the block the generator is working on
+static bool fts_on = true;             // use the time-sliced path for print moves (off only in the power panic handler)
+BG_LEND static fts_block_t fts_blk;    // the block the generator is working on
 static void st_fts_takeover();
 
 // A print that is stopped and saved (pause, crash, filament runout, power panic) has to resume
@@ -290,7 +290,7 @@ static int32_t fts_e_shift;
 static void st_fts_retire();
 #endif
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
   void advance_isr_scheduler();
   void advance_isr();
 
@@ -426,7 +426,7 @@ ISR(TIMER1_COMPA_vect) {
 	if (sp < SP_min) SP_min = sp;
 #endif //DEBUG_STACK_MONITOR
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
     advance_isr_scheduler();
 #else
     isr();
@@ -536,7 +536,7 @@ FORCE_INLINE void stepper_next_block()
     acc_step_rate = uint16_t(current_block->initial_rate);
     acceleration_time = calc_timer(acc_step_rate, step_loops);
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
     if (current_block->use_advance_lead) {
         target_adv_steps = current_block->max_adv_steps;
     }
@@ -555,7 +555,7 @@ FORCE_INLINE void stepper_next_block()
       {
         counter[axis].lo = value;
       }
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
       e_extruding = current_block->steps[E_AXIS].lo != 0;
 #endif
     } else {
@@ -564,7 +564,7 @@ FORCE_INLINE void stepper_next_block()
       {
         counter[axis].wide = value;
       }
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
       e_extruding = current_block->steps[E_AXIS].wide != 0;
 #endif
     }
@@ -594,21 +594,21 @@ FORCE_INLINE void stepper_next_block()
       count_direction[Z_AXIS]=1;
     }
     if ((out_bits & (1 << E_AXIS)) != 0) { // -direction
-#ifndef LIN_ADVANCE
+#ifndef LA_STOCK
       WRITE(E0_DIR_PIN, INVERT_E0_DIR);
-#endif /* LIN_ADVANCE */
+#endif /* LA_STOCK */
       count_direction[E_AXIS] = -1;
     } else { // +direction
-#ifndef LIN_ADVANCE
+#ifndef LA_STOCK
       WRITE(E0_DIR_PIN, !INVERT_E0_DIR);
-#endif /* LIN_ADVANCE */
+#endif /* LA_STOCK */
       count_direction[E_AXIS] = 1;
     }
   }
   else {
       _NEXT_ISR(2000); // 1kHz.
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
       // reset LA state when there's no block
       nextAdvanceISR = ADV_NEVER;
       e_steps = 0;
@@ -846,12 +846,12 @@ FORCE_INLINE void stepper_tick_lowres()
     // Step in E axis
     counter[E_AXIS].lo += current_block->steps[E_AXIS].lo;
     if (counter[E_AXIS].lo > 0) {
-#ifndef LIN_ADVANCE
+#ifndef LA_STOCK
       STEP_NC_HI(E_AXIS);
-#endif /* LIN_ADVANCE */
+#endif /* LA_STOCK */
       counter[E_AXIS].lo -= current_block->step_event_count.lo;
       count_position[E_AXIS] += count_direction[E_AXIS];
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
       e_steps += count_direction[E_AXIS];
 #else
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
@@ -911,12 +911,12 @@ FORCE_INLINE void stepper_tick_highres()
     // Step in E axis
     counter[E_AXIS].wide += current_block->steps[E_AXIS].wide;
     if (counter[E_AXIS].wide > 0) {
-#ifndef LIN_ADVANCE
+#ifndef LA_STOCK
       STEP_NC_HI(E_AXIS);
-#endif /* LIN_ADVANCE */
+#endif /* LA_STOCK */
       counter[E_AXIS].wide -= current_block->step_event_count.wide;
       count_position[E_AXIS] += count_direction[E_AXIS];
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
       e_steps += count_direction[E_AXIS];
 #else
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
@@ -931,7 +931,7 @@ FORCE_INLINE void stepper_tick_highres()
 }
 
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
 // @wavexx: fast uint16_t division for small dividends<5
 //          q/3 based on "Hacker's delight" formula
 FORCE_INLINE uint16_t fastdiv(uint16_t q, uint8_t d)
@@ -987,7 +987,7 @@ FORCE_INLINE void isr() {
       stepper_tick_highres();
 
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
     if (e_steps) WRITE_NC(E0_DIR_PIN, e_steps < 0? INVERT_E0_DIR: !INVERT_E0_DIR);
     uint8_t la_state = 0;
 #endif
@@ -1008,7 +1008,7 @@ FORCE_INLINE void isr() {
         uint16_t timer = calc_timer(acc_step_rate, step_loops);
         _NEXT_ISR(timer);
         acceleration_time += timer;
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
         if (current_block->use_advance_lead) {
             if (step_events_completed.wide <= (unsigned long int)step_loops) {
                 la_state = ADV_INIT | ADV_ACC_VARY;
@@ -1037,7 +1037,7 @@ FORCE_INLINE void isr() {
         _NEXT_ISR(timer);
         deceleration_time += timer;
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
         if (current_block->use_advance_lead) {
             if (step_events_completed.wide <= current_block->decelerate_after + step_loops) {
                 target_adv_steps = current_block->final_adv_steps;
@@ -1055,7 +1055,7 @@ FORCE_INLINE void isr() {
           OCR1A_nominal = calc_timer(uint16_t(current_block->nominal_rate), step_loops);
           step_loops_nominal = step_loops;
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
           if(current_block->use_advance_lead) {
               // Due to E-jerk, there can be discontinuities in pressure state where an
               // acceleration or deceleration can be skipped or joined with the previous block.
@@ -1071,7 +1071,7 @@ FORCE_INLINE void isr() {
       //WRITE_NC(LOGIC_ANALYZER_CH1, false);
     }
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
     // avoid multiple instances or function calls to advance_spread
     if (la_state & ADV_INIT) {
         LA_phase = -1;
@@ -1128,7 +1128,7 @@ FORCE_INLINE void isr() {
   //WRITE_NC(LOGIC_ANALYZER_CH0, false);
 }
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
 // Timer interrupt for E. e_steps is set in the main routine.
 
 FORCE_INLINE void advance_isr() {
@@ -1228,7 +1228,7 @@ FORCE_INLINE void advance_isr_scheduler() {
     else
         OCR1A = nextMainISR;
 }
-#endif // LIN_ADVANCE
+#endif // LA_STOCK
 
 void st_init()
 {
@@ -1398,7 +1398,7 @@ void st_init()
   fts_mode = 0;
 #endif
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
 #ifdef LA_DEBUG_LOGIC
   LOGIC_ANALYZER_CH0_ENABLE;
   LOGIC_ANALYZER_CH1_ENABLE;
@@ -1446,7 +1446,7 @@ void st_reset_timer()
   // Wake up after 1ms from now.
   OCR1A = 2000;
 
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
   nextMainISR = 0;
   if(nextAdvanceISR && nextAdvanceISR != ADV_NEVER)
       nextAdvanceISR = 0;
@@ -1581,7 +1581,7 @@ void quickStop()
   fts_flush();
   fts_to_stock = 0;
 #endif
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
   nextAdvanceISR = ADV_NEVER;
   current_adv_steps = 0;
 #endif
@@ -1747,9 +1747,6 @@ bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
 bool st_fts_exciting() { return fts_exciting(); }
 #endif //FTS_EXCITE
 
-void st_fts_set_enabled(bool on) { fts_on = on; }
-bool st_fts_enabled() { return fts_on; }
-
 bool st_fts_set_shaper(uint8_t type_x, float freq_x, uint8_t type_y, float freq_y)
 {
   fts_taps_t taps[FTS_NUM_AXIS];
@@ -1781,7 +1778,7 @@ static void st_fts_takeover()
   // The stock path moved the electrical index of X and Y, but not the sub-step phase.
   fts_hc_rest();
 #endif //FTS_HARMONICS
-#ifdef LIN_ADVANCE
+#ifdef LA_STOCK
   current_adv_steps = 0;
 #endif
 #ifdef FTS_FINE
@@ -1963,6 +1960,18 @@ int8_t st_fts_resume_obj()
   st_fts_retire();
   if (fts_done_tail != fts_done_head) return fts_done[fts_done_tail].r.co_obj;
   return current_block ? current_block->co_obj : -2;
+}
+
+static uint8_t st_pa_smooth = FTS_PA_HALF; // last M572 W half width, for the planner
+
+bool st_fts_pa_smoothed() { return st_pa_smooth > 1; } // half width 1 = the plain speed (pa_window())
+
+void st_fts_set_pa_smooth(uint8_t half)
+{
+  st_pa_smooth = half;
+  CRITICAL_SECTION_START;
+  fts_set_pa_half(half);
+  CRITICAL_SECTION_END;
 }
 
 const block_resume_t *st_fts_resume_block()

@@ -1664,6 +1664,29 @@ void temp_mgr_init()
     }
 }
 
+#ifdef HOTEND_FAN_FF
+#if !defined(THERMAL_MODEL) || !defined(FAN_SOFT_PWM) || defined(PonM)
+#error HOTEND_FAN_FF needs THERMAL_MODEL and FAN_SOFT_PWM, and does not work with PonM
+#endif
+// Heater output (0-255) for the heat the print fan takes away at its commanded speed, relative to the fan
+// off, by the thermal model calibrated on this printer. 0 with the fan off, with the model off or being
+// calibrated (its fan losses change then) and with the default losses, which may not fit the hotend.
+extern float current_temperature_ambient_isr;
+static float fan_feed_forward(const int target)
+{
+    if(!thermal_model::enabled || menu_is_blocked(MENU_BLOCK_THERMAL_MODEL_AUTOTUNE)) return 0;
+    // not soft_pwm_fan: the fan check runs the fan at full speed for a moment every few seconds
+    const uint8_t fan = (fan_measuring ? fanSpeedBckp : fanSpeedSoftPwm) >> (8 - FAN_SOFT_PWM_BITS);
+    if(!fan) return 0;
+    const thermal_model::model_data &m = thermal_model::data;
+    const float dT = target - (current_temperature_ambient_isr + m.Ta_corr);
+    const float out = dT * (1.f / m.R[fan] - 1.f / m.R[0]) * (HOTEND_FAN_FF_GAIN * PID_MAX) / m.P;
+    if(!(out > 0)) return 0; // also NaN
+    if(!memcmp_P(m.R, THERMAL_MODEL_R_DEFAULT, sizeof(m.R))) return 0; // not calibrated
+    return min(out, (float)HOTEND_FAN_FF_MAX);
+}
+#endif //HOTEND_FAN_FF
+
 static void pid_heater(uint8_t e, const float current, const int target)
 {
     float pid_input;
@@ -1692,6 +1715,9 @@ static void pid_heater(uint8_t e, const float current, const int target)
 #define K2 (1.0-PID_K1)
         dTerm[e] = (cs.Kd * (pid_input - dState_last[e]))*K2 + (PID_K1 * dTerm[e]); // e.g. digital filtration of derivative term changes
         pid_output = pTerm[e] + iTerm[e] - dTerm[e]; // subtraction due to "Derivative on Measurement" method (i.e. derivative of input instead derivative of error is used)
+#ifdef HOTEND_FAN_FF
+        pid_output += fan_feed_forward(target);
+#endif //HOTEND_FAN_FF
         if (pid_output > PID_MAX) {
             if (pid_error[e] > 0 ) iState_sum[e] -= pid_error[e]; // conditional un-integration
             pid_output=PID_MAX;
@@ -2157,13 +2183,13 @@ static bool calibrated()
     if(!(data.C > 0)) return false;
     if(isnan(data.fS)) return false;
     if(!(data.L > 0)) return false;
-    if(!(data.Ta_corr != NAN)) return false;
+    if(isnan(data.Ta_corr)) return false;
     for(uint8_t i = 0; i != THERMAL_MODEL_R_SIZE; ++i) {
         if(!(thermal_model::data.R[i] >= 0))
             return false;
     }
-    if(!(data.warn != NAN)) return false;
-    if(!(data.err != NAN)) return false;
+    if(isnan(data.warn)) return false;
+    if(isnan(data.err)) return false;
     return true;
 }
 

@@ -1,0 +1,53 @@
+; M572 W made wider while flags of advanced E older than the narrow window are still set in the
+; delay line (a non-extruding gap of about 27-41 ms, then extrusion with the new width). Before the
+; fix those old samples left the wider window without ever entering it and the advance never
+; returned to 0. ci/sim_tests.py checks that the net E steps are the G-code's.
+M302 S0
+G28 W
+G1 Z0.3 F1000
+M83
+M572 S0.05
+;TRACE
+M572 W0.01
+G1 X40 Y40 F9000
+G1 X60 Y40 E0.8 F2400
+M572 W0.04
+G1 X60.4 Y40 F12000
+G1 X80.4 Y40 E0.8 F2400
+M572 W0.01
+G1 X40 Y50 F9000
+G1 X60 Y50 E0.8 F2400
+M572 W0.04
+G1 X60.6 Y50 F12000
+G1 X80.6 Y50 E0.8 F2400
+M572 W0.01
+G1 X40 Y60 F9000
+G1 X60 Y60 E0.8 F2400
+M572 W0.04
+G1 X60.8 Y60 F12000
+G1 X80.8 Y60 E0.8 F2400
+M572 W0.01
+G1 X40 Y70 F9000
+G1 X60 Y70 E0.8 F2400
+M572 W0.04
+G1 X61.0 Y70 F12000
+G1 X81.0 Y70 E0.8 F2400
+M572 W0.01
+G1 X40 Y80 F9000
+G1 X60 Y80 E0.8 F2400
+M572 W0.04
+G1 X61.2 Y80 F12000
+G1 X81.2 Y80 E0.8 F2400
+M572 W0.01
+G1 X40 Y90 F9000
+G1 X60 Y90 E0.8 F2400
+M572 W0.04
+G1 X61.5 Y90 F12000
+G1 X81.5 Y90 E0.8 F2400
+M572 W0.01
+G1 X40 Y100 F9000
+G1 X60 Y100 E0.8 F2400
+M572 W0.04
+G1 X62.0 Y100 F12000
+G1 X82.0 Y100 E0.8 F2400
+M400

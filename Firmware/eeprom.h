@@ -263,10 +263,16 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | ^           | ^       | ^                                     | 3ch 60       | ^                     | Nozzle diameter is: __60 or 0.60mm__              | ^            | ^
 | ^           | ^       | ^                                     | 3ch 80       | ^                     | Nozzle diameter is: __80 or 0.80mm__              | ^            | ^
 | ^           | ^       | ^                                     | 19h 25       | ^                     | Nozzle diameter is: __25 or 0.25mm__              | ^            | ^
+| ^           | ^       | ^                                     | 14h 20       | ^                     | Nozzle diameter is: __20 or 0.20mm__              | ^            | ^
+| ^           | ^       | ^                                     | 1eh 30       | ^                     | Nozzle diameter is: __30 or 0.30mm__              | ^            | ^
+| ^           | ^       | ^                                     | 32h 50       | ^                     | Nozzle diameter is: __50 or 0.50mm__              | ^            | ^
 | 0x0DA5 3493 | uint16  | EEPROM_NOZZLE_DIAMETER_uM             | 9001h        | ff ffh 65535          | Nozzle diameter is: __400um__                     | LCD menu     | D3 Ax0da5 C2
 | ^           | ^       | ^                                     | 5802h        | ^                     | Nozzle diameter is: __600um__                     | ^            | ^
 | ^           | ^       | ^                                     | 2003h        | ^                     | Nozzle diameter is: __800um__                     | ^            | ^
 | ^           | ^       | ^                                     | fa00h        | ^                     | Nozzle diameter is: __250um__                     | ^            | ^
+| ^           | ^       | ^                                     | c800h        | ^                     | Nozzle diameter is: __200um__                     | ^            | ^
+| ^           | ^       | ^                                     | 2c01h        | ^                     | Nozzle diameter is: __300um__                     | ^            | ^
+| ^           | ^       | ^                                     | f401h        | ^                     | Nozzle diameter is: __500um__                     | ^            | ^
 | 0x0DA4 3492 | uint8   | EEPROM_CHECK_MODEL                    | 01h 1        | ffh 255               | Check mode for printer model is: __warn__         | LCD menu     | D3 Ax0da4 C1
 | ^           | ^       | ^                                     | 02h 2        | ^                     | Check mode for printer model is: __strict__       | ^            | ^
 | ^           | ^       | ^                                     | 00h 0        | ^                     | Check mode for printer model is: __none__         | ^            | ^
@@ -420,16 +426,17 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0C18 3096 | uint16  | EEPROM_TMC2130_CHOPPER_CONFIG         | bit fields   | ff ffh (= default)    | X, Y, Z, E chopper: toff, hstr, hend, tbl, sync   | LCD menu     | D3 Ax0c18 C8
 | 0x0C17 3095 | uint8   | EEPROM_TMC2130_WAVE_ALGORITHM         | ???          | ffh 255               | TMC2130 wave algorithm                            | LCD menu     | D3 Ax0c17 C1
 | 0x0C0F 3087 | uint8   | EEPROM_TMC2130_IRUN_IHOLD             | 01h-1fh/00h-1fh | ffh 255 (= default)   | X, Y, Z, E run and hold current (iRun, iHold)     | LCD menu     | D3 Ax0c0f C8
-| 0x0C0E 3086 | uint8   | EEPROM_FTS_SHAPER_ENABLE              | 00h/01h      | ffh 255 (= default)   | Time-sliced stepper (M593 S): off / __on__        | M500, LCD    | D3 Ax0c0e C1
-| 0x0C0D 3085 | uint8   | EEPROM_FTS_SHAPER_TYPE                | 00h - 06h    | ffh 255 (= none)      | Shaper type (M593 T), see fts_shapers.h           | M500, LCD    | D3 Ax0c0d C1
-| 0x0C0B 3083 | uint16  | EEPROM_FTS_SHAPER_X                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper X frequency (M593 X) in 0.1 Hz             | M500, LCD    | D3 Ax0c0b C2
-| 0x0C09 3081 | uint16  | EEPROM_FTS_SHAPER_Y                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper Y frequency (M593 Y) in 0.1 Hz             | M500, LCD    | D3 Ax0c09 C2
+| 0x0C0E 3086 | uint8   | EEPROM_FTS_SHAPER_ENABLE              | 00h/01h      | ffh 255 (= default)   | Input shaping (M960 S): off / __on__              | M500, LCD    | D3 Ax0c0e C1
+| 0x0C0D 3085 | uint8   | EEPROM_FTS_SHAPER_TYPE                | 00h - 06h    | ffh 255 (= none)      | Shaper type (M960 T), see fts_shapers.h           | M500, LCD    | D3 Ax0c0d C1
+| 0x0C0B 3083 | uint16  | EEPROM_FTS_SHAPER_X                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper X frequency (M960 X) in 0.1 Hz             | M500, LCD    | D3 Ax0c0b C2
+| 0x0C09 3081 | uint16  | EEPROM_FTS_SHAPER_Y                   | 0, 32h - 1388h | ff ffh (= none)     | Shaper Y frequency (M960 Y) in 0.1 Hz             | M500, LCD    | D3 Ax0c09 C2
 | 0x0C08 3080 | uint8   | EEPROM_FTS_HC_ENABLE                  | 00h/01h      | ffh 255 (= default)   | Tone cancelling (M594 E) off/on; dflt on if EVENT | M500, LCD    | D3 Ax0c08 C1
 | 0x0C07 3079 | uint8   | EEPROM_FTS_HC_REV                     | 00h - 03h    | ffh 255 (= default)   | Tone cancelling R flag, bit 0 X, bit 1 Y          | M500         | D3 Ax0c07 C1
 | 0x0BF7 3063 | int16   | EEPROM_FTS_HC_PAR                     | see M594     | ff ffh (= default)    | Tone cancelling X A B C D, Y A B C D, sign flipped| M500         | D3 Ax0bf7 C16
 | 0x0BF5 3061 | uint16  | EEPROM_FTS_CARRIAGE_G                 | 12ch - 1388h | ff ffh (= default)    | Bed carriage mass in g for M74 (M74 M, M957 W)    | M500         | D3 Ax0bf5 C2
 | 0x0BF4 3060 | uint8   | EEPROM_FTS_HC_REV_Z                   | 00h - 01h    | ffh 255 (= R0)        | Tone cancelling R flag of Z (M594 Z R)            | M500         | D3 Ax0bf4 C1
 | 0x0BEC 3052 | int16   | EEPROM_FTS_HC_PAR_Z                   | see M594     | ff ffh (= default)    | Tone cancelling Z A B C D, sign flipped           | M500         | D3 Ax0bec C8
+| 0x0BEA 3050 | uint16  | EEPROM_LANG_CODE                      | see language.h | ff ffh (= none)     | Language set, kept after a firmware update        | LCD menu     | D3 Ax0bea C2
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -692,7 +699,7 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 // printer's other firmware line, so currents stored there are picked up. 0xFF = the compile-time default.
 #define EEPROM_TMC2130_IRUN_IHOLD (EEPROM_TMC2130_WAVE_ALGORITHM - 8)
 
-// Input shaper M593 (FTS_STEPPER builds only use these), below the motor currents.
+// Input shaper M960 (FTS_STEPPER builds only use these), below the motor currents.
 #define EEPROM_FTS_SHAPER_ENABLE 0x0C0E // uint8: 0/1
 #define EEPROM_FTS_SHAPER_TYPE (EEPROM_FTS_SHAPER_ENABLE - 1) // uint8: 0 to 6, see fts_shapers.h
 #define EEPROM_FTS_SHAPER_X (EEPROM_FTS_SHAPER_TYPE - 2) // uint16: X frequency in 0.1 Hz, 0 or 50 to 5000
@@ -704,13 +711,15 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_FTS_CARRIAGE_G (EEPROM_FTS_HC_PAR - 2) // uint16: bed carriage mass in g for M74, 300 to 5000, else the default
 #define EEPROM_FTS_HC_REV_Z (EEPROM_FTS_CARRIAGE_G - 1) // uint8: R of Z (M594 Z), 0/1, else 0
 #define EEPROM_FTS_HC_PAR_Z (EEPROM_FTS_HC_REV_Z - 8) // 4 x int16 with the sign bit flipped: Z A B C D, as EEPROM_FTS_HC_PAR
+// Language set in the multi-language builds of printers with external flash
+#define EEPROM_LANG_CODE (EEPROM_FTS_HC_PAR_Z - 2) // uint16: LANG_CODE_XX of a language in the external flash, else none
 #ifdef __cplusplus
 static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay where the printer's other firmware line keeps them.");
 static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
 #endif
 
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_FTS_HC_PAR_Z
+#define EEPROM_LAST_ITEM EEPROM_LANG_CODE
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!

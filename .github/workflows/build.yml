@@ -70,22 +70,23 @@ jobs:
         name: Firmware
         path: build/*.hex
 
-    # A release carries one firmware: the MK3S PRO build (the owner's daily configuration: input shaping, tone
-    # cancelling, ADXL345; English only, as all languages do not fit; no MMU, no farm mode) and the PrusaSlicer bundle.
-    # Same options as the "daily" build in sim-tests.yml, keep the two in sync.
+    # A release carries one firmware: the MK3.5ish build (the owner's daily configuration: input shaping, tone
+    # cancelling, ADXL345; all languages, read from the external flash; no MMU, no farm
+    # mode). No slicer profile: the
+    # printer is meant to be used with PrusaSlicer's stock MK3.5 profile (binary G-code off).
+    # Same options as the "daily" build in sim-tests.yml and pr-size.yml, keep them in sync.
     - name: Build the release firmware (tags only)
       if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')
       run: |
           cmake -S . -B build_daily -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release \
             -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
-            -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON
-          ninja -C build_daily MK3S_ENGLISH
+            -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON
+          ninja -C build_daily MK3S_MULTILANG
           # version as in the stock file names (FW_<major.minor.rev>[-flavor])
           v=$(ls build/release/MK3S_MK3S+_FW_*_MULTILANG.hex | head -n1 | sed 's/.*MK3S_MK3S+_FW_\(.*\)_MULTILANG\.hex/\1/')
           test -n "$v"
           mkdir -p release_files
-          cp build_daily/build_gen/MK3S/MK3S_ENGLISH.hex "release_files/MK3S_PRO_FW_${v}_ENGLISH.hex"
-          cp slicer/*.ini release_files/
+          cp build_daily/build_gen/MK3S/MK3S_MULTILANG.hex "release_files/MK3.5ish_FW_${v}_MULTILANG.hex"
 
     - name: Upload release files (tags only)
       if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/t') || startsWith(github.ref, 'refs/tags/c')

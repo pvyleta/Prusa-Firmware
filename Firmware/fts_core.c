@@ -482,29 +482,36 @@ void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
 #endif
 
 // ------------------------------------------------------------------------------------------
-// Pressure advance. The offset of E is K times its speed. Klipper's way: the speed is averaged
-// over a window of L ticks around the delay of E, so a sudden change of speed (a junction) does
-// not ask for an infinite E step rate. With v the E per tick (1/256 step) of ticks whose E
-// comes only from blocks with pressure advance (0 for the others):
-//   W = sum of v over delays pa_win_lo .. pa_win_hi - 1 (L = pa_win_hi - pa_win_lo ticks)
-//   target offset T = K[ticks] * W / L,   handed on: T - (what was handed on so far)
-// W is kept as a running sum (+ v entering, - v leaving the window). It is exactly 0 once the
-// window holds no advanced E, so T is 0 and the advance has returned all its steps: the net E
-// step count is not changed, whatever K was on the way.
+// Pressure advance. The offset of E is K times its speed. Klipper's and Prusa Buddy's way: the
+// speed is averaged around the delay c of E, so a sudden change of speed (a junction) does not ask
+// for an infinite E step rate. The average is weighted with a triangle (Bartlett window, as in
+// Buddy, M572 W = its full width): weight h - |d - c| at delay d, over delays c-h+1 .. c+h-1,
+// weights summing to h^2. With v the E per tick (1/256 step) of ticks whose E comes only from
+// blocks with pressure advance (0 for the others):
+//   S = sum of (h - |d - c|) v(d),   target offset T = K[ticks] * S / h^2,
+//   handed on: T - (what was handed on so far)
+// S is kept running with two box sums, A over delays c-h+1 .. c and B over c+1 .. c+h: when the
+// line moves on a tick, every sample in A gains one weight and every one in B loses one, so
+// S += A - B after A and B have taken their entering and leaving samples. All three are exact
+// integers and are 0 once the window holds no advanced E, so T is 0 and the advance has returned
+// all its steps: the net E step count is not changed, whatever K was on the way.
 // ------------------------------------------------------------------------------------------
 static uint8_t  pa_flag[FTS_HIST / 8];      // bit per tick in the delay line: E of that tick is advanced
 static const uint8_t pa_bit[8] PROGMEM = {1, 2, 4, 8, 16, 32, 64, 128};
-static uint8_t  pa_win_lo = 0, pa_win_hi = 1; // window: delays pa_win_lo .. pa_win_hi - 1
+static uint8_t  pa_c, pa_half = 1;          // centre delay c and half width h of the triangle
+static uint8_t  pa_half_req = FTS_PA_HALF;  // h asked for (M572 W)
+static uint8_t  pa_half_pend;               // pa_half_req is new: taken over once the window is empty
 static uint16_t pa_k;                       // K in 1/10000 s
-static uint32_t pa_k_win;                   // K[ticks] / L in 1/256
-static uint32_t pa_win_sum;                 // W, 1/256 step
+static uint32_t pa_k_win;                   // K[ticks] / h^2 in 1/256
+static uint32_t pa_sum_a, pa_sum_b;         // A and B, 1/256 step
+static uint32_t pa_win_sum;                 // S, 1/256 step
 static int32_t  pa_given;                   // advance handed on so far, 1/256 step
-static uint8_t  pa_live;                    // ticks until no advanced E is left in delays 0 .. pa_win_hi
+static uint8_t  pa_live;                    // ticks until no advanced E is left in delays 0 .. c+h+1
 
 // K is in 1/10000 s and a tick is 1 ms, so K[ticks] = pa_k / 10.
 static void pa_scale(void)
 {
-    const uint16_t l10 = (uint16_t)(pa_win_hi - pa_win_lo) * 10u;
+    const uint16_t l10 = (uint16_t)pa_half * pa_half * 10u;
     pa_k_win = ((uint32_t)pa_k * 256u + l10 / 2) / l10;
 }
 
@@ -515,15 +522,23 @@ void fts_set_pa(uint16_t k)
     pa_scale();
 }
 
-// Window centred on the delay c of E, as wide as FTS_PA_HALF allows inside the delay line.
+// Triangle centred on the delay c of E, as wide as asked and as the delay line allows (the
+// running sums read delays c-h+1 .. c+h+1). Only while no advanced E is in the window.
 static void pa_window(uint8_t c)
 {
-    uint8_t h = FTS_PA_HALF;
-    if (h > c) h = c;
-    if ((uint16_t)c + h > FTS_HIST - 1) h = (uint8_t)(FTS_HIST - 1 - c);
-    if (h) { pa_win_lo = (uint8_t)(c - h); pa_win_hi = (uint8_t)(c + h); }
-    else   { pa_win_lo = c; pa_win_hi = (uint8_t)(c + 1); } // no room: the plain speed, not averaged
+    uint8_t h = pa_half_req;
+    if (h > c + 1) h = c + 1;
+    if ((uint16_t)(c + h + 1) > FTS_HIST - 1u) h = (uint8_t)(FTS_HIST - 2u - c);
+    if (!h) h = 1; // h = 1: the plain speed, not averaged
+    pa_c = c; pa_half = h;
     pa_scale();
+}
+
+void fts_set_pa_half(uint8_t h)
+{
+    if (h > FTS_PA_HALF) h = FTS_PA_HALF;
+    pa_half_req = h;
+    pa_half_pend = 1;
 }
 
 // E of the tick at delay line index i, if it is advanced
@@ -538,12 +553,18 @@ static inline uint16_t pa_e_at(uint8_t i)
 // Once per tick, after hist_e[h] and its flag are in: the advance for this tick.
 static int16_t pa_step(uint8_t h)
 {
-    pa_win_sum += pa_e_at(h - pa_win_lo);
-    pa_win_sum -= pa_e_at(h - pa_win_hi);
+    const uint16_t mid = pa_e_at(h - pa_c - 1);
+    pa_sum_a += pa_e_at(h - pa_c + pa_half - 1);
+    pa_sum_a -= mid;
+    pa_sum_b += mid;
+    pa_sum_b -= pa_e_at(h - pa_c - pa_half - 1);
+    pa_win_sum += pa_sum_a;
+    pa_win_sum -= pa_sum_b;
     int32_t t = 0;
     if (pa_win_sum && pa_k_win) {
-        // pa_win_sum * pa_k_win / 256 in two parts, so that nothing overflows (pa_k_win < 2^18,
-        // pa_win_sum <= 63 * 25600)
+        // pa_win_sum * pa_k_win / 256 in two parts, so that nothing overflows (S <= h^2 * 25600
+        // and pa_k_win <= 2560000 / h^2, so S * pa_k_win < 2^36: the high part times
+        // pa_k_win >> 8 stays below 2^31)
         t = (int32_t)(pa_win_sum * (uint16_t)(pa_k_win >> 8)) + (int32_t)((pa_win_sum * (uint8_t)pa_k_win) >> 8);
     }
     int32_t d = t - pa_given;
@@ -688,7 +709,18 @@ uint8_t fts_produce(void)
     hist_head = h;
     // With K = 0 nothing is marked, so the window stays empty and the advance costs nothing.
     const uint8_t hbit = (uint8_t)pgm_read_byte(&pa_bit[h & 7]); // (1 << (h & 7) is a loop on the AVR)
-    if (pa_tick && pa_k && gen_d[FTS_E] > 0) { pa_flag[h >> 3] |= hbit; pa_live = pa_win_hi + 1; }
+    if (pa_tick && pa_k && gen_d[FTS_E] > 0) {
+        // a new triangle width (M572 W) once no advanced E is left in the window: the sums are 0
+        if (pa_half_pend && !pa_live) {
+            // Flags older than the old window may still be set (they are only cleared when their
+            // index is written again); a wider window would take them out of B without them ever
+            // having entered A. None is inside the window (pa_live is 0), so all can go.
+            memset(pa_flag, 0, sizeof(pa_flag));
+            pa_window(pa_c);
+            pa_half_pend = 0;
+        }
+        pa_flag[h >> 3] |= hbit; pa_live = pa_c + pa_half + 2;
+    }
     else { pa_flag[h >> 3] &= (uint8_t)~hbit; if (pa_live) --pa_live; }
     fts_seg_t *s = &segq[head];
     uint8_t dir = 0;
@@ -1284,7 +1316,7 @@ void fts_flush(void)
     memset(hist_e, 0, sizeof(hist_e));
     memset(fir_rem, 0, sizeof(fir_rem));
     memset(pa_flag, 0, sizeof(pa_flag));
-    pa_win_sum = 0; pa_given = 0; pa_live = 0;
+    pa_win_sum = pa_sum_a = pa_sum_b = 0; pa_given = 0; pa_live = 0;
     hist_busy = 0;
     if (gen.block) { gen.block = 0; gen_busy = 0; fts_hook_block_done(); }
     FTS_ATOMIC { for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) fts_gen_position[a] = fts_position[a]; }
@@ -1336,7 +1368,7 @@ void fts_init(void)
     memset(hc_next_gain, 16, sizeof(hc_next_gain));
 #endif
     memset(pa_flag, 0, sizeof(pa_flag));
-    pa_win_sum = 0; pa_given = 0; pa_k = 0; pa_live = 0;
+    pa_win_sum = pa_sum_a = pa_sum_b = 0; pa_given = 0; pa_k = 0; pa_live = 0;
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
 #ifdef FTS_EXCITE

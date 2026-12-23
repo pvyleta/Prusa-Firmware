@@ -4,13 +4,15 @@ import codecs
 import argparse
 import os
 import polib
+import re
 import struct
 import sys
 
 import lib.charset as cs
-from lib.io import info, warn, fatal, load_map
+from lib.io import info, warn, fatal, load_map, LANG_EXT_BASE, LANG_EXT_ALIGN
 
 FW_MAGIC = 0x4bb45aa5
+TXT_FMT_LEN = 63 # longest text for lcd_printf_T(), same as in Firmware/language.h
 
 
 def translation_ref(translation):
@@ -27,18 +29,28 @@ def main():
                     help='Warn about unused translations')
     ap.add_argument('--show-coalesced', action='store_true',
                     help='List coalesced translations')
+    ap.add_argument('--xflash', action='store_true',
+                    help='Catalog for a printer with external flash, which reads all texts from there')
     ap.add_argument('map', help='Firmware symbol map file')
-    ap.add_argument('po', help='PO file')
+    ap.add_argument('po', help="PO file, or 'en' for the English catalog (with --xflash; from the map file)")
     ap.add_argument('out', help='output')
     args = ap.parse_args()
 
     # check arguments
-    for path in [args.map, args.po]:
+    english = args.po == 'en'
+    if english and not args.xflash:
+        fatal('the English catalog needs --xflash')
+    for path in [args.map] + ([] if english else [args.po]):
         if not os.path.isfile(path):
-            fatal("{} does not exist or is not a regular file".format(args.po))
+            fatal("{} does not exist or is not a regular file".format(path))
 
     # load the map file
     syms = load_map(args.map)
+    # texts that the firmware does not contain (PROGMEM_I1 in Firmware/language.h): every catalog has them
+    # all, in English where there is no translation
+    ext_syms = [sym for sym in syms if args.xflash and sym['name'] != '_PRI_LANG_SIGNATURE'
+                and sym['offset'] >= LANG_EXT_BASE]
+    ext_text = {sym['id']: sym['data'] for sym in ext_syms}
     fw_sig_data = None
     msgid_data = defaultdict(list)
     id_msgid = {}
@@ -60,8 +72,8 @@ def main():
         fatal('_PRI_LANG_SIGNATURE not found in map')
 
     # open translations
-    po = polib.pofile(args.po)
-    lang_code = po.metadata['Language']
+    po = [] if english else polib.pofile(args.po)
+    lang_code = 'en' if english else po.metadata['Language']
     if not lang_code.isascii() or len(lang_code) != 2:
         fatal(f'unsupported language code {lang_code}')
 
@@ -81,46 +93,65 @@ def main():
             warn(err)
 
     for msgid, syms in msgid_data.items():
-        if msgid not in trans_table:
+        if msgid not in trans_table and not english:
             # warn about missing translations
             warn("untranslated text: " + repr(msgid))
 
+    # bytes of a text in the firmware's character set (translation None: the English text)
+    def encode(i, translation):
+        if translation is None:
+            return ext_text[i]
+        string_bin = cs.unicode_to_source(translation[0].msgstr)
+        invalid_char = cs.translation_check(string_bin)
+        if invalid_char is not None:
+            warn(f'{args.po}:{translation[0].linenum} contains unhandled character ' + repr(invalid_char))
+        return string_bin.encode('raw_unicode_escape', 'ignore')
+
     # write the binary catalog
     with open(args.out, "w+b") as fd:
-        fixed_offset = 16+2*sym_cnt
-        written_locs = {}
-
+        # with --xflash, the index of the PROGMEM_I1 texts (lang_ext_index_t in Firmware/language.c)
+        # follows the offset table
+        ext_index = b''
+        if args.xflash:
+            slots = sorted(((sym['offset'] - LANG_EXT_BASE) // LANG_EXT_ALIGN, sym['id']) for sym in ext_syms)
+            next_id = min(ext_text, default=sym_cnt)
+            if [i for _, i in slots] != list(range(next_id, sym_cnt)):
+                fatal('PROGMEM_I1 texts without consecutive ids')
+            for block in range(slots[-1][0] // 64 + 1 if slots else 0):
+                bits = sum(1 << (slot % 64) for slot, _ in slots if slot // 64 == block)
+                ext_index += struct.pack("<HQ", next_id, bits)
+                next_id += bin(bits).count('1')
+        fixed_offset = 16+2*sym_cnt + len(ext_index)
         # compute final data tables
-        offsets = b''
-        strings = b'\0'
+        offsets = bytearray(2*sym_cnt)
+        texts = {}
         for i in range(sym_cnt):
             msgid = id_msgid.get(i)
             translation = trans_table.get(msgid)
-            if translation is None or len(translation[0].msgstr) == 0 or translation[0].msgstr == msgid:
+            translated = translation is not None and len(translation[0].msgstr) != 0 \
+                and translation[0].msgstr != msgid
+            if not translated and i not in ext_text:
                 # first slot reserved for untraslated/identical entries
-                offsets += struct.pack("<H", fixed_offset)
+                struct.pack_into("<H", offsets, 2*i, fixed_offset)
             else:
-                string_bin = cs.unicode_to_source(translation[0].msgstr)
+                texts[i] = encode(i, translation if translated else None)
+                if args.xflash and len(texts[i]) > TXT_FMT_LEN and re.search(rb'%[-+ #.\d]*l?[a-zA-Z]', texts[i]):
+                    fatal(f'{args.po}: format text longer than {TXT_FMT_LEN} (TXT_FMT_LEN in Firmware/language.h): {texts[i]}')
 
-                # check for invalid characters
-                invalid_char = cs.translation_check(string_bin)
-                if invalid_char is not None:
-                    line = translation[0].linenum
-                    warn(f'{args.po}:{line} contains unhandled character ' + repr(invalid_char))
-
-                string_bin = string_bin.encode('raw_unicode_escape', 'ignore')
-                string_off = written_locs.get(string_bin)
-                offset = fixed_offset + len(strings)
-                if string_off is not None:
-                    # coalesce repeated strings
-                    if args.show_coalesced:
-                        info(f'coalescing {offset:04x}:{string_off:04x} {string_bin}')
-                    offset = string_off
-                else:
-                    # allocate a new string
-                    written_locs[string_bin] = offset
-                    strings += string_bin + b'\0'
-                offsets += struct.pack("<H", offset)
+        # place the strings; a string that is the end of another one shares its bytes
+        strings = b'\0'
+        locs = {}
+        for string_bin in sorted(set(texts.values()), key=lambda x: (-len(x), x)):
+            pos = strings.find(string_bin + b'\0')
+            if pos < 0:
+                pos = len(strings)
+                strings += string_bin + b'\0'
+            elif args.show_coalesced:
+                info(f'coalescing {fixed_offset + pos:04x} {string_bin}')
+            locs[string_bin] = fixed_offset + pos
+        for i, string_bin in texts.items():
+            struct.pack_into("<H", offsets, 2*i, locs[string_bin])
+        offsets += ext_index
 
         # header
         size = 16 + len(offsets) + len(strings)

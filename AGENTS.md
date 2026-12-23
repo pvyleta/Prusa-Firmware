@@ -50,6 +50,9 @@ The user interface (LCD menus, messages, G-code behaviour) stays as in stock unl
    as review threads. Fix blocking findings; answer the others in their thread and resolve it. From the second round
    on, push only for correctness, safety or a broken check. To review again without a push, re-run the latest
    `Claude review` run.
-5. When a push to the base makes a pull request conflict, `.github/workflows/pr-conflicts.yml` merges the base in and
+5. CodeRabbit reviews pull requests into `MK3` too (`.coderabbit.yaml`); `.github/workflows/coderabbit.yml` asks it on
+   every push. The required check `coderabbit-wait` holds the merge until it has finished, its review limit is reached
+   or 15 minutes have passed. Answer its findings and resolve their threads like the others; its approval is not needed.
+6. When a push to the base makes a pull request conflict, `.github/workflows/pr-conflicts.yml` merges the base in and
    lets Claude resolve the conflicts. A comment saying it did is worth a look at what it changed. When it could not,
    the pull request gets the `conflict` label and a comment: merge the base in yourself, resolve and push.

@@ -1,6 +1,6 @@
-# MK3S PRO: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
+# MK3.5ish: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
-MK3S PRO is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
+MK3.5ish is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
 0.9° stepper support and now also has a new stepper with input shaping, Klipper-style pressure advance, exact step
 timing, tone cancelling of the motors' torque ripple, and per-axis driver tuning in the LCD menu. A default build
 behaves like stock, and the LCD menus look like stock unless a feature adds an entry. Nothing here is a Prusa release.
@@ -8,6 +8,10 @@ behaves like stock, and the LCD menus look like stock unless a feature adds an e
 **Documentation: <https://pvyleta.github.io/Prusa-Firmware/>** (source in [`docs/`](docs/index.md)): feature list
 with what has been run on a printer and what only in the simulator, which build to flash, going back to stock, build
 options and the G-code reference.
+
+**Download:** the latest MK3.5ish release (firmware hex) is on
+[GitHub Releases](https://github.com/pvyleta/Prusa-Firmware/releases/latest). Slice with PrusaSlicer's stock *Original Prusa MK3.5*
+printer and binary G-code turned off.
 
 ## 0.9° steppers
 
@@ -33,10 +37,9 @@ Notes:
   - `TMC_SET_WALG 0|1|254`: wave algorithm stock / constant torque / back to the stored one
   - `TMC_SET_SGT_[X|Y|Z] n`: stallGuard threshold; `TMC_SG_START_[X|Y|Z|E]` ... `TMC_SG_STOP` prints stallGuard readings
 - Switching back to stock FW: Before you reflash, just set all 4 steppers to 'Prusa'. This erases all custom config in EEPROM and you can safely load stock FW. Note: clearing happens when Prusa stepper is selected, so in case you have custom chopper config on Prusa stepper, you need to click through the other steppers to ensure errasure.
-- If at some point you had FW newer than 3.14.1, you need to erase the eeprom, as there may be some leftover settings left at the addresses used by the newer FW
 
 ## Which Branch to use?
-- MK3 is MK3S PRO: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
+- MK3 is MK3.5ish: everything above, on top of prusa3d/MK3 (This you want to use and fork from)
 - MK3_3.14.1 is prusa3d/MK3_3.14.1 + 0.9 degree stepper support only
 - MK3_3.14.1_CLX_port is identical as prusa3d/MK3_3.14.1 + original port from Clixster/MK3_3.11.0_CLX (only for reference)
 

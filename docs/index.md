@@ -2,14 +2,18 @@
 title: Home
 ---
 
-# MK3S PRO
+# MK3.5ish
 
-MK3S PRO is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14 for the Original Prusa
+MK3.5ish is a fork of [Prusa-Firmware](https://github.com/prusa3d/Prusa-Firmware) 3.14.1 for the Original Prusa
 MK3S / MK3S+ with the Einsy RAMBo board. It started as 0.9° stepper support. By now it also has a new
 stepper with input shaping, Klipper-style pressure advance, exact step timing and several ways to make
 the motors quieter. Everything new is off by default or behind a build option: a default build behaves
 like stock, and the LCD menus look like stock unless a feature adds an entry. Where each setting is on
 the LCD, with screenshots: [Menus and settings](menus.md).
+
+**Download:** the latest MK3.5ish release (firmware hex) is on
+[GitHub Releases](https://github.com/pvyleta/Prusa-Firmware/releases/latest). How to flash it and slice for it:
+[Getting started](getting-started.md).
 
 > **Status words used on these pages.** *On the printer*: run on a real MK3S. *Sim only*: built and
 > tested in the simavr / MK404 simulators, never run on a printer. Nothing here is a Prusa release.
@@ -24,6 +28,7 @@ the LCD, with screenshots: [Menus and settings](menus.md).
 | Chopper timing per axis, stored | Custom steppers > X/Y/Z/E chopper | On the printer |
 | Run / hold current per axis and chopper PWM sync, stored | Custom steppers; Tune during a print | On the printer |
 | Linearity correction with stock or constant-torque wave | Settings > Lin. correction | On the printer |
+| X/Y homing checks each touch, tries again on a mismatch and always lines up with the same motor phase | automatic, once the selftest has passed | On the printer (0.9° motors) |
 | Crash detection tuning tools | `TMC_` G-codes | On the printer |
 
 See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning](crash-detection.md).
@@ -33,13 +38,13 @@ See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning]
 | Feature | How to use it | Status |
 |---|---|---|
 | Junction deviation instead of X/Y jerk at joints: slicer curves keep their speed, sharp corners slow down | on by default, `M205 J` (`J0` = stock jerk) | Sim only |
-| G2/G3 arcs cut into pieces at most 0.01 mm from the arc (finer than PrusaSlicer's 0.0125 mm resolution): longer pieces on large arcs, so the printer keeps up at speed, shorter ones on small arcs | on by default, `M214 E` (`E0` = stock M214 rules: 1 mm pieces, shorter on small arcs) | Sim only |
+| G2/G3 arcs cut into pieces at most 0.005 mm from the arc where the CPU keeps up (up to 0.013 mm on fast arcs; PrusaSlicer: 0.0125 mm): longer pieces on large arcs, so the printer keeps up at speed, shorter ones on small arcs | on by default, `M214 E` (`E0` = stock M214 rules: 1 mm pieces, shorter on small arcs) | Sim only |
 
 ### The new stepper (build option `FTS_STEPPER`)
 
 | Feature | How to use it | Status |
 |---|---|---|
-| Input shaping: ZV, MZV, ZVD, EI, 2HUMP_EI, 3HUMP_EI | `M593`, Settings > Input shaping | On the printer (motion and sound tests, no print yet) |
+| Input shaping: ZV, MZV, ZVD, EI, 2HUMP_EI, 3HUMP_EI | `M960`, Settings > Input shaping | On the printer (motion and sound tests, no print yet) |
 | Pressure advance, same K as Linear Advance 1.5 | `M900 K`, Tune menu | Sim only |
 | Power panic, pause and crash resume on the new stepper | automatic | Sim only |
 | Exact step timing, no 62.5 µs grid (`FTS_EVENT`) | build option | On the printer (motion and sound tests, no print yet) |

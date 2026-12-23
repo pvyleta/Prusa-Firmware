@@ -1,56 +1,36 @@
 #!/bin/sh
-MESSAGE=$1
-BASE_DIR=$2
-PR_DIR=$3
-shift 3
+# Prints a table of what a change costs in flash and SRAM (used by pr-size.yml).
+#
+#   pr-size.sh <base dir> <pr dir> <build>=<label>...
+#
+# <dir>/<build> is a build directory with MK3S_MULTILANG in it. Run from the repository root.
+set -eu
 
-# this assumes we're running from the repository root
-AVR_SIZE=$(./utils/bootstrap.py --print-dependency-directory avr-gcc)/bin/avr-size
-test -x "$AVR_SIZE" || exit 2
+base_dir=$1
+pr_dir=$2
+shift 2
 
-avr_size()
+elf=build_gen/MK3S/MK3S_lang_base
+avr_size=$(./utils/bootstrap.py --print-dependency-directory avr-gcc)/bin/avr-size
+flash_max=$(sed -n 's/^prusa_einsy_rambo\.upload\.maximum_size=\([0-9]*\).*/\1/p' .dependencies/prusa3dboards-*/boards.txt | head -n1)
+ram_max=8192
+
+# "<flash> <sram>" of an ELF file; fails when avr-size does not give both
+sizes()
 {
-    "$AVR_SIZE" --mcu=atmega2560 -C "$@"
+    "$avr_size" --mcu=atmega2560 -C "$1" |
+        awk '/^Program:/ { f = $2 } /^Data:/ { r = $2 } END { if (f == "" || r == "") exit 1; print f, r }'
 }
 
-avr_flash()
-{
-    avr_size "$@" | sed -ne 's/^Program: *\([0-9]\+\).*/\1/p'
-}
-
-avr_ram()
-{
-    avr_size "$@" | sed -ne 's/^Data: *\([0-9]\+\).*/\1/p'
-}
-
-cat <<EOF > "$MESSAGE"
-All values in bytes. Δ Delta to base
-
-| Target| ΔFlash | ΔSRAM | Used Flash | Used SRAM | Free Flash | Free SRAM |
-| ------| ------ | ----- | -----------| --------- | ---------- | --------- |
-EOF
-
-einsy_max_upload_size=$(grep "prusa_einsy_rambo.upload.maximum_size" .dependencies/prusa3dboards-*/boards.txt | cut -d "=" -f2)
-einsy_max_upload_data_size=8192
-
-for TARGET in $@
-do
-    # strip the multilang prefix
-    variant=${TARGET%_MULTILANG}
-
-    base_bin=$(echo ${BASE_DIR}/build_gen/$variant/${variant}_lang_base)
-    base_flash=$(avr_flash "$base_bin")
-    base_ram=$(avr_ram "$base_bin")
-
-    pr_bin=$(echo ${PR_DIR}/build_gen/$variant/${variant}_lang_base)
-    pr_flash=$(avr_flash "$pr_bin")
-    pr_ram=$(avr_ram "$pr_bin")
-
-    flash_d=$(($pr_flash - $base_flash))
-    ram_d=$(($pr_ram - $base_ram))
-
-    flash_free=$(($einsy_max_upload_size - $pr_flash))
-    ram_free=$(($einsy_max_upload_data_size - $pr_ram))
-
-    echo "| \`$TARGET\` | $flash_d | $ram_d | $pr_flash | $pr_ram | $flash_free | $ram_free |" >> "$MESSAGE"
+echo "All values in bytes, Δ against the base."
+echo
+echo "| Build | ΔFlash | ΔSRAM | Used Flash | Used SRAM | Free Flash | Free SRAM |"
+echo "| ----- | -----: | ----: | ---------: | --------: | ---------: | --------: |"
+for arg in "$@"; do
+    build=${arg%%=*}
+    base=$(sizes "$base_dir/$build/$elf")
+    pr=$(sizes "$pr_dir/$build/$elf")
+    printf '| %s | %+d | %+d | %d | %d | %d | %d |\n' "${arg#*=}" \
+        $((${pr% *} - ${base% *})) $((${pr#* } - ${base#* })) "${pr% *}" "${pr#* }" \
+        $((flash_max - ${pr% *})) $((ram_max - ${pr#* }))
 done

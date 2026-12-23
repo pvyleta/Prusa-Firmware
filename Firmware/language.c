@@ -3,7 +3,8 @@
 #include <avr/pgmspace.h>
 #include <avr/io.h>
 #include <avr/eeprom.h>
-#include "bootapp.h"
+#include <string.h>
+#include <stdbool.h>
 
 #include "Configuration.h"
 #include "pins.h"
@@ -19,6 +20,7 @@ uint8_t lang_selected = 0;
 
 #if (LANG_MODE == 0) //primary language only
 
+uint8_t lang_init(void) { return 1; }
 uint8_t lang_select(_UNUSED uint8_t lang) { return 0; }
 uint8_t lang_get_count() { return 1; }
 uint16_t lang_get_code(_UNUSED uint8_t lang) { return LANG_CODE_EN; }
@@ -28,11 +30,179 @@ uint8_t lang_is_selected(void) { return 1; }
 
 #else //(LANG_MODE == 0) //secondary languages in progmem or xflash
 
-//reserved xx kbytes for secondary language table
-const char _SEC_LANG[LANG_SIZE_RESERVED] __attribute__((aligned(SPM_PAGESIZE))) PROGMEM_I2 = "_SEC_LANG";
-
 //primary language signature
 const uint32_t _PRI_LANG_SIGNATURE[1] __attribute__((section(".progmem0"))) = {0xffffffff};
+
+#ifdef XFLASH
+
+// The external flash has one catalog (lang-build.py --xflash) after the other from LANG_OFFSET on, English
+// first: header, offset of every text id, index of the PROGMEM_I1 texts (lang_ext_index_t), texts.
+static uint32_t lang_addr;  // the catalog in use
+static uint16_t lang_count; // its number of texts, 0 = none
+
+const char MSG_LANG_MISMATCH[] PROGMEM_N1 = "No matching texts in external flash. Flash MULTILANG with PrusaSlicer, or the ENGLISH firmware.";
+static const char MSG_TEXT_MISSING[] PROGMEM_N1 = "Text missing"; // short: one line
+extern const char __loc_pri_start[], __loc_pri_end[]; // built in texts (PROGMEM_IB)
+
+// Finds the id of a PROGMEM_I1 text from its address: one entry for 64 addresses LANG_EXT_ALIGN bytes apart
+typedef struct
+{
+	uint16_t id;     // id of the first text at or after the first address
+	uint8_t bits[8]; // bit set = a text starts at this address
+} lang_ext_index_t;
+
+// offset of the text in the catalog, 0 = no catalog
+static uint16_t lang_get_offset(const char* s)
+{
+	if (!lang_count) return 0;
+	XFLASH_SPI_ENTER();
+	uint16_t id;
+	if ((uint16_t)s < LANG_EXT_BASE)
+		id = pgm_read_word((const uint16_t*)s); // PROGMEM_IB: the id is stored with the text
+	else
+	{
+		// PROGMEM_I1: the id at the start of the index entry plus the number of texts before this one
+		uint16_t slot = ((uint16_t)s - LANG_EXT_BASE) / LANG_EXT_ALIGN;
+		lang_ext_index_t e;
+		xflash_rd_data(lang_addr + sizeof(lang_table_header_t) + 2 * lang_count + (slot / 64) * sizeof(e), (uint8_t*)&e, sizeof(e));
+		slot %= 64;
+		id = e.id;
+		const uint8_t* p = e.bits;
+		uint8_t bits;
+		for (; slot >= 8; slot -= 8)
+			for (bits = *p++; bits; bits &= bits - 1) id++;
+		for (bits = *p & ((1 << slot) - 1); bits; bits &= bits - 1) id++;
+	}
+	uint16_t offset;
+	xflash_rd_data(lang_addr + sizeof(lang_table_header_t) + 2 * id, (uint8_t*)&offset, sizeof(offset));
+	return offset;
+}
+
+char txt_rd(const char* p)
+{
+	if ((uint16_t)p < LANG_XVP_BASE) return pgm_read_byte(p);
+	uint8_t c;
+	XFLASH_SPI_ENTER();
+	xflash_rd_data(lang_addr + ((uint16_t)p - LANG_XVP_BASE), &c, 1);
+	return c;
+}
+
+const char* txt_open(const char* s)
+{
+	if ((uint16_t)s >= LANG_XVP_BASE) return s; // already open
+	const bool builtin = (s >= __loc_pri_start) && (s < __loc_pri_end);
+	if (!builtin && ((uint16_t)s < LANG_EXT_BASE)) return s; // not a translated text
+	const uint16_t offset = lang_get_offset(s);
+	const char* t = (const char*)(LANG_XVP_BASE + offset);
+	if (builtin) return (offset && txt_rd(t)) ? t : s + 2; // empty in the catalog: as in English
+	return offset ? t : MSG_TEXT_MISSING;
+}
+
+const char* txt_open_full(const char* s)
+{
+	s = txt_open(s);
+	return (s == MSG_TEXT_MISSING) ? MSG_LANG_MISMATCH : s;
+}
+
+uint8_t txt_read(char* d, const char* p, uint8_t n)
+{
+	d[n] = 0;
+	if ((uint16_t)p >= LANG_XVP_BASE)
+	{
+		XFLASH_SPI_ENTER();
+		xflash_rd_data(lang_addr + ((uint16_t)p - LANG_XVP_BASE), (uint8_t*)d, n);
+	}
+	else
+		strncpy_P(d, p, n);
+	return strlen(d);
+}
+
+static bool lang_sum_ok(uint32_t addr, uint16_t size)
+{
+	uint16_t sum = 0;
+	uint16_t lt_sum = 0;
+	uint8_t b[16];
+	XFLASH_SPI_ENTER();
+	for (uint16_t i = 0; i < size; i++)
+	{
+		if (!(i & 15)) xflash_rd_data(addr + i, b, sizeof(b));
+		const uint8_t c = b[i & 15];
+		if ((i & ~1) == 8) lt_sum |= (i & 1) ? (uint16_t)c << 8 : c; // the checksum itself, summed as 0
+		else sum += (i & 1) ? c : (uint16_t)c << 8;
+	}
+	return sum == lt_sum;
+}
+
+// uses the catalog of a language, if there is a good one; keeps the current one if not
+static bool lang_find(uint16_t code)
+{
+	lang_table_header_t header;
+	uint32_t addr;
+	for (uint8_t lang = 0; lang_get_header(lang, &header, &addr); lang++)
+		if ((header.code == code) && lang_sum_ok(addr, header.size))
+		{
+			lang_addr = addr;
+			lang_count = header.count;
+			lang_selected = (code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC;
+			return true;
+		}
+	return false;
+}
+
+uint8_t lang_is_loaded(void) { return lang_count != 0; }
+
+uint8_t lang_init(void)
+{
+	const uint8_t lang = eeprom_read_byte((unsigned char*)EEPROM_LANG);
+	if (lang == LANG_ID_PRI) return lang_find(LANG_CODE_EN);
+	if ((lang == LANG_ID_SEC) && lang_find(eeprom_read_word((uint16_t*)EEPROM_LANG_CODE))) return 1;
+	lang_find(LANG_CODE_EN); // for the question
+	return 0;
+}
+
+uint8_t lang_select(uint8_t lang)
+{
+	const uint16_t code = lang_get_code(lang);
+	if (!lang_find(code)) return 0;
+	eeprom_update_byte((unsigned char*)EEPROM_LANG, lang_selected);
+	eeprom_update_word((uint16_t*)EEPROM_LANG_CODE, code);
+	return 1;
+}
+
+uint8_t lang_get_header(uint8_t lang, lang_table_header_t* header, uint32_t* offset)
+{
+	const uint32_t signature = pgm_read_dword(_PRI_LANG_SIGNATURE);
+	if (signature == 0xffffffff) return 0; // not set: built without catalogs
+	uint32_t addr = LANG_OFFSET;
+	XFLASH_SPI_ENTER();
+	while (1)
+	{
+		xflash_rd_data(addr, (uint8_t*)header, sizeof(lang_table_header_t));
+		if ((header->magic != LANG_MAGIC) || (header->signature != signature)) return 0; // end, or of another firmware
+		if (offset) *offset = addr;
+		if (lang-- == 0) return 1;
+		addr += header->size;
+	}
+}
+
+uint8_t lang_get_count()
+{
+	lang_table_header_t header;
+	uint8_t count = 0;
+	while (lang_get_header(count, &header, 0)) count++;
+	return count;
+}
+
+uint16_t lang_get_code(uint8_t lang)
+{
+	lang_table_header_t header;
+	return lang_get_header(lang, &header, 0) ? header.code : LANG_CODE_XX;
+}
+
+#else //XFLASH
+
+//reserved xx kbytes for secondary language table
+const char _SEC_LANG[LANG_SIZE_RESERVED] __attribute__((aligned(SPM_PAGESIZE))) PROGMEM_I2 = "_SEC_LANG";
 
 //lang_table pointer
 lang_table_t* lang_table = 0;
@@ -49,6 +219,18 @@ const char* lang_get_translation(const char* s)
 	return (const char*)((char*)lang_table + ui); //return calculated pointer
 }
 
+static uint8_t lang_check(uint16_t addr)
+{
+	uint16_t sum = 0;
+	uint16_t size = pgm_read_word((uint16_t*)(addr + 4));
+	uint16_t lt_sum = pgm_read_word((uint16_t*)(addr + 8));
+	uint16_t i; for (i = 0; i < size; i++)
+		sum += (uint16_t)pgm_read_byte((uint8_t*)(addr + i)) << ((i & 1)?0:8);
+	sum -= lt_sum; //subtract checksum
+	sum = (sum >> 8) | ((sum & 0xff) << 8); //swap bytes
+	return (sum == lt_sum);
+}
+
 uint8_t lang_select(uint8_t lang)
 {
 	if (lang == LANG_ID_PRI) //primary language
@@ -56,21 +238,6 @@ uint8_t lang_select(uint8_t lang)
 		lang_table = 0;
 		lang_selected = lang;
 	}
-#ifdef XFLASH
-	if (lang_get_code(lang) == lang_get_code(LANG_ID_SEC)) lang = LANG_ID_SEC;
-	if (lang == LANG_ID_SEC) //current secondary language
-	{
-		if (pgm_read_dword(((uint32_t*)_SEC_LANG_TABLE)) == LANG_MAGIC) //magic valid
-		{
-			if (lang_check(_SEC_LANG_TABLE))
-				if (pgm_read_dword(((uint32_t*)(_SEC_LANG_TABLE + 12))) == pgm_read_dword(((uint32_t*)(_PRI_LANG_SIGNATURE)))) //signature valid
-				{
-					lang_table = (lang_table_t*)(_SEC_LANG_TABLE); // set table pointer
-					lang_selected = lang; // set language id
-				}
-		}
-	}
-#else //XFLASH
 	if (lang == LANG_ID_SEC)
 	{
 		uint16_t table = _SEC_LANG_TABLE;
@@ -84,7 +251,6 @@ uint8_t lang_select(uint8_t lang)
 				}
 		}
 	}
-#endif //XFLASH
 	if (lang_selected == lang)
 	{
 		eeprom_update_byte((unsigned char*)EEPROM_LANG, lang_selected);
@@ -93,35 +259,12 @@ uint8_t lang_select(uint8_t lang)
 	return 0;
 }
 
-uint8_t lang_check(uint16_t addr)
-{
-	uint16_t sum = 0;
-	uint16_t size = pgm_read_word((uint16_t*)(addr + 4));
-	uint16_t lt_sum = pgm_read_word((uint16_t*)(addr + 8));
-	uint16_t i; for (i = 0; i < size; i++)
-		sum += (uint16_t)pgm_read_byte((uint8_t*)(addr + i)) << ((i & 1)?0:8);
-	sum -= lt_sum; //subtract checksum
-	sum = (sum >> 8) | ((sum & 0xff) << 8); //swap bytes
-	return (sum == lt_sum);
-}
+uint8_t lang_init(void) { return lang_select(eeprom_read_byte((unsigned char*)EEPROM_LANG)); }
 
 uint8_t lang_get_count()
 {
 	if (pgm_read_dword(((uint32_t*)(_PRI_LANG_SIGNATURE))) == 0xffffffff)
 		return 1; //signature not set - only primary language will be available
-#ifdef XFLASH
-	XFLASH_SPI_ENTER();
-	uint8_t count = 2; //count = 1+n (primary + secondary + all in xflash)
-	uint32_t addr = LANG_OFFSET;
-	lang_table_header_t header; //table header structure
-	while (1)
-	{
-		xflash_rd_data(addr, (uint8_t*)&header, sizeof(lang_table_header_t)); //read table header from xflash
-		if (header.magic != LANG_MAGIC) break; //break if magic not valid
-		addr += header.size; //calc address of next table
-		count++; //inc counter
-	}
-#else //XFLASH
 	uint16_t table = _SEC_LANG_TABLE;
 	uint8_t count = 1; //count = 1 (primary)
 	while (pgm_read_dword(((uint32_t*)table)) == LANG_MAGIC) //magic valid
@@ -129,33 +272,11 @@ uint8_t lang_get_count()
 		table += pgm_read_word((uint16_t*)(table + 4));
 		count++;
 	}
-#endif //XFLASH
 	return count;
 }
 
 uint8_t lang_get_header(uint8_t lang, lang_table_header_t* header, uint32_t* offset)
 {
-	if (lang == LANG_ID_PRI) return 0; //primary lang not supported for this function
-#ifdef XFLASH
-	if (lang == LANG_ID_SEC)
-	{
-		uint16_t ui = _SEC_LANG_TABLE; //table pointer
-		memcpy_P(header, (lang_table_t*)(_SEC_LANG_TABLE), sizeof(lang_table_header_t)); //read table header from progmem
-		if (offset) *offset = ui;
-		return (header->magic == LANG_MAGIC)?1:0; //return 1 if magic valid
-	}
-	XFLASH_SPI_ENTER();
-	uint32_t addr = LANG_OFFSET;
-	lang--;
-	while (1)
-	{
-		xflash_rd_data(addr, (uint8_t*)(header), sizeof(lang_table_header_t)); //read table header from xflash
-		if (header->magic != LANG_MAGIC) break; //break if not valid
-		if (offset) *offset = addr;
-		if (--lang == 0) return 1;
-		addr += header->size; //calc address of next table
-	}
-#else //XFLASH
 	if (lang == LANG_ID_SEC)
 	{
 		uint16_t ui = _SEC_LANG_TABLE; //table pointer
@@ -163,32 +284,12 @@ uint8_t lang_get_header(uint8_t lang, lang_table_header_t* header, uint32_t* off
 		if (offset) *offset = ui;
 		return (header->magic == LANG_MAGIC)?1:0; //return 1 if magic valid
 	}
-#endif //XFLASH
-	return 0;
+	return 0; //primary lang not supported for this function
 }
 
 uint16_t lang_get_code(uint8_t lang)
 {
 	if (lang == LANG_ID_PRI) return LANG_CODE_EN; //primary lang = EN
-#ifdef XFLASH
-	if (lang == LANG_ID_SEC)
-	{
-		uint16_t ui = _SEC_LANG_TABLE; //table pointer
-		if (pgm_read_dword(((uint32_t*)(ui + 0))) != LANG_MAGIC) return LANG_CODE_XX; //magic not valid
-		return pgm_read_word(((uint32_t*)(ui + 10))); //return lang code from progmem
-	}
-	XFLASH_SPI_ENTER();
-	uint32_t addr = LANG_OFFSET;
-	lang_table_header_t header; //table header structure
-	lang--;
-	while (1)
-	{
-		xflash_rd_data(addr, (uint8_t*)&header, sizeof(lang_table_header_t)); //read table header from xflash
-		if (header.magic != LANG_MAGIC) break; //break if not valid
-		if (--lang == 0) return header.code;
-		addr += header.size; //calc address of next table
-	}
-#else //XFLASH
 	uint16_t table = _SEC_LANG_TABLE;
 	uint8_t count = 1; //count = 1 (primary)
 	while (pgm_read_dword((uint32_t*)table) == LANG_MAGIC) //magic valid
@@ -197,9 +298,10 @@ uint16_t lang_get_code(uint8_t lang)
 		table += pgm_read_word((uint16_t*)(table + 4));
 		count++;
 	}
-#endif //XFLASH
 	return LANG_CODE_XX;
 }
+
+#endif //XFLASH
 
 const char* lang_get_name_by_code(uint16_t code)
 {
@@ -258,7 +360,9 @@ const char* lang_get_name_by_code(uint16_t code)
 
 void lang_reset(void)
 {
+#ifndef XFLASH
 	lang_selected = 0;
+#endif //XFLASH (the texts stay in the current language until the restart)
 	eeprom_update_byte((unsigned char*)EEPROM_LANG, LANG_ID_FORCE_SELECTION);
 }
 
@@ -268,7 +372,7 @@ uint8_t lang_is_selected(void)
 	return (lang_eeprom != LANG_ID_FORCE_SELECTION) && (lang_eeprom == lang_selected);
 }
 
-#ifdef DEBUG_SEC_LANG
+#if defined(DEBUG_SEC_LANG) && !defined(XFLASH)
 #include <stdio.h>
 const char* lang_get_sec_lang_str_by_id(uint16_t id)
 {
@@ -306,9 +410,39 @@ uint16_t lang_print_sec_lang()
 #endif //(LANG_MODE == 0)
 
 
-void lang_boot_update_start(uint8_t lang)
+#if (LANG_MODE == 0) || !defined(XFLASH)
+// all texts are in the internal flash
+const char* txt_open(const char* s) { return s; }
+const char* txt_open_full(const char* s) { return s; }
+char txt_rd(const char* p) { return pgm_read_byte(p); }
+uint8_t txt_read(char* d, const char* p, uint8_t n)
 {
-	uint8_t cnt = lang_get_count();
-	if ((lang < 2) || (lang > cnt)) return; //only languages from xflash can be selected
-	bootapp_reboot_user0(lang << 3);
+	strncpy_P(d, p, n);
+	d[n] = 0;
+	return strlen(d);
+}
+#endif
+
+uint8_t txt_get(char* d, const char* s, uint8_t n) { return txt_read(d, txt_open(s), n); }
+
+uint8_t txt_len(const char* s)
+{
+	char b[TXT_LEN + 1];
+	return txt_get(b, s, TXT_LEN);
+}
+
+void txt_cpy(char* d, const char* s, uint8_t n)
+{
+	char b[TXT_LEN + 1];
+	txt_get(b, s, TXT_LEN);
+	strncpy(d, b, n);
+}
+
+const char* txt_ram(const char* s)
+{
+	static char buf[4][TXT_LEN + 1];
+	static uint8_t k;
+	k = (k + 1) & 3;
+	txt_get(buf[k], s, TXT_LEN);
+	return buf[k];
 }

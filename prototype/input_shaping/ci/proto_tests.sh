@@ -92,13 +92,24 @@ for p in ring ringxy square circle fast; do
     done
   done
 done
+# M572 W made wider (5 -> 20 ticks) while flags of advanced E older than the narrow window are still
+# in the delay line: the new window must not count them (net E exact, advance back to 0; before the
+# fix the advance never returned to 0 and the run did not end)
+make -s out/sim_pawiden >/dev/null
+for at in 1 30; do
+  FTS_PA_K=500 FTS_PA_HALF_AT=5,$at,20 timeout 30 ./out/sim_pawiden 2 57 2 40.4 out/pawiden_$at.csv 2> out/pawiden_$at.err
+  grep -q "step counts exact" out/pawiden_$at.err || { echo "FAIL pressure advance, M572 W wider (from tick $at)"; fail=1; }
+done
+./out/sim_pawiden 2 57 2 40.4 out/pawiden_k0.csv 2>/dev/null
+w=$(python3 host/pa_check.py out/pawiden_k0.csv out/pawiden_30.csv 500 20) || { echo "FAIL pressure advance net E, M572 W wider"; fail=1; }
+echo "== pawiden, M572 W 0.01 -> 0.04 mid-path: $w"
 for p in ringxy square circle; do
   host=ok
   ./out/sim_$p 2 57 2 40.4 out/${p}_host_2.csv 2>/dev/null
   FTS_PA_K=500 ./out/sim_$p 2 57 2 40.4 out/${p}_hostpa.csv 2> out/${p}_hostpa.err
   grep -q "step counts exact" out/${p}_hostpa.err || { echo "FAIL host $p pressure advance"; host=FAIL; fail=1; }
   lead=$(python3 host/pa_check.py out/${p}_host_2.csv out/${p}_hostpa.csv 500) || { echo "FAIL pressure advance net E $p"; fail=1; }
-  # the same with the taps fts_init() leaves (no shaper stored): still averaged over 40 ms
+  # the same with the taps fts_init() leaves (no shaper stored): still averaged with the 40 ms triangle
   ./out/sim_$p 0 0 0 0 out/${p}_boot.csv 2>/dev/null
   FTS_BOOT_TAPS=1 FTS_PA_K=500 ./out/sim_$p 0 0 0 0 out/${p}_bootpa.csv 2>/dev/null
   boot=$(python3 host/pa_check.py out/${p}_boot.csv out/${p}_bootpa.csv 500) || { echo "FAIL pressure advance net E $p, boot taps"; fail=1; }
@@ -106,7 +117,7 @@ for p in ringxy square circle; do
   bmax=$(echo "$boot" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
   python3 -c "import sys; sys.exit(0 if float('${bmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p, boot taps"; fail=1; }
   echo "== $p, pressure advance: $lead"
-  # limit: 4 steps from K x averaged speed (measured up to 2.75: whole steps, half a tick of window)
+  # limit: 4 steps from K x averaged speed (measured up to 1.25 with the triangle: whole steps)
   dmax=$(echo "$lead" | sed -n 's/.*rms [0-9.]*, max \([0-9.]*\) steps/\1/p')
   python3 -c "import sys; sys.exit(0 if float('${dmax:-99}') <= 4 else 1)" || { echo "FAIL pressure advance lead $p"; fail=1; }
   for opt in "" "-DFTS_FINE -Wno-maybe-uninitialized"; do
@@ -309,6 +320,13 @@ bf=$(../bedfit/run.sh 2>&1) || fail=1
 bf=$(echo "$bf" | grep -v Loaded)
 echo "== bed calibration fit"; echo "$bf"
 echo "" >> "$sum"; echo "Bed calibration fit: $(echo "$bf" | grep '^bed fit:' | head -1)" >> "$sum"
+
+# 16. MMU protocol (Firmware/mmu2_protocol*.cpp) on the PC against a simulated MMU: on a clean line
+#     the same requests, states and log as firmware 3.14, on a disturbed line no memory error, a
+#     damaged reply isn't taken as "accepted" (prototype/mmu2/run.sh).
+mm=$(../mmu2/run.sh 2>&1) || fail=1
+echo "== MMU protocol"; echo "$mm"
+echo "" >> "$sum"; echo "MMU protocol: $(echo "$mm" | tail -1)" >> "$sum"
 
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

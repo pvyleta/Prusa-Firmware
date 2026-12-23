@@ -14,15 +14,20 @@ extruder gets an extra offset of K times its speed, worked out in the generator.
   your slicer carry over. The Tune menu works as in stock.
 - `M572 S<k>` (the syntax of Klipper and Prusa's 32-bit printers) sets the same K, so the values in
   PrusaSlicer's MK3.5 filament profiles (same extruder and hotend, e.g. PLA 0.035, PETG 0.052) carry over too.
-  Prusa's Buddy firmware (MK3.5, MK4) averages the speed with a triangle over 40 ms (Klipper's
-  smooth time, `M572 W`); this firmware uses a flat 40 ms average. The advance at a steady speed is the
-  same; corners are smoothed a little more here. `M572 W` and `D` are ignored.
+  The speed is averaged as in Prusa's Buddy firmware (MK3.5, MK4) and Klipper: with a triangle
+  (Bartlett window) 40 ms wide, so the advance follows corners as Buddy's does. `M572 W<s>` sets that
+  width (smooth time), 0 to 0.04 s (more is taken as 0.04: the delay line's limit), RAM only. `M572 D`
+  is ignored.
 - It applies to the same moves as stock: extruding XY moves, not retracts or Z hops.
-- The speed is averaged over 40 ms (Klipper's default smooth time). So every axis is delayed by at least
-  20 ms on the new stepper, also without a shaper.
+- The window is centred on the extruder's own timing, so every axis is delayed by at least 20 ms on the
+  new stepper, also without a shaper.
 - Once the extruder stops, the advance is back to exactly zero: net extrusion never changes.
 - K is capped at 1 s; the advance moves at most 20 steps per ms.
-- With `M593 S0` the stock stepper and stock Linear Advance 1.5 are used again.
+- `Shaper` off (`M960 S0`) turns off only the shaping: pressure advance keeps working. Builds with
+  `FTS_STEPPER` no longer contain stock Linear Advance.
+- K values of the first Linear Advance version (`M900 K30`, 10 and up) are refused. PrusaSlicer's MK3S
+  filament profiles send the 1.5 value first and the old one after it, so the right one is used. A file
+  with only the old value keeps the K that was set last (0 after a restart).
 
 In the MK404 simulator with K 0.05 and MZV, a print made the same net extruder steps as stock, with a
 lead of 35 steps where stock LA 1.5 leads by 33. Not yet tried on a printer.

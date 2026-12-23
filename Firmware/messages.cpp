@@ -8,6 +8,14 @@
 #include "lcd.h"
 
 //internationalized messages
+// PROGMEM_I1: on printers with external flash the English text is in the English language catalog only.
+// PROGMEM_IB: the English text is (also) built in. Only for the texts of the language selection, which must work
+// without a catalog, and for texts printed to the serial line in English (_O).
+#ifdef MMU_SUPPORT_DISABLED
+#define PROGMEM_IM PROGMEM_I1
+#else
+#define PROGMEM_IM PROGMEM_IB // also in the MMU progress log on the serial line
+#endif
 const char MSG_ALWAYS[] PROGMEM_I1 = ISTR("Always"); ////MSG_ALWAYS c=6
 const char MSG_AUTO_HOME[] PROGMEM_I1 = ISTR("Auto home"); ////MSG_AUTO_HOME c=18
 const char MSG_BABYSTEP_Z[] PROGMEM_I1 = ISTR("Live adjust Z"); ////MSG_BABYSTEP_Z c=18
@@ -24,7 +32,6 @@ const char MSG_CALIBRATE_Z_AUTO[] PROGMEM_I1 = ISTR("Calibrating Z"); ////MSG_CA
 const char MSG_CARD_MENU[] PROGMEM_I1 = ISTR("Print from SD"); ////MSG_CARD_MENU c=18
 const char MSG_CHECKING_X[] PROGMEM_I1 = ISTR("Checking X axis"); ////MSG_CHECKING_X c=20
 const char MSG_CHECKING_Y[] PROGMEM_I1 = ISTR("Checking Y axis"); ////MSG_CHECKING_Y c=20
-const char MSG_COMMUNITY_MADE[] PROGMEM_I1 = ISTR("Community made"); ////MSG_COMMUNITY_MADE c=18
 const char MSG_CONFIRM_NOZZLE_CLEAN[] PROGMEM_I1 = ISTR("Please clean the nozzle for calibration. Click when done."); ////MSG_CONFIRM_NOZZLE_CLEAN c=20 r=8
 const char MSG_COOLDOWN[] PROGMEM_I1 = ISTR("Cooldown"); ////MSG_COOLDOWN c=18
 const char MSG_CRASH[] PROGMEM_I1 = ISTR("Crash"); ////MSG_CRASH c=7
@@ -42,7 +49,7 @@ const char MSG_FILAMENT_CLEAN[] PROGMEM_I1 = ISTR("Filament extruding & with cor
 const char MSG_FILAMENT_LOADED[] PROGMEM_I1 = ISTR("Is filament loaded?"); ////MSG_FILAMENT_LOADED c=20 r=3
 const char MSG_FILAMENTCHANGE[] PROGMEM_I1 = ISTR("Change filament"); ////MSG_FILAMENTCHANGE c=18
 const char MSG_FIND_BED_OFFSET_AND_SKEW_LINE1[] PROGMEM_I1 = ISTR("Searching bed calibration point"); ////MSG_FIND_BED_OFFSET_AND_SKEW_LINE1 c=20 r=3
-const char MSG_FINISHING_MOVEMENTS[] PROGMEM_I1 = ISTR("Finishing movements"); ////MSG_FINISHING_MOVEMENTS c=20
+const char MSG_FINISHING_MOVEMENTS[] PROGMEM_IM = ISTR("Finishing movements"); ////MSG_FINISHING_MOVEMENTS c=20
 const char MSG_FOLLOW_CALIBRATION_FLOW[] PROGMEM_I1 = ISTR("Printer has not been calibrated yet. Please follow the manual, chapter First steps, section Calibration flow."); ////MSG_FOLLOW_CALIBRATION_FLOW c=20 r=8
 const char MSG_FOLLOW_Z_CALIBRATION_FLOW[] PROGMEM_I1 = ISTR("There is still a need to make Z calibration. Please follow the manual, chapter First steps, section Calibration flow."); ////MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 const char MSG_FSENSOR_RUNOUT[] PROGMEM_I1 = ISTR("F. runout"); ////MSG_FSENSOR_RUNOUT c=13
@@ -59,7 +66,7 @@ const char MSG_LAST_PRINT_FAILURES[] PROGMEM_I1 = ISTR("Last print failures"); /
 const char MSG_PRELOAD_TO_MMU[] PROGMEM_I1 = ISTR("Preload to MMU"); ////MSG_PRELOAD_TO_MMU c=17
 const char MSG_LOAD_FILAMENT[] PROGMEM_I1 = ISTR("Load filament"); ////MSG_LOAD_FILAMENT c=16
 const char MSG_LOADING_TEST[] PROGMEM_I1 = ISTR("Loading Test"); ////MSG_LOADING_TEST c=18
-const char MSG_LOADING_FILAMENT[] PROGMEM_I1 = ISTR("Loading filament"); ////MSG_LOADING_FILAMENT c=20
+const char MSG_LOADING_FILAMENT[] PROGMEM_IM = ISTR("Loading filament"); ////MSG_LOADING_FILAMENT c=20
 const char MSG_TESTING_FILAMENT[] PROGMEM_I1 = ISTR("Testing filament"); ////MSG_TESTING_FILAMENT c=20
 const char MSG_EJECT_FROM_MMU[] PROGMEM_I1 = ISTR("Eject from MMU"); ////MSG_EJECT_FROM_MMU c=16
 const char MSG_CUT_FILAMENT[] PROGMEM_I1 = ISTR("Cut filament"); ////MSG_CUT_FILAMENT c=16
@@ -72,7 +79,7 @@ const char MSG_CALIBRATION[] PROGMEM_I1 = ISTR("Calibration"); ////MSG_CALIBRATI
 const char MSG_MMU_FAILS[] PROGMEM_I1 = ISTR("MMU fails"); ////MSG_MMU_FAILS c=15
 const char MSG_MMU_LOAD_FAILS[] PROGMEM_I1 = ISTR("MMU load fails"); ////MSG_MMU_LOAD_FAILS c=15
 const char MSG_MMU_POWER_FAILS[] PROGMEM_I1 = ISTR("MMU power fails"); ////MSG_MMU_POWER_FAILS c=15
-const char MSG_NO[] PROGMEM_I1 = ISTR("No"); ////MSG_NO c=4
+const char MSG_NO[] PROGMEM_IB = ISTR("No"); ////MSG_NO c=4
 const char MSG_NOZZLE[] PROGMEM_I1 = ISTR("Nozzle"); ////MSG_NOZZLE c=10
 const char MSG_PAPER[] PROGMEM_I1 = ISTR("Place a sheet of paper under the nozzle during the calibration of first 4 points. If the nozzle catches the paper, power off the printer immediately."); ////MSG_PAPER c=20 r=8
 const char MSG_PAUSE_PRINT[] PROGMEM_I1 = ISTR("Pause print");////MSG_PAUSE_PRINT c=18
@@ -111,18 +118,18 @@ const char MSG_HOSTPRINT[] PROGMEM_I1 = ISTR("Print from host"); ////MSG_HOSTPRI
 #ifdef HOST_SHUTDOWN
 const char MSG_SHUTDOWN_HOST[] PROGMEM_I1 = ISTR("Shutdown host"); ////MSG_SHUTDOWN_HOST c=18
 #endif //HOST_SHUTOWN
-const char MSG_SELECT_LANGUAGE[] PROGMEM_I1 = ISTR("Select language"); ////MSG_SELECT_LANGUAGE c=18
+const char MSG_SELECT_LANGUAGE[] PROGMEM_IB = ISTR("Select language"); ////MSG_SELECT_LANGUAGE c=18
 const char MSG_SORTING_FILES[] PROGMEM_I1 = ISTR("Sorting files"); ////MSG_SORTING_FILES c=20
 const char MSG_TOTAL[] PROGMEM_I1 = ISTR("Total"); ////MSG_TOTAL c=6
 const char MSG_MATERIAL_CHANGES[] PROGMEM_I1 = ISTR("Material changes"); ////MSG_MATERIAL_CHANGES c=18
 const char MSG_TOTAL_FAILURES[] PROGMEM_I1 = ISTR("Total failures"); ////MSG_TOTAL_FAILURES c=20
 const char MSG_HW_SETUP[] PROGMEM_I1 = ISTR("HW Setup"); ////MSG_HW_SETUP c=18
 const char MSG_TUNE[] PROGMEM_I1 =ISTR("Tune"); ////MSG_TUNE c=8
-const char MSG_MODE[] PROGMEM_I1 = ISTR("Mode"); ////MSG_MODE c=6
+const char MSG_MODE[] PROGMEM_IB = ISTR("Mode"); ////MSG_MODE c=6
 const char MSG_HIGH_POWER[] PROGMEM_I1 = ISTR("High power"); ////MSG_HIGH_POWER c=10
 const char MSG_AUTO_POWER[] PROGMEM_I1 = ISTR("Auto power"); ////MSG_AUTO_POWER c=10
-const char MSG_SILENT[] PROGMEM_I1 = ISTR("Silent"); ////MSG_SILENT c=7
-const char MSG_NORMAL[] PROGMEM_I1 = ISTR("Normal"); ////MSG_NORMAL c=7
+const char MSG_SILENT[] PROGMEM_IB = ISTR("Silent"); ////MSG_SILENT c=7
+const char MSG_NORMAL[] PROGMEM_IB = ISTR("Normal"); ////MSG_NORMAL c=7
 const char MSG_STEALTH[] PROGMEM_I1 = ISTR("Stealth"); ////MSG_STEALTH c=7
 const char MSG_STEEL_SHEET_CHECK[] PROGMEM_I1 = ISTR("Is steel sheet on heatbed?"); ////MSG_STEEL_SHEET_CHECK c=20 r=3
 const char MSG_Z_CALIBRATION_PROMPT[] PROGMEM_I1 = ISTR("Z calibration recommended. Run it now?"); ////MSG_Z_CALIBRATION_PROMPT c=20 r=3
@@ -131,7 +138,7 @@ const char MSG_STOPPED[] PROGMEM_I1 = ISTR("STOPPED."); ////MSG_STOPPED c=20
 const char MSG_PINDA_CALIBRATION[] PROGMEM_I1 = ISTR("PINDA cal."); ////MSG_PINDA_CALIBRATION c=13
 const char MSG_PINDA_CALIBRATION_DONE[] PROGMEM_I1 = ISTR("PINDA calibration is finished and active. It can be disabled in menu Settings->PINDA cal."); ////MSG_PINDA_CALIBRATION_DONE c=20 r=8
 const char MSG_UNLOAD_FILAMENT[] PROGMEM_I1 = ISTR("Unload filament"); ////MSG_UNLOAD_FILAMENT c=18
-const char MSG_UNLOADING_FILAMENT[] PROGMEM_I1 = ISTR("Unloading filament"); ////MSG_UNLOADING_FILAMENT c=20
+const char MSG_UNLOADING_FILAMENT[] PROGMEM_IM = ISTR("Unloading filament"); ////MSG_UNLOADING_FILAMENT c=20
 const char MSG_INFO_SCREEN[] PROGMEM_I1 = ISTR("Info screen"); ////MSG_INFO_SCREEN c=18
 const char MSG_WIZARD_CALIBRATION_FAILED[] PROGMEM_I1 = ISTR("Please check our handbook and fix the problem. Then resume the Wizard by rebooting the printer."); ////MSG_WIZARD_CALIBRATION_FAILED c=20 r=8
 const char MSG_WIZARD_DONE[] PROGMEM_I1 = ISTR("All is done. Happy printing!"); ////MSG_WIZARD_DONE c=20 r=3
@@ -139,11 +146,11 @@ const char MSG_WIZARD_HEATING[] PROGMEM_I1 = ISTR("Preheating nozzle. Please wai
 const char MSG_WIZARD_QUIT[] PROGMEM_I1 = ISTR("You can always resume the Wizard from Calibration -> Wizard."); ////MSG_WIZARD_QUIT c=20 r=8
 const char MSG_WIZARD_WELCOME[] PROGMEM_I1 = ISTR("Hi, I am your Original Prusa i3 printer. Would you like me to guide you through the setup process?"); ////MSG_WIZARD_WELCOME c=20 r=7
 const char MSG_WIZARD_WELCOME_SHIPPING[] PROGMEM_I1 = ISTR("Hi, I am your Original Prusa i3 printer. I will guide you through a short setup process, in which the Z-axis will be calibrated. Then, you will be ready to print."); ////MSG_WIZARD_WELCOME_SHIPPING c=20 r=12
-const char MSG_YES[] PROGMEM_I1 = ISTR("Yes"); ////MSG_YES c=4
+const char MSG_YES[] PROGMEM_IB = ISTR("Yes"); ////MSG_YES c=4
 const char MSG_V2_CALIBRATION[] PROGMEM_I1 = ISTR("First layer cal."); ////MSG_V2_CALIBRATION c=18
-const char MSG_OFF[] PROGMEM_I1 = ISTR("Off"); ////MSG_OFF c=3
-const char MSG_ON[] PROGMEM_I1 = ISTR("On"); ////MSG_ON c=3
-const char MSG_NA[] PROGMEM_I1 = ISTR("N/A"); ////MSG_NA c=3
+const char MSG_OFF[] PROGMEM_IB = ISTR("Off"); ////MSG_OFF c=3
+const char MSG_ON[] PROGMEM_IB = ISTR("On"); ////MSG_ON c=3
+const char MSG_NA[] PROGMEM_IB = ISTR("N/A"); ////MSG_NA c=3
 const char MSG_CUTTER[] PROGMEM_I1 = ISTR("Cutter"); ////MSG_CUTTER c=9
 const char MSG_NONE[] PROGMEM_I1 = ISTR("None"); ////MSG_NONE c=8
 const char MSG_WARN[] PROGMEM_I1 = ISTR("Warn"); ////MSG_WARN c=8
@@ -256,10 +263,10 @@ extern const char MSG_NOT_COLOR [] PROGMEM_I1 = ISTR("Color not correct"); ////M
 #ifndef REMOVE_AUTOLOAD_FILAMENT_MENU_ENTRY
 extern const char MSG_AUTOLOADING_ENABLED [] PROGMEM_I1 = ISTR("Autoloading filament is active, just press the knob and insert filament..."); ////MSG_AUTOLOADING_ENABLED c=20 r=4
 #endif //REMOVE_AUTOLOAD_FILAMENT_MENU_ENTRY
-extern const char MSG_FILAMENT_USED [] PROGMEM_I1 = ISTR("Filament used"); ////MSG_FILAMENT_USED c=19
-extern const char MSG_PRINT_TIME [] PROGMEM_I1 = ISTR("Print time"); ////MSG_PRINT_TIME c=19
-extern const char MSG_TOTAL_FILAMENT [] PROGMEM_I1 = ISTR("Total filament"); ////MSG_TOTAL_FILAMENT c=19
-extern const char MSG_TOTAL_PRINT_TIME [] PROGMEM_I1 = ISTR("Total print time"); ////MSG_TOTAL_PRINT_TIME c=19
+extern const char MSG_FILAMENT_USED [] PROGMEM_IB = ISTR("Filament used"); ////MSG_FILAMENT_USED c=19
+extern const char MSG_PRINT_TIME [] PROGMEM_IB = ISTR("Print time"); ////MSG_PRINT_TIME c=19
+extern const char MSG_TOTAL_FILAMENT [] PROGMEM_IB = ISTR("Total filament"); ////MSG_TOTAL_FILAMENT c=19
+extern const char MSG_TOTAL_PRINT_TIME [] PROGMEM_IB = ISTR("Total print time"); ////MSG_TOTAL_PRINT_TIME c=19
 extern const char MSG_Y_DIST_FROM_MIN [] PROGMEM_I1 = ISTR("Y distance from min"); ////MSG_Y_DIST_FROM_MIN c=20
 extern const char MSG_LEFT [] PROGMEM_I1 = ISTR("Left"); ////MSG_LEFT c=10
 extern const char MSG_RIGHT [] PROGMEM_I1 = ISTR("Right"); ////MSG_RIGHT c=10
@@ -293,7 +300,6 @@ extern const char MSG_MOVE_Z [] PROGMEM_I1 = ISTR("Move Z"); ////MSG_MOVE_Z c=18
 extern const char MSG_CRASH_DET_ONLY_IN_NORMAL [] PROGMEM_I1 = ISTR("Crash detection can\nbe turned on only in\nNormal mode"); ////MSG_CRASH_DET_ONLY_IN_NORMAL c=20 r=4
 extern const char MSG_CRASH_DET_STEALTH_FORCE_OFF [] PROGMEM_I1 = ISTR("WARNING:\nCrash detection\ndisabled in\nStealth mode"); ////MSG_CRASH_DET_STEALTH_FORCE_OFF c=20 r=4
 extern const char MSG_MODE_CHANGE_IN_PROGRESS [] PROGMEM_I1 = ISTR("Mode change in progress..."); ////MSG_MODE_CHANGE_IN_PROGRESS c=20 r=3
-extern const char MSG_COPY_SEL_LANG [] PROGMEM_I1 = ISTR("Copy selected language?"); ////MSG_COPY_SEL_LANG c=20 r=3
 extern const char MSG_SHEET_OFFSET [] PROGMEM_I1 = ISTR("Sheet %.7s\nZ offset: %+1.3fmm\n%cContinue\n%cReset"); ////MSG_SHEET_OFFSET c=20 r=4
 extern const char MSG_PLEASE_LOAD_PLA [] PROGMEM_I1 = ISTR("Please load filament first."); ////MSG_PLEASE_LOAD_PLA c=20 r=4
 extern const char MSG_WIZARD_RERUN [] PROGMEM_I1 = ISTR("Running Wizard will delete current calibration results and start from the beginning."); ////MSG_WIZARD_RERUN c=20 r=7
@@ -333,6 +339,35 @@ extern const char MSG_X_CHOPPER_CFG [] PROGMEM_I1 = ISTR("X chopper cfg"); ////M
 extern const char MSG_Y_CHOPPER_CFG [] PROGMEM_I1 = ISTR("Y chopper cfg"); ////MSG_Y_CHOPPER_CFG c=18
 extern const char MSG_Z_CHOPPER_CFG [] PROGMEM_I1 = ISTR("Z chopper cfg"); ////MSG_Z_CHOPPER_CFG c=18
 extern const char MSG_E_CHOPPER_CFG [] PROGMEM_I1 = ISTR("E chopper cfg"); ////MSG_E_CHOPPER_CFG c=18
+extern const char MSG_X_STEPPER [] PROGMEM_I1 = ISTR("X stepper"); ////MSG_X_STEPPER c=11
+extern const char MSG_Y_STEPPER [] PROGMEM_I1 = ISTR("Y stepper"); ////MSG_Y_STEPPER c=11
+extern const char MSG_Z_STEPPER [] PROGMEM_I1 = ISTR("Z stepper"); ////MSG_Z_STEPPER c=11
+extern const char MSG_E_STEPPER [] PROGMEM_I1 = ISTR("E stepper"); ////MSG_E_STEPPER c=11
+#ifdef FTS_STEPPER
+extern const char MSG_INPUT_SHAPING [] PROGMEM_I1 = ISTR("Input shaping"); ////MSG_INPUT_SHAPING c=18
+extern const char MSG_SHAPER [] PROGMEM_I1 = ISTR("Shaper"); ////MSG_SHAPER c=13
+extern const char MSG_SHAPER_TYPE [] PROGMEM_I1 = ISTR("Type"); ////MSG_SHAPER_TYPE c=8
+extern const char MSG_CANCEL_OBJECT [] PROGMEM_I1 = ISTR("Cancel object"); ////MSG_CANCEL_OBJECT c=18
+extern const char MSG_OBJECT [] PROGMEM_I1 = ISTR("Object"); ////MSG_OBJECT c=6
+extern const char MSG_OBJECT_SKIP [] PROGMEM_I1 = ISTR("Skip"); ////MSG_OBJECT_SKIP c=7
+extern const char MSG_OBJECT_PRINT [] PROGMEM_I1 = ISTR("Print"); ////MSG_OBJECT_PRINT c=7
+#ifdef FTS_HARMONICS
+extern const char MSG_TONE_CANCEL [] PROGMEM_I1 = ISTR("Tone cancel"); ////MSG_TONE_CANCEL c=13
+#endif //FTS_HARMONICS
+#ifdef FTS_EXCITE
+extern const char MSG_RES_CALIBRATE [] PROGMEM_I1 = ISTR("Calibrate"); ////MSG_RES_CALIBRATE c=18
+extern const char MSG_RES_CALIBRATE_X [] PROGMEM_I1 = ISTR("Calibrate X"); ////MSG_RES_CALIBRATE_X c=18
+extern const char MSG_RES_CALIBRATE_Y [] PROGMEM_I1 = ISTR("Calibrate Y"); ////MSG_RES_CALIBRATE_Y c=18
+extern const char MSG_SENSOR_WEIGHT_ON_BED [] PROGMEM_I1 = ISTR("Sensor and weight on bed"); ////MSG_SENSOR_WEIGHT_ON_BED c=20 r=3
+extern const char MSG_SENSOR_ON_EXTRUDER [] PROGMEM_I1 = ISTR("Sensor on extruder"); ////MSG_SENSOR_ON_EXTRUDER c=20 r=3
+extern const char MSG_SENSOR_ON_BED [] PROGMEM_I1 = ISTR("Sensor on bed"); ////MSG_SENSOR_ON_BED c=20 r=3
+extern const char MSG_SENSOR_NOT_FOUND [] PROGMEM_I1 = ISTR("Sensor not found. Try again?"); ////MSG_SENSOR_NOT_FOUND c=20 r=3
+extern const char MSG_RES_FAILED [] PROGMEM_I1 = ISTR("Failed, see serial log"); ////MSG_RES_FAILED c=20 r=3
+extern const char MSG_BED_CARRIAGE [] PROGMEM_I1 = ISTR("Carriage"); ////MSG_BED_CARRIAGE c=12
+extern const char MSG_SAVE [] PROGMEM_I1 = ISTR("Save?"); ////MSG_SAVE c=12
+extern const char MSG_RES_CHECK_BELTS [] PROGMEM_I1 = ISTR("Not 35-70 Hz, belts?"); ////MSG_RES_CHECK_BELTS c=20
+#endif //FTS_EXCITE
+#endif //FTS_STEPPER
 extern const char MSG_CHECKS [] PROGMEM_I1 = ISTR("Checks"); ////MSG_CHECKS c=18
 extern const char MSG_TEMPERATURE [] PROGMEM_I1 = ISTR("Temperature"); ////MSG_TEMPERATURE c=18
 extern const char MSG_MOVE_AXIS [] PROGMEM_I1 = ISTR("Move axis"); ////MSG_MOVE_AXIS c=18
@@ -389,6 +424,7 @@ extern const char MSG_SELFTEST_CHECK_ALLCORRECT [] PROGMEM_I1 = ISTR("All correc
 extern const char MSG_CALIBRATING_HOME [] PROGMEM_I1 = ISTR("Calibrating home"); ////MSG_CALIBRATING_HOME c=20
 extern const char MSG_CHECKING_FILE [] PROGMEM_I1 = ISTR("Checking file"); ////MSG_CHECKING_FILE c=17
 extern const char MSG_FILE_INCOMPLETE [] PROGMEM_I1 = ISTR("File incomplete."); ////MSG_FILE_INCOMPLETE c=20 r=3
+extern const char MSG_BGCODE_UNSUPPORTED [] PROGMEM_I1 = ISTR("Binary G-code is not supported. Turn it off in the slicer."); ////MSG_BGCODE_UNSUPPORTED c=20 r=4
 extern const char MSG_SD_REMOVED [] PROGMEM_I1 = ISTR("Card removed"); ////MSG_SD_REMOVED c=20
 extern const char MSG_NEW_FIRMWARE_AVAILABLE [] PROGMEM_I1 = ISTR("New firmware version available:"); ////MSG_NEW_FIRMWARE_AVAILABLE c=20 r=2
 extern const char MSG_NEW_FIRMWARE_PLEASE_UPGRADE [] PROGMEM_I1 = ISTR("Please upgrade."); ////MSG_NEW_FIRMWARE_PLEASE_UPGRADE c=20

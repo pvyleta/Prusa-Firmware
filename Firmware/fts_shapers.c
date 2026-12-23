@@ -62,7 +62,7 @@ static float centroid(const pulses_t *p)
 // Place the pulses on the 1 ms grid. A pulse between two ticks is split linearly between them
 // (a first-order fractional delay). Weights are rounded so that they sum to exactly 256, which
 // is what makes the shaper lossless in steps. Delays must stay below lim.
-// Only the ticks that get a weight are kept (at most two per pulse), which keeps M593 off the
+// Only the ticks that get a weight are kept (at most two per pulse), which keeps M960 off the
 // stack: a full table of FTS_HIST weights took about 400 B.
 static uint8_t quantise(const pulses_t *p, float shift, uint8_t lim, fts_taps_t *out)
 {

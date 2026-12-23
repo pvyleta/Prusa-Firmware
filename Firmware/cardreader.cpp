@@ -122,7 +122,9 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 			}
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
-				if (!filenameIsDir && (p.name[8] != 'G' || p.name[9] == '~')) continue;
+				// The SD menu also lists binary G-code (.bgcode, 8.3 extension BGC), which it refuses with a message.
+				const bool isBgcode = lsAction != LS_SerialPrint && p.name[8] == 'B' && p.name[9] == 'G' && p.name[10] == 'C';
+				if (!filenameIsDir && !isBgcode && (p.name[8] != 'G' || p.name[9] == '~')) continue;
 				crmodDate = p.lastWriteDate;
 				crmodTime = p.lastWriteTime;
 				// There are scenarios when simple modification time is not enough (on MS Windows)
@@ -903,7 +905,7 @@ void CardReader::presort(bool quiet) {
 		// If you use folders to organize, 20 may be enough
 		if (fileCnt > SDSORT_LIMIT) {
 			if ((sdSort != SD_SORT_NONE) && !farm_mode && !quiet) {
-				lcd_show_fullscreen_message_and_wait_P(_T(MSG_FILE_CNT));
+				lcd_show_fullscreen_message_and_wait_P(_TX(MSG_FILE_CNT));
 			}
 			fileCnt = SDSORT_LIMIT;
 		}

@@ -34,10 +34,10 @@ bool planner_any_moves();
 float stepper_get_machine_position_E_mm();
 float planner_get_current_position_E();
 void planner_set_current_position_E(float e);
-pos3d planner_current_position();
+void planner_current_position(pos3d &pos);
 
-void motion_do_blocking_move_to_xy(float rx, float ry, float feedRate_mm_s);
-void motion_do_blocking_move_to_z(float z, float feedRate_mm_s);
+void motion_do_blocking_move_to_xy(const pos3d &pos, float feedRate_mm_s);
+void motion_do_blocking_move_to_z(const pos3d &pos, float feedRate_mm_s);
 
 void nozzle_park();
 

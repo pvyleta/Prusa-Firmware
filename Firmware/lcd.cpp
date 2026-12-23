@@ -1,6 +1,7 @@
 //menu.cpp
 
 #include "lcd.h"
+#include "language.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <avr/pgmspace.h>
@@ -341,15 +342,39 @@ int lcd_putc_at(uint8_t c, uint8_t r, char ch)
 	return fputc(ch, lcdout);
 }
 
+static int txt_puts(const char* s)
+{
+	s = txt_open(s);
+	char b[TXT_LEN + 1];
+	uint8_t n;
+	do {
+		n = txt_read(b, s, TXT_LEN);
+		fputs(b, lcdout);
+		s += TXT_LEN;
+	} while (n == TXT_LEN);
+	return 0;
+}
+
 int lcd_puts_P(const char* str)
 {
-	return fputs_P(str, lcdout);
+	return txt_puts(str);
 }
 
 int lcd_puts_at_P(uint8_t c, uint8_t r, const char* str)
 {
 	lcd_set_cursor(c, r);
-	return fputs_P(str, lcdout);
+	return txt_puts(str);
+}
+
+int lcd_printf_T(const char* s, ...)
+{
+	char fmt[TXT_FMT_LEN + 1];
+	txt_get(fmt, s, TXT_FMT_LEN);
+	va_list args;
+	va_start(args, s);
+	int ret = vfprintf(lcdout, fmt, args);
+	va_end(args);
+	return ret;
 }
 
 int lcd_printf_P(const char* format, ...)
@@ -384,8 +409,11 @@ uint8_t lcd_print_pad(const char* s, uint8_t len)
 
 uint8_t lcd_print_pad_P(const char* s, uint8_t len)
 {
-    while (len && pgm_read_byte(s)) {
-        lcd_write(pgm_read_byte(s++));
+    char b[TXT_LEN + 1];
+    txt_get(b, s, TXT_LEN);
+    s = b;
+    while (len && *s) {
+        lcd_write(*(s++));
         --len;
     }
     lcd_space(len);

@@ -111,13 +111,16 @@ build has the same size and the same functions as before (only the link order ch
   hand over only when the motors stand still (the pipeline has to run empty first).
 - `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
   `count_position` stays exact.
-- `M593 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
-  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` sends print moves to the stock interrupt again. `M500`
+- `M960 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
+  4 EI, 5 2HUMP_EI, 6 3HUMP_EI). `S0` turns the shaping off and keeps the type and frequencies;
+  print moves stay on the time-sliced path, with pressure advance. `M500`
   stores the settings in EEPROM (also the Settings menu); X and Y take 0 (none) or 5 to 500 Hz.
+- These builds have no linear advance in the stock interrupt (`LA_STOCK`) and no conversion of LA 1.0
+  K values (`LA_NOCOMPAT`).
 - Linear advance (`M900 K`, the LCD Tune menu, power panic resume) becomes pressure advance in
   the generator, the way Klipper does it: E gets an extra offset of K times its speed, with
   the same K and on the same blocks as stock LA 1.5 (planner `use_advance_lead`: extruding XY
-  moves, no retracts, no Z hops). The speed is averaged over 40 ms (`FTS_PA_HALF`, Klipper's
+  moves, no retracts, no Z hops). The speed is averaged with a 40 ms triangle (`FTS_PA_HALF` each side, `M572 W`, Buddy and Klipper's
   default smooth time) centred on the delay of E, so every axis is delayed by at least 20 ms
   (also without a shaper). The averaged speed is a running sum over the delay line, so the
   advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
@@ -145,7 +148,7 @@ waits for every `ok`, and traces the step and dir pins of the four drivers;
 export MK404=/path/to/MK404
 cd mk404
 ./run.sh stock_print ../../../build/build_gen/MK3S/MK3S_ENGLISH.hex tests/print.gcode
-./run.sh fts_print   <FTS build>/build_gen/MK3S/MK3S_ENGLISH.hex    tests/print.gcode "M593 T2 X57 Y40.4"
+./run.sh fts_print   <FTS build>/build_gen/MK3S/MK3S_ENGLISH.hex    tests/print.gcode "M960 T2 X57 Y40.4"
 python3 vcd_tool.py compare out/stock_print/Prusa_MK3S_VCD.vcd out/fts_print/Prusa_MK3S_VCD.vcd
 python3 vcd_tool.py ringing out/fts_print/Prusa_MK3S_VCD.vcd X 57
 ```
@@ -177,18 +180,18 @@ travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from
 | stock, avr-gcc 7.3 | 5,817 B | 764 B | 1,610 B |
 | FTS_STEPPER, avr-gcc 7.3 | 6,337 B | 1,022 B | 832 B |
 | stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
-| FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M593` | 970 B |
+| FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M960` | 970 B |
 
 Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
 Z and E only need a delay to the centre of the X/Y shapers, so they keep two taps instead of
 ten, and Z's delay line is 32 ticks instead of 64. (E's line stays 64 ticks since pressure
 advance, #39: its averaging window reaches 20 ticks beyond E's delay. The numbers below are
-from before that, which added 64 B to the static RAM.) `M593` rounds the tap weights without a
+from before that, which added 64 B to the static RAM.) `M960` rounds the tap weights without a
 64-entry float table on the stack, which was the deepest point of the whole run:
 
 | FTS_STEPPER build | static RAM | deepest stack | RAM never touched |
 |---|---|---|---|
-| before | 5,996 B | 951 B (in `M593`) | 1,244 B |
+| before | 5,996 B | 951 B (in `M960`) | 1,244 B |
 | after | 5,834 B | 767 B (while printing, same as stock: 766 B) | 1,590 B |
 
 Taps and step traces are identical: `fts_compute_taps` gives the same taps for 7,497 shaper
@@ -287,7 +290,7 @@ On the printer since 2026-12-19 (with `FTS_HARMONICS`, test build 12: stepper br
 motion and sound tests without filament, no print yet; see below for the sound results.
 Known limit: when other code holds all interrupts off, the X / Y steps that fell due meanwhile come
 out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 print runs none did.
-`M593` reports, and then clears, how often this happened since its last report: X / Y steps made
+`M960` reports, and then clears, how often this happened since its last report: X / Y steps made
 more than 20 us late, time line shifts (of them at a resync), ticks held back, and the latest tick
 boundary and resync. The harness checks that all of these stay 0 (`run_avr.sh` with `EV_REPORT=1`).
 
@@ -429,14 +432,16 @@ call scripts in `ci/`, which also run locally:
     with a blank EEPROM: every FTS build makes the X, Y and Z steps of stock (XY path within 1
     step) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
     16 steps, 0.06 mm, ahead);
-  - `mk404/tests/m593_settings.txt`: M593 on a blank EEPROM, M500 / M501, values out of range
+  - `mk404/tests/m960_settings.txt`: M960 on a blank EEPROM, M500 / M501, values out of range
     refused, a stored S0 kept over a reset, the Settings > Input shaping menu (type and X Hz)
-    stored, M503; and a boot with garbage in the M593 EEPROM bytes: no shaper, and
+    stored, M503; and a boot with garbage in the M960 EEPROM bytes: no shaper, and
     `print.gcode` makes the steps of stock;
   - SD card sorting: 34 entries (a folder, names sharing up to 40 characters, upper and lower
     case) in shuffled directory order; the 'Print from SD' menu must list them in order, by name
     and by time, on both builds. The list is identical, screen by screen, to the one of the
     firmware before the sort speed-ups (#35, #36);
+  - checked X/Y homing (`stock_hchk*`, `daily_hchk*`, issue 206): stalls at different points of the electrical period, one
+    period off and in mid-axis all end at the same home, a changed motor phase is learned;
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);
@@ -451,7 +456,10 @@ call scripts in `ci/`, which also run locally:
   between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
   TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip
   does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
-  needs `R0` on Y where the printer needs `R1`. `ci/simavr-masked-irq.patch` (applied
+  needs `R0` on Y where the printer needs `R1`. The same patch adds script actions for an end stop as on the printer:
+  `X::AddStop(n)` (position in 1/256 full steps, one per touch) makes a motor held at the stop slip by whole electrical
+  periods and MSCNT follow the DIR pin; `SetSlips(n)` lets it slip n periods before the
+  stall shows, as on the printer; `ClearStops`, `SetMSCNT` and `PrintPos` go with it. `ci/simavr-masked-irq.patch` (applied
   to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
   is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
   it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and

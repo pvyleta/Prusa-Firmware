@@ -40,7 +40,7 @@ void st_fts_set_mbl_travel(bool on);
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
 #ifdef FTS_EVENT
-// M593: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
+// M960: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
 void st_fts_ev_report();
 #endif
 // For the power panic handler, which runs from INT4 and may have interrupted the producer:
@@ -63,11 +63,12 @@ struct block_resume_t { // the members of block_t from gcode_start_position on
 const block_resume_t *st_fts_resume_block();
 // - co_rewind(): the M486 object of the block a resume starts from, -2 with no such block
 int8_t st_fts_resume_obj();
+// M572 W: half width of the pressure advance triangle in ticks (1 ms), 0..FTS_PA_HALF
+void st_fts_set_pa_smooth(uint8_t half);
+// Pressure advance is smoothed (M572 W half width > 1 tick): the planner then skips linear advance's E jerk cap.
+bool st_fts_pa_smoothed();
 // - planner_add_sd_length() with the planner empty: the length goes to the last block taken
 void st_fts_add_sd_length(uint16_t sdlen);
-// Switch the time-sliced path on or off for the blocks planned from now on.
-void st_fts_set_enabled(bool on);
-bool st_fts_enabled();
 // Harmonic compensation table of X or Y: 32 shifts in 1/256 step, see fts_core.h.
 // from/full/max: speeds in 1/256 step per ms between which the table fades in, and from which
 // it is off again (see fts_hc_gate). False = table too large.

@@ -67,6 +67,8 @@
                                       // 0x3D00 Maximum 15616 bytes as it depends on xflash_layout.h
                                       // 16 Languages max. per group including stock
 
+// Printers with external flash (Einsy) keep all languages there and need no reserved space.
+
 #if (LANG_SIZE_RESERVED % 256)
   #error "LANG_SIZE_RESERVED should be a multiple of a page size"
 #endif
