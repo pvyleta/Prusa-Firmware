@@ -2,6 +2,7 @@
 #include "resonance.h"
 #if defined(ACCEL_ADXL345) && defined(FTS_STEPPER)
 #include <math.h>
+#include <string.h>
 #include "Marlin.h"
 #include "stepper.h"
 #include "temperature.h"
@@ -16,19 +17,19 @@
 static uint16_t res_drop(uint16_t ms, uint8_t *over)
 {
     uint16_t n = 0;
-    const unsigned long t0 = _millis();
+    const uint16_t t0 = _millis();
     do {
         uint8_t k = adxl345_available();
         if (k >= 32) *over = 1; // a full FIFO may have overflowed
         if (k > 32) k = 0;      // ADXL345_BUS_ERROR
         for (; k; --k) { int16_t a[3]; adxl345_read_xyz(a); ++n; }
         manage_heater();
-    } while (_millis() - t0 < ms);
+    } while ((uint16_t)(_millis() - t0) < ms);
     return n;
 }
 
 // Lock-in sums of one frequency point, static to keep the code small.
-static int32_t r_si[3], r_co[3];
+static int32_t r_sum[6]; // sine of x, y, z, then cosine
 static int16_t r_off[3];
 
 // The reference sine at 128, rounded (a floored one has a mean of -1/2, which would let the offset
@@ -43,18 +44,19 @@ static int8_t res_ref(uint16_t p)
 // Returns false if samples were lost (FIFO overflow, bus error) or stopped coming: the sensor
 // gets 4 ms per sample (2.5 ms at 400 Hz), so a sensor that answers but no longer samples (a
 // brown-out puts it back into standby) can't keep the axis shaking.
-static bool res_lockin(uint16_t n, uint32_t dph)
+// Not inlined: in the big frame of the sweep and M957 its locals would cost 0.3 KB more.
+static bool __attribute__((noinline)) res_lockin(uint16_t n, uint32_t dph)
 {
     uint8_t over = 0;
     res_drop(0, &over); // start fresh
-    const unsigned long t0 = _millis();
+    const uint16_t t0 = _millis();
     uint32_t ph = 0;
-    for (uint8_t j = 0; j < 3; ++j) r_si[j] = r_co[j] = 0;
+    memset(r_sum, 0, sizeof(r_sum));
     for (uint16_t i = 0; i < n; ) {
         uint8_t k = adxl345_available();
         if (k >= 32) return false; // overflow or bus error
         if (!k) {
-            if (_millis() - t0 > 4UL * n) return false;
+            if ((uint16_t)(_millis() - t0) > 4 * n) return false;
             manage_heater();
             continue;
         }
@@ -66,7 +68,7 @@ static bool res_lockin(uint16_t n, uint32_t dph)
             for (uint8_t j = 0; j < 3; ++j) {
                 if (!i) r_off[j] = a[j]; // gravity and offset out: the rest is small, so is its leak
                 const int16_t d = a[j] - r_off[j];
-                r_si[j] += (int32_t)d * s; r_co[j] += (int32_t)d * c;
+                r_sum[j] += (int32_t)d * s; r_sum[j + 3] += (int32_t)d * c;
             }
         }
     }
@@ -114,7 +116,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
         if (res != RES_OK) break;
         // response amplitude over all three sensor axes, 3.9 mg = 38.26 mm/s^2 per count, sines at 128
         float p = 0;
-        for (uint8_t j = 0; j < 3; ++j) p += (float)r_si[j] * r_si[j] + (float)r_co[j] * r_co[j];
+        for (uint8_t j = 0; j < 6; ++j) { const float s = r_sum[j]; p += s * s; }
         const float acc = sqrtf(p) * (2 * 38.26f / 128) / n;
         // the whole-step staircase of A sin: fundamental (4 / pi) sum sqrt(1 - ((k - 1/2) / A)^2) (fts_core.h)
         // in 1/256 step: sum sqrt(amp^2 - x^2), x = 128, 384, ... below amp
@@ -129,8 +131,8 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     }
     // ramp down; it ends by itself exactly where it started
     st_fts_excite(axis, dph, 0);
-    const unsigned long t0 = _millis();
-    while (st_fts_exciting() && _millis() - t0 < 1000) manage_heater();
+    const uint16_t t0 = _millis();
+    while (st_fts_exciting() && (uint16_t)(_millis() - t0) < 1000) manage_heater();
     st_synchronize();
     fts_shaper_apply(); // the shaper as set before
     adxl345_stop();

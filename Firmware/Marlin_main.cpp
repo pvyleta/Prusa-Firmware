@@ -2011,7 +2011,7 @@ static void gcode_M74() {
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
 static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
-    res_fit_t fit[2];
+    bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
@@ -2047,9 +2047,11 @@ static void gcode_M957() {
             lcd_update_enable(true);
             return;
         }
-        res_fit(amp, RES_POINTS, &fit[axis]);
-        f[axis] = fit[axis].freq10 * 0.1f;
-        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit[axis].vibr);
+        res_fit_t fit;
+        res_fit(amp, RES_POINTS, &fit);
+        f[axis] = fit.freq10 * 0.1f;
+        odd |= fit.freq10 < 350 || fit.freq10 > 700;
+        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit.vibr);
     }
     lcd_clear();
     if (w) {
@@ -2069,9 +2071,6 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    // Prusa's check (Buddy firmware, input_shaper_config.hpp): outside 35-70 Hz something is loose
-    bool odd = false;
-    for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
     lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
         odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
