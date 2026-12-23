@@ -153,6 +153,13 @@ uint8_t fts_event_boundary(fts_ev_out_t *o);
 #endif
 // True while steps are still in the pipeline (an empty planner is not enough any more).
 uint8_t fts_busy(void);
+// The pressure advance in the E position, in steps: the motor is ahead of the print's E by this
+// much. It is no part of where the print is in E (stock linear advance does not count its steps
+// either): a pause, a crash or a power panic must not save it, or the first move after the resume
+// would take it back while the advance builds up anew. Advance handed on in the last few ticks
+// and not stepped yet is in it too: a few steps at most, while E accelerates. Call with
+// interrupts disabled.
+int32_t fts_pa_steps(void);
 // Drop everything in the pipeline (quick stop / endstop hit). Position stays exact.
 void    fts_flush(void);
 // Pressure advance K in 1/10000 s (= mm of filament per mm/s of filament speed, the unit of

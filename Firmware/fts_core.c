@@ -550,6 +550,11 @@ static inline uint16_t pa_e_at(uint8_t i)
     return v > 0 ? (uint16_t)v : 0;
 }
 
+int32_t fts_pa_steps(void)
+{
+    return (pa_given + 128) >> 8;
+}
+
 // Once per tick, after hist_e[h] and its flag are in: the advance for this tick.
 static int16_t pa_step(uint8_t h)
 {
@@ -1310,6 +1315,9 @@ void fts_flush(void)
         memset(fts_dda.mag, 0, sizeof(fts_dda.mag));
         fts_dda.sub = 0;
         dda_fold_position();
+        // The motor stands ahead by the pressure advance of the speed it was stopped at: no part of
+        // where the print is in E (fts_pa_steps()), and it builds up anew after the stop.
+        fts_position[FTS_E] -= fts_pa_steps();
     }
     memset(hist_xy, 0, sizeof(hist_xy));
     memset(hist_z, 0, sizeof(hist_z));

@@ -25,6 +25,8 @@ and checks what can be checked without a printer:
     by name and by time;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
+    These crash and power panic checks also run on the daily build (event stepping, tone cancelling), the
+    two on the curve with pressure advance (and with linear advance on stock): the saved E leaves the advance out;
   - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
@@ -124,6 +126,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
+DAILY_PRINT = [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']
 RUNS = {
     'stock_print': ('stock', 'print.gcode', []),
     'fts0_print':  ('fts', 'print.gcode', ['M960 T0']),
@@ -164,6 +167,25 @@ RUNS = {
     'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
     'stock_crarc': ('stock', 'crash_arc.txt', []),
     'fts_crarc':   ('fts', 'crash_arc.txt', [MZV]),
+    # The same four on the daily build, the one that is printed with: its event stepping has its own
+    # interrupts and stops them its own way; with tone cancelling as in a print.
+    'daily_crash': ('daily', 'crash.txt', DAILY_PRINT),
+    'daily_pp':    ('daily', 'power_panic.txt', DAILY_PRINT),
+    # with pressure advance the motor stands ahead of the print's E when it is stopped (0.84 mm in this
+    # file): the saved E must still be in the move's frame, as with linear advance on stock
+    'daily_pparc': ('daily', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'daily_crarc': ('daily', 'crash_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_pparck': ('stock', 'power_panic_arc.txt', ['M900 K%g' % PA_K]),
+    # Pause and resume, stop, and a filament change with the answers on the display, in the same short curved
+    # moves: stock against the daily build with pressure advance and tone cancelling
+    'stock_m601':  ('stock', 'pause_arc.txt', ['M900 K%g' % PA_K]),
+    'daily_m601':  ('daily', 'pause_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_m603':  ('stock', 'stop_arc.txt', ['M900 K%g' % PA_K]),
+    'daily_m603':  ('daily', 'stop_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_m600':  ('stock', 'm600_arc.txt', ['M900 K%g' % PA_K]),
+    'daily_m600':  ('daily', 'm600_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    # G80 on the daily build, with the PINDA temperature calibration on as on a printer from the factory
+    'daily_mbl':   ('daily', 'mbl.gcode', ZCAL + ['EEPROM::Poke(4015,1)', 'EEPROM::Poke(4006,1)', MZV]),
     'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
     'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
@@ -236,7 +258,7 @@ ARC_MAX = 1.36
 LANG_HEX = {'dailylang_en': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
-SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
+SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
 # that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
@@ -251,6 +273,7 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode'}
 TCAL_STEPS = [8.0, 10.47, 13.33, 16.55, 20.11, 24.0, 28.19, 32.69, 37.49, 42.59, 48.0, 53.71, 59.75, 66.13, 72.87,
               80.0, 87.51, 95.35, 103.43, 111.68]
 TCAL_STACK_MAX = 700
+MID_E = 0.25                  # mm of filament the daily build may differ from stock over a paused print (stock's linear advance adds 0.19 mm at an M601)
 WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
@@ -277,7 +300,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1045,8 +1068,30 @@ def main():
         L = log(n)
         check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
 
+    # --- pause, stop and filament change in mid-print; G80 on the daily build ---
+    def last_count(n):
+        c = re.findall(r'Count X: ?(-?\d+\.\d+) Y:(-?\d+\.\d+) Z:(-?\d+\.\d+) E:(-?\d+\.\d+)', log(n))
+        return [float(v) for v in c[-1]] if c else []
+    for kind, what, end in (('m601', 'pause and resume', [30.0, 40.0, 0.3, 0.3]), ('m603', 'stop, then two moves', [120.0, 80.0, 10.3, 10.0]),
+                            ('m600', 'filament change', [30.0, 40.0, 0.3, 0.3])):
+        ns, nd = 'stock_' + kind, 'daily_' + kind
+        for n in (ns, nd):
+            if n in done:
+                check('midprint', '%s: %s ends where it should' % (n, what), last_count(n) == end, 'final %s' % last_count(n))
+        if kind != 'm603' and ns in done and nd in done:
+            net = {n: {ax: int(vcd(n)[ax][1].sum()) for ax in 'XYE'} for n in (ns, nd)}
+            de = abs(net[ns]['E'] - net[nd]['E']) / 280.0
+            check('midprint', '%s: daily makes the X, Y steps of stock, E within %g mm' % (kind, MID_E), 
+                  net[ns]['X'] == net[nd]['X'] and net[ns]['Y'] == net[nd]['Y'] and de <= MID_E,
+                  'stock %s, daily %s' % (net[ns], net[nd]))
+    if 'daily_mbl' in done:
+        L = log('daily_mbl'); i = L.rfind('Measured points:')
+        md = [float(v) for v in re.findall(r'-?\d+\.\d+', L[i:].split('ok')[0])] if i >= 0 else []
+        check('mbl', 'G80 7x7 with PINDA temperature calibration finishes on the daily build',
+              len(md) == 49 and 'leveling failed' not in L.lower(), '%d mesh values' % len(md))
+
     # --- crash detection ---
-    for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:
+    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash') if n in runs]:
         L = log(n)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = 'CRASH_DETECTEDX' in L and 'CRASH_RECOVER' in L and counts and \
@@ -1075,7 +1120,7 @@ def main():
     # The script starts the trace right after the print reported X60 Y60 E0. The position the
     # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
     # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
-    for n in [n for n in ('stock_pp', 'fts_pp') if n in minsp]:
+    for n in [n for n in ('stock_pp', 'fts_pp', 'daily_pp') if n in minsp]:
         L = log(n)
         sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
         se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
@@ -1107,7 +1152,7 @@ def main():
     # position in 'M26 S..'), as stock does: not from one that the input shaper had taken already
     # but not stepped (that cuts a chord), nor from one that was finished. The saved E must be in
     # that move's E frame.
-    for n in [n for n in ('stock_pparc', 'fts_pparc', 'stock_crarc', 'fts_crarc') if n in minsp]:
+    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'stock_pparck') if n in minsp]:
         L = log(n)
         sd = open(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'), 'rb').read()
         moves, off, pos, ef = {}, 0, None, 0.0  # file offset -> (start XY, end XY, start E, end E)

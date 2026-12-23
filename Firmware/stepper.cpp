@@ -1513,13 +1513,16 @@ void st_set_e_position(const long &e)
 // count_position is brought up to date once per tick; add the steps made since then.
 static inline long st_fts_unfolded(uint8_t axis)
 {
-  if (!fts_mode) return 0;
+  // E without the pressure advance: the planner takes its position from here when a print is
+  // stopped at once (planner_abort_hard(): pause, crash, power panic) and saved
+  const long pa = (axis == E_AXIS) ? -(long)fts_pa_steps() : 0;
+  if (!fts_mode) return pa;
 #ifdef FTS_EVENT
   // a tick is counted when it is planned, 1-2 ms before its steps: take off what is still ahead
-  return -(long)fts_ev_pending(axis);
+  return pa - (long)fts_ev_pending(axis);
 #endif
   const uint8_t n = fts_dda.done[axis];
-  return (fts_dda.dir & _BV(axis)) ? -(long)n : (long)n;
+  return pa + ((fts_dda.dir & _BV(axis)) ? -(long)n : (long)n);
 }
 #endif
 
