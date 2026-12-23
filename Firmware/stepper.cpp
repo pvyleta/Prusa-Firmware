@@ -214,7 +214,7 @@ block_t *current_block;  // A pointer to the block currently being traced
 
 // Variables used by The Stepper Driver Interrupt
 static unsigned char out_bits;         // The next stepping-bits to be output
-static dda_isteps_t counter[NUM_AXIS]; // Counter variables for the bresenham line tracer
+BG_LEND static dda_isteps_t counter[NUM_AXIS]; // Counter variables for the bresenham line tracer
 volatile dda_usteps_t step_events_completed; // The number of step events executed in the current block
 static uint32_t  acceleration_time, deceleration_time;
 static uint16_t acc_step_rate; // needed for deccelaration start point
@@ -244,7 +244,7 @@ static bool check_endstops = true;
 static bool check_z_endstop = false;
 static bool z_endstop_invert = false;
 
-volatile long count_position[NUM_AXIS] = { 0, 0, 0, 0};
+BG_LEND volatile long count_position[NUM_AXIS];
 volatile signed char count_direction[NUM_AXIS] = { 1, 1, 1, 1};
 
 #ifdef FTS_STEPPER

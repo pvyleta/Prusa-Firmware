@@ -21,6 +21,10 @@
 #include "ConfigurationStore.h"
 #include "bglend.h"
 #include "ultralcd.h"
+#ifdef FTS_EXCITE
+#include "resonance.h"
+extern uint16_t m957_amp[RES_POINTS]; // Marlin_main.cpp
+#endif
 
 // SdBaseFile::read() is protected (SdFile reads through its G-code filter); the converter needs raw reads.
 struct BgFile : public SdBaseFile {
@@ -38,25 +42,45 @@ struct BgFile : public SdBaseFile {
     }
 };
 
-#define BG_NOINIT
-static BgFile *s_in BG_NOINIT;
-static SdBaseFile *s_out BG_NOINIT;
-static Sd2Card *s_card BG_NOINIT;
-static uint32_t s_tmp_bgn BG_NOINIT;          // first raw block of the temp file
-static uint32_t s_keepalive BG_NOINIT;
-static bool s_lent BG_NOINIT;
-static bool s_menu;               // M1100 P: percentage on the display
-static uint8_t s_pct;
-static uint32_t s_in_size;                 // conversion mode: interrupts and heaters off, RAM lent out
-// conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
-// writes that return while the card still programs the block
-static bool s_in_raw BG_NOINIT, s_out_raw BG_NOINIT;
-static uint32_t s_in_bgn BG_NOINIT, s_out_blk BG_NOINIT, s_out_end BG_NOINIT, s_out_bytes BG_NOINIT;
+struct Region { uint8_t *p; uint16_t n; };
+struct Spill;
+// what the glue keeps while a conversion runs; nothing in it lasts beyond bgcode_convert()
+struct __attribute__((may_alias)) State {
+    BgFile *in;
+    SdBaseFile *out;
+    Sd2Card *card;
+    uint32_t tmp_bgn;    // first raw block of the temp file
+    uint32_t keepalive;
+    bool lent;           // conversion mode: interrupts and heaters off, RAM lent out
+    bool menu;           // M1100 P: percentage on the display
+    uint8_t pct;
+    uint32_t in_size;
+    // conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
+    // writes that return while the card still programs the block
+    bool in_raw, out_raw;
+    uint32_t in_bgn, out_blk, out_end, out_bytes;
+    uint16_t hi;         // top of the lent block: the converter's stack must stay above it
+    bool stack_bad;
+    Region reg[12];      // regions saved to the card, at most 512 B each
+    uint8_t nreg;
+    uint32_t reg_crc;
+    uint8_t regs[14];    // interrupt masks, TCCR0A and OCR0B from before
+    uint8_t rebuild;     // REB_* to rebuild afterwards
+    Spill *sp;           // what lend_ram() found, and whether it fitted
+    bool ok;
+};
+#ifdef FTS_EXCITE
+// in M957's scratch buffer: that command can't run at the same time, and the state costs no RAM of its own
+static_assert(sizeof(State) <= sizeof(m957_amp), "the converter's state must fit in m957_amp");
+static State &bgs = *reinterpret_cast<State *>(m957_amp);
+#else
+static State bgs;
+#endif
 #ifndef BG_DIAG
 #define BG_DIAG 0 // 1: timing and RAM details over serial (prototype/bgcode, printer timing test)
 #endif
 #if BG_DIAG
-static uint32_t s_t[5] BG_NOINIT; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
+static uint32_t s_t[5]; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
 // GPIOR0 tags the code running for MK404's cycle profile (prototype/bgcode/mk404-prof.patch):
 // 1 decoder, 2 input reads, 3 temp writes, 4 back-reference reads, 6 output, 7 keepalive.
 // Only in builds without FTS_EVENT, whose interrupts use GPIOR0 as a save slot.
@@ -70,8 +94,6 @@ struct Tm {
 struct Tm { Tm(uint8_t) {} };
 #endif
 
-static uint16_t s_hi; // top of the lent block: the converter's stack must stay above it
-static bool s_stack_bad;
 #ifndef BG_STACK_GAP
 #define BG_STACK_GAP 256 // the converter's stack below lend_ram(): about 190 B in MK404, see 'stack spare'
 #endif
@@ -79,18 +101,18 @@ enum { STACK_GUARD = 16, GUARD_BYTE = 0xA5 };
 // conversion mode: the lent block lies right below the converter's stack. The STACK_GUARD bytes above it are
 // painted; if the stack ever reaches them, the conversion stops (and the lent RAM is restored as usual).
 static bool __attribute__((noinline)) stack_ok() {
-    if (SP < s_hi + STACK_GUARD) s_stack_bad = true;
+    if (SP < bgs.hi + STACK_GUARD) bgs.stack_bad = true;
     for (uint8_t i = 0; i < STACK_GUARD; ++i)
-        if (((volatile uint8_t *)s_hi)[i] != GUARD_BYTE) s_stack_bad = true;
-    return !s_stack_bad;
+        if (((volatile uint8_t *)bgs.hi)[i] != GUARD_BYTE) bgs.stack_bad = true;
+    return !bgs.stack_bad;
 }
 static bool __attribute__((noinline)) keepalive() {
-    if (s_lent) {
+    if (bgs.lent) {
         wdt_reset(); // nothing else runs in conversion mode
         return stack_ok();
     }
-    if (_millis() - s_keepalive >= 100) {
-        s_keepalive = _millis();
+    if (_millis() - bgs.keepalive >= 100) {
+        bgs.keepalive = _millis();
         uint8_t tag = GPIOR0;
         GPIOR0 = 7;
         manage_heater(); // also resets the watchdog
@@ -102,48 +124,48 @@ static bool __attribute__((noinline)) keepalive() {
 extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
 namespace bgcode {
 bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc) {
-    if (!s_in_raw) {
+    if (!bgs.in_raw) {
         if (!io_in_read(block, dst)) return false;
         *crc = bg_crc32(*crc, dst, dst + 512);
         return true;
     }
     if (!keepalive()) return false;
     Tm tm(0);
-    return s_card->readRawCrc(s_in_bgn + block, dst, crc);
+    return bgs.card->readRawCrc(bgs.in_bgn + block, dst, crc);
 }
 bool io_in_read(uint32_t block, uint8_t *dst) {
     if (!keepalive()) return false;
     Tm tm(0);
-    if (s_in_raw) return s_card->readRaw(s_in_bgn + block, dst);
+    if (bgs.in_raw) return bgs.card->readRaw(bgs.in_bgn + block, dst);
     uint32_t pos = block << 9;
-    if (s_in->curPosition() != pos && !s_in->seekSet(pos)) return false;
-    return s_in->read(dst, 512) > 0;
+    if (bgs.in->curPosition() != pos && !bgs.in->seekSet(pos)) return false;
+    return bgs.in->read(dst, 512) > 0;
 }
 #if BG_GENERIC
 bool io_tmp_write(uint16_t block, const uint8_t *src) {
     Tm tm(1);
-    return s_card->writeBlock(s_tmp_bgn + block, src);
+    return bgs.card->writeBlock(bgs.tmp_bgn + block, src);
 }
 bool io_tmp_peek(uint16_t block, uint16_t off, uint8_t n, uint8_t *dst) {
     Tm tm(2);
-    return s_card->readPartial(s_tmp_bgn + block, off, n, dst);
+    return bgs.card->readPartial(bgs.tmp_bgn + block, off, n, dst);
 }
 #endif
 bool io_out_write(const uint8_t *src, uint16_t n) {
     if (!keepalive()) return false;
     Tm tm(4);
-    if (s_out_raw) { // src is the whole 512 B buffer; only the last write is shorter
-        if (s_out_blk >= s_out_end || !s_card->writeBlockNoWait(s_out_blk, src)) return false;
-        ++s_out_blk;
-        s_out_bytes += n;
+    if (bgs.out_raw) { // src is the whole 512 B buffer; only the last write is shorter
+        if (bgs.out_blk >= bgs.out_end || !bgs.card->writeBlockNoWait(bgs.out_blk, src)) return false;
+        ++bgs.out_blk;
+        bgs.out_bytes += n;
         return true;
     }
-    return s_out->write(src, n) == (int16_t)n;
+    return bgs.out->write(src, n) == (int16_t)n;
 }
 bool io_progress(uint32_t pos) {
-    if (s_menu) {
-        const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((s_in_size >> 8) + 1));
-        if (pct != s_pct) lcd_bgcode_progress(s_pct = pct);
+    if (bgs.menu) {
+        const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((bgs.in_size >> 8) + 1));
+        if (pct != bgs.pct) lcd_bgcode_progress(bgs.pct = pct);
     }
     return keepalive();
 }
@@ -169,17 +191,11 @@ __attribute__((naked, used, section(".init3"))) static void bg_lend_zero() {
     for (char *p = &__noinit_start; p < &__noinit_end; ++p) *p = 0;
 }
 struct Range { uint16_t a, b; };
-struct Region { uint8_t *p; uint16_t n; };
-static Region s_reg[12]; // regions saved to the card, at most 512 B each
-static uint8_t s_nreg;
-static uint32_t s_reg_crc;
-static uint8_t s_regs[14]; // interrupt masks, TCCR0A and OCR0B from before
-static uint8_t s_rebuild;  // REB_* to rebuild afterwards
 enum { REB_CS = 1, REB_TM = 2, REB_MBL = 4 };
 extern "C" uint32_t bg_crc32(uint32_t c, const uint8_t *p, const uint8_t *end); // bgcode_asm.cpp
 static uint32_t regions_crc() {
     uint32_t c = 0xFFFFFFFF;
-    for (uint8_t i = 0; i < s_nreg; ++i) c = bg_crc32(c, s_reg[i].p, s_reg[i].p + s_reg[i].n);
+    for (uint8_t i = 0; i < bgs.nreg; ++i) c = bg_crc32(c, bgs.reg[i].p, bgs.reg[i].p + bgs.reg[i].n);
     return c;
 }
 // on the stack of bgcode_convert(): what lend_ram() found, until the RAM is back
@@ -190,12 +206,10 @@ struct Spill {
     Range idle[NIDLE];  // idle, rebuilt or saved: not spilled
     Range zero[NZERO];  // zeroed afterwards
 };
-static Spill *s_sp;
-static bool s_ok;
 static void idle(const void *a, const void *b) {
     if (a >= b) return;
-    if (s_sp->nidle < Spill::NIDLE) s_sp->idle[s_sp->nidle++] = {(uint16_t)a, (uint16_t)b};
-    else s_ok = false;
+    if (bgs.sp->nidle < Spill::NIDLE) bgs.sp->idle[bgs.sp->nidle++] = {(uint16_t)a, (uint16_t)b};
+    else bgs.ok = false;
 }
 static bool is_idle(const Spill &sp, uint16_t p) {
     for (uint8_t i = 0; i < sp.nidle; ++i)
@@ -208,7 +222,7 @@ static void lend(const void *p, unsigned n, unsigned char kind) {
     if (kind == BG_ZERO) {
         bool z = true;
         for (unsigned i = 0; i < n && z; ++i) z = !q[i];
-        if (z && s_sp->nzero < Spill::NZERO) s_sp->zero[s_sp->nzero++] = {(uint16_t)p, (uint16_t)(q + n)};
+        if (z && bgs.sp->nzero < Spill::NZERO) bgs.sp->zero[bgs.sp->nzero++] = {(uint16_t)p, (uint16_t)(q + n)};
         else kind = BG_SAVE;
     }
     if (kind != BG_SAVE) idle(p, q + n); // saved: lend_ram() saves what is not idle
@@ -229,8 +243,8 @@ static bool keep_runs(Spill &sp, uint16_t r, uint16_t e, bool may_save) {
         uint16_t q = p;
         while (q < e && q - p < 512 && !is_idle(sp, q)) ++q;
         if (!(q - p <= 32 && spill_add(sp, p, q - p))) {
-            if (!may_save || s_nreg >= 12) return false;
-            s_reg[s_nreg++] = {(uint8_t *)p, (uint16_t)(q - p)};
+            if (!may_save || bgs.nreg >= 12) return false;
+            bgs.reg[bgs.nreg++] = {(uint8_t *)p, (uint16_t)(q - p)};
         }
         p = q;
     }
@@ -251,18 +265,15 @@ static bool cs_matches_eeprom() {
     return true;
 }
 // fills ram.in, ram.out and 8 ring slots; false if the RAM is not there
-#ifdef FTS_EXCITE
-void m957_bg_lend(bg_lend_fn f); // Marlin_main.cpp
-#endif
 static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool text) {
     const uint16_t need = 9 * 512 + (text ? 256 : 0);
     const uint16_t hi = SP - BG_STACK_GAP; // less what the converter's own calls take: about 180 B in MK404 ('stack spare')
     const uint16_t lo = hi - need;
-    s_hi = hi;
-    s_nreg = s_rebuild = 0;
+    bgs.hi = hi;
+    bgs.nreg = bgs.rebuild = 0;
     sp.n = sp.nidle = sp.nzero = 0;
-    s_sp = &sp;
-    s_ok = true;
+    bgs.sp = &sp;
+    bgs.ok = true;
     if (lo < (uint16_t)&__noinit_start) { // only .noinit and the free stack are lent
         printf_P(PSTR("bgcode: ram short by %u B\n"), (uint16_t)&__noinit_start - lo);
         return false;
@@ -277,34 +288,31 @@ static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool
     if (rx_buffer.head == rx_buffer.tail) idle(rx_buffer.buffer, rx_buffer.buffer + RX_BUFFER_SIZE);
     // rebuilt afterwards, or saved
     if (overlaps(lo, hi, &cs, sizeof(cs))) {
-        if (cs_matches_eeprom()) s_rebuild |= REB_CS, idle(&cs, &cs + 1);
+        if (cs_matches_eeprom()) bgs.rebuild |= REB_CS, idle(&cs, &cs + 1);
     }
     if (overlaps(lo, hi, thermal_model_bg_data(), thermal_model_bg_size())) {
         if (thermal_model_bg_matches_eeprom()) {
-            s_rebuild |= REB_TM;
+            bgs.rebuild |= REB_TM;
             idle(thermal_model_bg_data(), (const uint8_t *)thermal_model_bg_data() + thermal_model_bg_size());
         }
     }
-    if (overlaps(lo, hi, &mbl, sizeof(mbl))) s_rebuild |= REB_MBL, idle(&mbl, &mbl + 1);
+    if (overlaps(lo, hi, &mbl, sizeof(mbl))) bgs.rebuild |= REB_MBL, idle(&mbl, &mbl + 1);
     lang_bg_lend(lend);
 #ifdef FTS_STEPPER
     st_bg_lend(lend);
-#endif
-#ifdef FTS_EXCITE
-    m957_bg_lend(lend);
 #endif
     // the free stack, but the stack guard (SdFatUtil), which is spilled
     const uint16_t guard = (uint16_t)(&__heap_start + STACK_GUARD_MARGIN);
     idle(&__heap_start, (const void *)guard);
     idle((const void *)(guard + 4), (const void *)hi);
     // the rest: tagged state with no rule of its own is saved (short runs spilled), the stack guard spilled
-    const bool ok = s_ok && keep_runs(sp, lo, (uint16_t)&__noinit_end, true) &&
+    const bool ok = bgs.ok && keep_runs(sp, lo, (uint16_t)&__noinit_end, true) &&
                     keep_runs(sp, (uint16_t)&__noinit_end, hi, false);
     uint16_t saved = 0;
-    for (uint8_t i = 0; i < s_nreg; ++i) saved += s_reg[i].n;
+    for (uint8_t i = 0; i < bgs.nreg; ++i) saved += bgs.reg[i].n;
 #if BG_DIAG
     printf_P(PSTR("bgcode: ram %x-%x, noinit %x-%x, saved %u B in %u, spill %u, rebuild %u\n"), lo, hi,
-             (uint16_t)&__noinit_start, (uint16_t)&__noinit_end, saved, s_nreg, sp.n, s_rebuild);
+             (uint16_t)&__noinit_start, (uint16_t)&__noinit_end, saved, bgs.nreg, sp.n, bgs.rebuild);
 #else
     (void)saved;
 #endif
@@ -319,18 +327,18 @@ static __attribute__((noinline)) bool lend_ram(bgcode::Ram &ram, Spill &sp, bool
 }
 // after the RAM came back
 static void rebuild() {
-    if (s_rebuild & REB_CS) eeprom_read_block(&cs, (const void *)EEPROM_M500_base, sizeof(cs));
-    if (s_rebuild & REB_TM) thermal_model_bg_reload();
-    if (s_rebuild & REB_MBL) mbl.reset();
+    if (bgs.rebuild & REB_CS) eeprom_read_block(&cs, (const void *)EEPROM_M500_base, sizeof(cs));
+    if (bgs.rebuild & REB_TM) thermal_model_bg_reload();
+    if (bgs.rebuild & REB_MBL) mbl.reset();
 }
 static void enter_conversion_mode() {
     disable_heater();
     // let the heater PWMs settle at 0 (the bed's timer 0 state machine runs at about 30 Hz)
     for (uint32_t t = _millis(); _millis() - t < 100;) manage_heater();
     cli();
-    s_regs[0] = TIMSK0; s_regs[1] = TIMSK1; s_regs[2] = TIMSK2; s_regs[3] = TIMSK3; s_regs[4] = TIMSK4;
-    s_regs[5] = TIMSK5; s_regs[6] = ADCSRA; s_regs[7] = EIMSK; s_regs[8] = PCICR; s_regs[9] = UCSR0B;
-    s_regs[10] = UCSR1B; s_regs[11] = TCCR0A; s_regs[12] = UCSR2B; s_regs[13] = OCR0B;
+    bgs.regs[0] = TIMSK0; bgs.regs[1] = TIMSK1; bgs.regs[2] = TIMSK2; bgs.regs[3] = TIMSK3; bgs.regs[4] = TIMSK4;
+    bgs.regs[5] = TIMSK5; bgs.regs[6] = ADCSRA; bgs.regs[7] = EIMSK; bgs.regs[8] = PCICR; bgs.regs[9] = UCSR0B;
+    bgs.regs[10] = UCSR1B; bgs.regs[11] = TCCR0A; bgs.regs[12] = UCSR2B; bgs.regs[13] = OCR0B;
     TIMSK0 = 0; TIMSK1 = 0; TIMSK3 = 0; TIMSK4 = 0; TIMSK5 = 0;
     TIMSK2 = (1 << TOIE2); // _millis() only
     ADCSRA &= ~(1 << ADIE);
@@ -345,50 +353,50 @@ static void enter_conversion_mode() {
     OCR0B = 255;
     TCCR0A |= (1 << COM0B1) | (1 << COM0B0);
     WRITE(HEATER_BED_PIN, LOW);
-    s_lent = true;
+    bgs.lent = true;
     sei();
 }
 // back to normal: lent RAM restored, interrupts as before; temperature model and fan check start afresh
 // because they missed the pause. Heaters stay off (targets 0 since enter_conversion_mode()).
 static void leave_conversion_mode() {
     cli();
-    OCR0B = s_regs[13];
-    TCCR0A = s_regs[11];
-    UCSR2B = s_regs[12];
-    UCSR1B = s_regs[10]; UCSR0B = s_regs[9]; PCICR = s_regs[8]; EIMSK = s_regs[7];
-    ADCSRA = (ADCSRA & ~(1 << ADIE)) | (s_regs[6] & (1 << ADIE));
-    TIMSK5 = s_regs[5]; TIMSK4 = s_regs[4]; TIMSK3 = s_regs[3]; TIMSK2 = s_regs[2]; TIMSK1 = s_regs[1];
-    TIMSK0 = s_regs[0];
-    s_lent = false;
+    OCR0B = bgs.regs[13];
+    TCCR0A = bgs.regs[11];
+    UCSR2B = bgs.regs[12];
+    UCSR1B = bgs.regs[10]; UCSR0B = bgs.regs[9]; PCICR = bgs.regs[8]; EIMSK = bgs.regs[7];
+    ADCSRA = (ADCSRA & ~(1 << ADIE)) | (bgs.regs[6] & (1 << ADIE));
+    TIMSK5 = bgs.regs[5]; TIMSK4 = bgs.regs[4]; TIMSK3 = bgs.regs[3]; TIMSK2 = bgs.regs[2]; TIMSK1 = bgs.regs[1];
+    TIMSK0 = bgs.regs[0];
+    bgs.lent = false;
     sei();
     thermal_model_set_enabled(thermal_model_enabled()); // re-initialises the model from the current temperatures
     resetFanCheck();
     manage_heater();
 }
 static bool save_ram() {
-    s_reg_crc = regions_crc();
-    for (uint8_t i = 0; i < s_nreg; ++i)
-        if (!s_card->writeBlock(s_tmp_bgn + i, s_reg[i].p)) return false;
+    bgs.reg_crc = regions_crc();
+    for (uint8_t i = 0; i < bgs.nreg; ++i)
+        if (!bgs.card->writeBlock(bgs.tmp_bgn + i, bgs.reg[i].p)) return false;
     return true;
 }
 static bool restore_ram() {
-    for (uint8_t i = 0; i < s_nreg; ++i) {
-        uint8_t *p = s_reg[i].p;
-        uint16_t n = s_reg[i].n;
+    for (uint8_t i = 0; i < bgs.nreg; ++i) {
+        uint8_t *p = bgs.reg[i].p;
+        uint16_t n = bgs.reg[i].n;
         if (n == 512) {
-            if (!s_card->readRaw(s_tmp_bgn + i, p)) return false;
+            if (!bgs.card->readRaw(bgs.tmp_bgn + i, p)) return false;
         } else
             for (uint16_t o = 0; o < n; o += 255)
-                if (!s_card->readPartial(s_tmp_bgn + i, o, (uint8_t)(n - o < 255 ? n - o : 255), p + o)) return false;
+                if (!bgs.card->readPartial(bgs.tmp_bgn + i, o, (uint8_t)(n - o < 255 ? n - o : 255), p + o)) return false;
     }
-    return regions_crc() == s_reg_crc;
+    return regions_crc() == bgs.reg_crc;
 }
 
 static const char tmp_name[] PROGMEM = "BGTMP.TMP";
 #if BG_GENERIC
 static const uint16_t TMP_BLOCKS = 129; // 64.5 KB: one G-code block (<= 64 KB of text)
 #else
-static const uint16_t TMP_BLOCKS = sizeof(s_reg) / sizeof(s_reg[0]); // only the saved RAM regions
+static const uint16_t TMP_BLOCKS = sizeof(bgs.reg) / sizeof(bgs.reg[0]); // only the saved RAM regions
 #endif
 
 // Upper bound of the text a .bgcode gives: a MeatPacked byte becomes at most 4 text bytes (2 characters, each
@@ -458,7 +466,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     remove_stale(curDir, out_name);
     uint32_t end_blk;
     uint8_t step = 1;
-    if (tmp.createContiguous(curDir, tname, (uint32_t)TMP_BLOCKS * 512) && ++step && tmp.contiguousRange(&s_tmp_bgn, &end_blk)
+    if (tmp.createContiguous(curDir, tname, (uint32_t)TMP_BLOCKS * 512) && ++step && tmp.contiguousRange(&bgs.tmp_bgn, &end_blk)
         && ++step && out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) step = 0;
     if (step) {
         printf_P(PSTR("bgcode: create failed %d\n"), step);
@@ -466,25 +474,25 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         if (tmp.isOpen()) tmp.remove();
         return bgcode::ERR_SPACE;
     }
-    s_in = &in;
-    s_out = &out;
-    s_card = &card;
-    s_keepalive = _millis();
-    s_lent = false;
+    bgs.in = &in;
+    bgs.out = &out;
+    bgs.card = &card;
+    bgs.keepalive = _millis();
+    bgs.lent = false;
 
-    s_in_raw = s_out_raw = false;
+    bgs.in_raw = bgs.out_raw = false;
     bgcode::Ram ram;
     Spill spill;
     // contiguous files: raw block I/O, and the SD cache is the text buffer
     uint32_t e;
-    s_in_raw = in.contiguousRange(&s_in_bgn, &e);
-    uint32_t bound = s_in_raw ? text_bound(in) : 0;
+    bgs.in_raw = in.contiguousRange(&bgs.in_bgn, &e);
+    uint32_t bound = bgs.in_raw ? text_bound(in) : 0;
     if (bound) {
         out.remove();
-        if (out.createContiguous(curDir, wname, bound) && out.contiguousRange(&s_out_blk, &e)) {
-            s_out_end = e + 1;
-            s_out_bytes = 0;
-            s_out_raw = true;
+        if (out.createContiguous(curDir, wname, bound) && out.contiguousRange(&bgs.out_blk, &e)) {
+            bgs.out_end = e + 1;
+            bgs.out_bytes = 0;
+            bgs.out_raw = true;
         } else if (!out.isOpen() && !out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) {
             SERIAL_ECHOLNPGM("bgcode: create failed");
             in.close();
@@ -493,13 +501,13 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         }
     }
 #if BG_DIAG
-    printf_P(PSTR("bgcode: raw in %d out %d, bound %lu\n"), s_in_raw, s_out_raw, bound);
+    printf_P(PSTR("bgcode: raw in %d out %d, bound %lu\n"), bgs.in_raw, bgs.out_raw, bound);
 #endif
-    bool full = lend_ram(ram, spill, !s_out_raw);
+    bool full = lend_ram(ram, spill, !bgs.out_raw);
     if (!full) { // the slow path, with the temp file and buffered writes
-        const bool no_room = bound && !s_out_raw; // without raw output the text buffer needs 256 B more
-        if (s_out_raw) out.truncate(0);
-        s_in_raw = s_out_raw = false;
+        const bool no_room = bound && !bgs.out_raw; // without raw output the text buffer needs 256 B more
+        if (bgs.out_raw) out.truncate(0);
+        bgs.in_raw = bgs.out_raw = false;
 #if !BG_GENERIC
         in.close();
         out.remove();
@@ -512,9 +520,9 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     bool restart = false, saved = true;
     if (full) {
         SERIAL_ECHOLNPGM("bgcode: conversion mode, heaters off");
-        if (s_out_raw) {
+        if (bgs.out_raw) {
             cache_t *c = volume.cacheClear(); // nothing uses the SD cache until the end: it is the text buffer
-            if (!c) s_out_raw = false;
+            if (!c) bgs.out_raw = false;
             else {
                 ram.out = c->data;
                 ram.out_size = 512;
@@ -536,14 +544,14 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     }
 #endif
     bgcode::Stats st;
-    s_menu = menu;
-    s_pct = 0xFF;
-    s_in_size = in.fileSize();
+    bgs.menu = menu;
+    bgs.pct = 0xFF;
+    bgs.in_size = in.fileSize();
     uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
-    s_stack_bad = false;
+    bgs.stack_bad = false;
     if (full) {
-        paint = BG_DIAG ? SP - 16 : s_hi + STACK_GUARD; // below the stack pointer, nothing lives
-        for (uint8_t *p = (uint8_t *)s_hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
+        paint = BG_DIAG ? SP - 16 : bgs.hi + STACK_GUARD; // below the stack pointer, nothing lives
+        for (uint8_t *p = (uint8_t *)bgs.hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
     }
     uint32_t t0 = _millis();
 #if BG_DIAG
@@ -558,10 +566,10 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
-    s_menu = false;
+    bgs.menu = false;
     in.close();
-    if (s_out_raw && !s_card->writeStatus() && r == bgcode::OK) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
-    if (s_out_raw && r == bgcode::OK && !out.truncate(s_out_bytes)) r = bgcode::ERR_WRITE;
+    if (bgs.out_raw && !bgs.card->writeStatus() && r == bgcode::OK) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
+    if (bgs.out_raw && r == bgcode::OK && !out.truncate(bgs.out_bytes)) r = bgcode::ERR_WRITE;
     // the G-code gets its name only when it is complete and every G-code block's checksum passed
     if (r == bgcode::OK) {
         SdBaseFile old;
@@ -595,9 +603,9 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     printf_P(PSTR("bgcode: result %d %s, %lu ms\n"), r, oname, t1 - t0);
 #endif
     if (BG_DIAG && paint) {
-        uint16_t p = s_hi;
+        uint16_t p = bgs.hi;
         while (p < paint && *(uint8_t *)p == GUARD_BYTE) ++p;
-        printf_P(PSTR("bgcode: stack spare %u B above the lent block\n"), p - s_hi);
+        printf_P(PSTR("bgcode: stack spare %u B above the lent block\n"), p - bgs.hi);
     }
     if (restart) {
         SERIAL_ECHOLNPGM("bgcode: could not restore the RAM, restarting");

@@ -190,7 +190,7 @@ float extruder_multiplier[EXTRUDERS] = {1.0
   #endif
 };
 
-float current_position[NUM_AXIS] = { 0.0, 0.0, 0.0, 0.0 };
+BG_LEND float current_position[NUM_AXIS];
 //shortcuts for more readable code
 #define _x current_position[X_AXIS]
 #define _y current_position[Y_AXIS]
@@ -268,7 +268,7 @@ uint32_t IP_address = 0;
 #define MSG_BED_LEVELING_FAILED_TIMEOUT 30
 
 const char axis_codes[NUM_AXIS] = {'X', 'Y', 'Z', 'E'};
-float destination[NUM_AXIS] = {  0.0, 0.0, 0.0, 0.0};
+BG_LEND float destination[NUM_AXIS];
 
 // For tracing an arc
 static float offset[2] = {0.0, 0.0};
@@ -1974,10 +1974,7 @@ static void gcode_M74() {
 // method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
 // one axis' response, then its power (res_fit): scratch, filled anew by each M957
-BG_LEND static uint16_t m957_amp[RES_POINTS];
-#ifdef BGCODE
-void m957_bg_lend(bg_lend_fn f) { f(m957_amp, sizeof(m957_amp), BG_IDLE); }
-#endif
+uint16_t m957_amp[RES_POINTS]; // the .bgcode converter keeps its state here (bgcode_sd.cpp)
 static void gcode_M957() {
     uint16_t *const amp = m957_amp;
     bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
@@ -2182,7 +2179,7 @@ static bool fts_hc_on;
 #else
 #define FTS_HC_LAST Y_AXIS
 #endif
-static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
+BG_LEND static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
 static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0

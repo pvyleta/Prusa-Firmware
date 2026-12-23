@@ -41,7 +41,10 @@ afterwards. What lies in the block is, by kind:
 | all zero when idle | shaper history | zeroed |
 | can be rebuilt | settings and thermal model (when equal to the EEPROM), mesh | loaded or reset |
 | in use, short | indices, M1100's own line | spilled to 112 B on the stack, put back |
-| in use, longer | up to 12 regions of at most 512 B | saved to `BGTMP.TMP`, read back, CRC checked |
+| in use, longer (positions, shaper tables, LCD menu state) | up to 12 regions of at most 512 B | saved to `BGTMP.TMP`, read back, CRC checked |
+
+The converter's own state lies in `m957_amp`, the scratch buffer of M957 (builds with the sensor), so it costs the daily
+build no RAM.
 
 If a saved region cannot be read back the printer restarts. If the block does not fit, the result is "not enough
 RAM" (8) or "no space" (9) and nothing is converted: the AVR build has no slower fallback (`BG_GENERIC` 0; it also

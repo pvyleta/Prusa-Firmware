@@ -69,7 +69,7 @@ static inline uint16_t fts_shl1(uint16_t x) { return (uint16_t)(x << 1); }
 #ifndef FTS_STEPPER
 volatile int32_t fts_position[FTS_NUM_AXIS];
 #endif
-int32_t fts_gen_position[FTS_NUM_AXIS];
+BG_LEND int32_t fts_gen_position[FTS_NUM_AXIS];
 static volatile uint8_t gen_frozen;
 static volatile uint8_t gen_busy; // a block is being executed (read by fts_busy from the main thread)
 
