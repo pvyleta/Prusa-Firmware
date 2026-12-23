@@ -458,7 +458,8 @@ call scripts in `ci/`, which also run locally:
   does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
   needs `R0` on Y where the printer needs `R1`. The same patch adds script actions for an end stop as on the printer:
   `X::AddStop(n)` (position in 1/256 full steps, one per touch) makes a motor held at the stop slip by whole electrical
-  periods and MSCNT follow the DIR pin; `ClearStops`, `SetMSCNT` and `PrintPos` go with it. `ci/simavr-masked-irq.patch` (applied
+  periods and MSCNT follow the DIR pin; `SetSlips(n)` lets it slip n periods before the
+  stall shows, as on the printer; `ClearStops`, `SetMSCNT` and `PrintPos` go with it. `ci/simavr-masked-irq.patch` (applied
   to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
   is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
   it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and
