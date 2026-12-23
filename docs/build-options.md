@@ -49,8 +49,8 @@ build) and the planner speed-ups of #131 (fast square root, about 0.7 KB in ever
 
 ## Runtime rules
 
-- `M960 S0` sends print moves to the stock stepper: shaping, the new pressure advance and `M594` are then
-  off, and `M900 K` is stock Linear Advance 1.5.
+- `M960 S0` turns off only the shaping. Print moves always run on the new stepper with `FTS_STEPPER`, so
+  pressure advance (`M900 K`) and `M594` keep working. Stock Linear Advance is only in builds without it.
 - `M594` needs 8 or 16 microsteps on X / Y; at 16 (stock 1.8° motors) only the 2nd harmonic (`C`, `D`).
 - Stealth mode has no crash detection (as in stock).
 - Homing, mesh levelling and calibration always use the stock stepper.

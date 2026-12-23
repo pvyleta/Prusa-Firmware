@@ -70,8 +70,8 @@ at 100 mm/s.
    run Klipper's resonance test once with an accelerometer, or read ringing tests by eye.
 2. Set them: Settings > Input shaping (Shaper on/off, Type, X Hz, Y Hz; stored right away), or
    `M960 T2 X57 Y40.4` and `M500` to store.
-3. `M960` without parameters reports the settings; `M960 S0` sends print moves back to the stock stepper,
-   which is the quickest way to compare.
+3. `M960` without parameters reports the settings; `M960 S0` turns the shaping off and `M960 S1`
+   on again, which is the quickest way to compare.
 
 ## Results
 

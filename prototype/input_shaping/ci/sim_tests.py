@@ -17,6 +17,8 @@ and checks what can be checked without a printer:
     the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
+  - M960 S0 (Shaper off): no shaping, XY follows stock, and pressure advance still works, also after M74 (daily build);
+    of the two K values an MK3S filament profile sends (M900 K0.05, then K30 for LA 1.0) the first one counts;
   - M960: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
     garbage in its EEPROM bytes boots with no shaper and prints like stock;
   - SD card: the 'Print from SD' menu lists 34 entries with long shared name prefixes in order,
@@ -130,6 +132,10 @@ RUNS = {
     'fts_pa':      ('fts', 'print.gcode', ['M572 S%g' % PA_K, 'M486 S0', MZV]),
     # M572 W (Buddy's smooth time): a 10 ms triangle instead of 40 ms
     'fts_paw':     ('fts', 'print.gcode', ['M572 S%g W0.01' % PA_K, 'M572', MZV]),
+    # Shaper off keeps pressure advance; M900 K30 is the LA 1.0 line of PrusaSlicer's MK3S filament profiles
+    'fts_paoff':   ('fts', 'print.gcode', ['M900 K%g' % PA_K, 'M900 K30', MZV, 'M960 S0']),
+    # M74 moves the Y shaper with the weight on the bed: not while shaping is off
+    'daily_paoff': ('daily', 'print.gcode', ['M594 E0', 'M900 K%g' % PA_K, 'M900 K30', MZV, 'M960 S0', 'M74 W1000']),
     'fts_pawiden': ('fts', 'pa_widen.gcode', [MZV]),
     'stock_crash': ('stock', 'crash.txt', []),
     'fts_crash':   ('fts', 'crash.txt', [MZV]),
@@ -245,7 +251,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -634,6 +640,21 @@ def main():
         check('pressure', 'K%g: FTS E lead = K x averaged E speed' % PA_K, ok,
               'lead max %.0f steps (expected %.0f, stock LA %.0f), deviation max %.1f, rms %.1f steps'
               % (got.max(), want.max(), sg.max(), err.max(), np.sqrt(np.mean(err ** 2))))
+    for n in ('fts_paoff', 'daily_paoff'):
+        if not all(r in minsp for r in ('stock_print', n)): continue
+        bad, dist, dur = same_motion('stock_print', n, False)
+        check('pressure', '%s: Shaper off: XY path and net steps = stock' % n, not bad and dist <= 1.0,
+              '; '.join(bad) or 'net steps equal, XY path within %.1f step, duration %+.1f ms' % (dist, dur * 1e3))
+        k = re.findall(r'Advance K=([0-9.]+)', log(n))[:2]
+        check('pressure', '%s: M900 K%g then K30: K stays %g' % (n, PA_K, PA_K),
+              [float(v) for v in k] == [PA_K] * 2 and 'K out of allowed range!' in log(n), 'K echoes %s' % k)
+    if 'fts0_print' in minsp and 'fts_paoff' in minsp:
+        got, want, far = e_lead('fts0_print', 'fts_paoff')
+        err = np.abs(got - want)[far]
+        ok = want.max() > 5 and abs(got.max() - want.max()) <= 0.15 * want.max() + 2 and err.max() <= 0.25 * want.max() + 2
+        check('pressure', 'Shaper off: E lead = K x averaged E speed', ok,
+              'lead max %.0f steps (expected %.0f), deviation max %.1f, rms %.1f steps'
+              % (got.max(), want.max(), err.max(), np.sqrt(np.mean(err ** 2))))
     if 'fts_pawiden' in done:
         want_e = gcode_e_steps(os.path.join(MK, 'tests', 'pa_widen.gcode'))
         e = abs(int(vcd('fts_pawiden')['E'][1].sum()))   # the E motor turns the other way in the trace
