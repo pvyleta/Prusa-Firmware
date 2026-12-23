@@ -92,8 +92,14 @@ public:
   //! menu: progress on the display (lcd_bgcode_progress()), the .bgcode removed after a good conversion.
   //! Returns a bgcode::Result; the G-code's name goes to gco (13 B).
   uint8_t bgcode_convert(const char* name, bool menu = false, char* gco = nullptr);
-  //! size of a file in the current folder, 0 if it can't be opened
-  uint32_t bgcode_size(const char* name, uint16_t* read_ms);
+  //! What the SD menu shows before a conversion.
+  struct BgInfo {
+    uint32_t size;    // 0: the file can't be opened
+    uint16_t read_ms; // for the time estimate, 0: not measured
+    uint16_t nozzle, bed; // temperatures the file was sliced for
+    char filament[8]; // "PETG"; empty if the file doesn't tell
+  };
+  void bgcode_info(const char* name, BgInfo& info);
 #ifdef BG_UPLOAD
   //! Test builds only: a binary file over USB in base64 lines (M1101, bgcode_sd.cpp).
   void bgcode_upload(const char* arg);

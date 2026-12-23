@@ -434,28 +434,52 @@ static void remove_stale(SdBaseFile *dir, const char *pname) {
     if (f.open(dir, n, O_WRITE)) f.remove(); // left by a power cut or a pulled card
 }
 enum { BG_PROBE = 64 };
-// size of a .bgcode, and how long BG_PROBE single-block reads spread over it take, for the time estimate (0: not
-// measured, the file is in pieces)
-uint32_t CardReader::bgcode_size(const char *name, uint16_t *read_ms) {
-    *read_ms = 0;
+// Value of a line "key=" of the metadata, or nullptr. key: PROGMEM, "\nkey=".
+static const char *metadata(const char *text, const char *key) {
+    const char *p = strstr_P(text, key);
+    return p ? p + strlen_P(key) : nullptr;
+}
+// Filament type and temperatures from the start of the file: PrusaSlicer writes the printer metadata as plain text
+// right behind the short file metadata. Compressed, elsewhere or incomplete: left empty.
+static void read_metadata(char *d, CardReader::BgInfo &info) {
+    d[511] = 0;
+    uint16_t pos = 10; // file header; then blocks: type, compression, size (32 bit), encoding (16 bit), data, CRC-32
+    if (d[pos] == 0 && d[pos + 2] == 0 && d[pos + 5] == 0) // file metadata, uncompressed, below 256 B
+        pos += 8 + 2 + (uint8_t)d[pos + 4] + 4;
+    if (d[pos] != 3 || d[pos + 2] != 0) return; // printer metadata, uncompressed
+    const char *text = d + pos + 10;
+    const char *f = metadata(text, PSTR("\nfilament_type="));
+    const char *n = metadata(text, PSTR("\ntemperature="));
+    const char *b = metadata(text, PSTR("\nbed_temperature="));
+    if (!f || !n || !b) return;
+    info.nozzle = atoi(n);
+    info.bed = atoi(b);
+    if (info.nozzle < 100 || info.nozzle > 999 || info.bed > 999) return;
+    // several extruders: the first one
+    for (uint8_t i = 0; i < sizeof(info.filament) - 1 && (isalnum(f[i]) || f[i] == '-' || f[i] == '+'); ++i)
+        info.filament[i] = f[i];
+}
+// also times BG_PROBE single-block reads spread over the file, for the time estimate (not if it is in pieces)
+void CardReader::bgcode_info(const char *name, BgInfo &info) {
+    memset(&info, 0, sizeof(info));
     SdBaseFile f;
-    if (!f.open(curDir, name, O_READ)) return 0;
-    const uint32_t n = f.fileSize();
+    if (!f.open(curDir, name, O_READ)) return;
+    info.size = f.fileSize();
     uint32_t b, e;
     const bool raw = f.contiguousRange(&b, &e);
     f.close();
     cache_t *c;
-    if (raw && (c = volume.cacheClear())) { // the SD cache is the buffer: nothing in it afterwards
-        const uint32_t step = (n >> 9) / BG_PROBE;
-        const uint16_t t0 = _millis();
-        for (uint8_t i = 0; i < BG_PROBE; ++i, b += step)
-            if (!card.readRaw(b, c->data)) return n;
-        *read_ms = (uint16_t)_millis() - t0;
+    if (!raw || !(c = volume.cacheClear())) return; // the SD cache is the buffer: nothing in it afterwards
+    if (!card.readRaw(b, c->data)) return;
+    read_metadata((char *)c->data, info);
+    const uint32_t step = (info.size >> 9) / BG_PROBE;
+    const uint16_t t0 = _millis();
+    for (uint8_t i = 0; i < BG_PROBE; ++i, b += step)
+        if (!card.readRaw(b, c->data)) return;
+    info.read_ms = (uint16_t)_millis() - t0;
 #if BG_DIAG
-        printf_P(PSTR("bgcode: %u reads in %u ms\n"), BG_PROBE, *read_ms);
+    printf_P(PSTR("bgcode: %u reads in %u ms\n"), BG_PROBE, info.read_ms);
 #endif
-    }
-    return n;
 }
 uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     while (*name == ' ') ++name;

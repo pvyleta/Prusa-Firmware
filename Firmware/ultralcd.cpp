@@ -7380,15 +7380,24 @@ static uint8_t bgcode_minutes(uint32_t size, uint16_t read_ms) {
     const uint16_t min = (uint16_t)(((size >> 10) * s_mb / 1024 + 59) / 60);
     return min > 99 ? 99 : min ? min : 1;
 }
-// the last three rows: convert and print (0), convert only (1), cancel (2); waits for the choice
-static uint8_t bgcode_choice() {
+// Convert and print (0), convert only (1), cancel (2); waits for the choice. The first row is the time the conversion
+// takes, every other 3 s the filament and temperatures of the file, if it tells them.
+static uint8_t bgcode_choice(const CardReader::BgInfo &info) {
     static const char *const item[] PROGMEM = {MSG_BGCODE_CONVERT_PRINT, MSG_BGCODE_CONVERT_ONLY, MSG_CANCEL};
     for (uint8_t i = 0; i < 3; ++i) lcd_puts_at_P(1, i + 1, _T((const char *)pgm_read_ptr(&item[i])));
-    uint8_t sel = 0;
+    uint8_t sel = 0, tick = 0;
     lcd_encoder = 0;
     lcd_consume_click();
     KEEPALIVE_STATE(PAUSED_FOR_USER);
     do {
+        if (tick == 0 || (tick == 60 && info.filament[0])) {
+            lcd_set_cursor(0, 0);
+            lcd_space(LCD_WIDTH);
+            lcd_set_cursor(0, 0);
+            if (tick) lcd_printf_P(PSTR("%s %u/%u" LCD_STR_DEGREE "C"), info.filament, info.nozzle, info.bed);
+            else lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), bgcode_minutes(info.size, info.read_ms));
+        }
+        if (++tick == 120) tick = 0;
         if (lcd_encoder) {
             if (lcd_encoder > 0) { if (sel < 2) ++sel; }
             else if (sel) --sel;
@@ -7405,13 +7414,12 @@ static void lcd_bgcode_ask(const char *name) {
     strncpy(filename, name, sizeof(filename) - 1); // name may be card.filename, which the lookups below change
     filename[sizeof(filename) - 1] = 0;
     bgcode_out_name(filename, gco);
-    uint16_t read_ms;
-    const uint32_t size = card.bgcode_size(filename, &read_ms);
+    CardReader::BgInfo info;
+    card.bgcode_info(filename, info);
     const int16_t pos = lcd_encoder; // in the menu: the cursor, which the choice would read as a turn
     lcd_update_enable(false);
     lcd_clear();
-    lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), bgcode_minutes(size, read_ms));
-    const uint8_t choice = bgcode_choice();
+    const uint8_t choice = bgcode_choice(info);
     bool go = choice < 2;
     // Without filament: ask now and wait for the answer. M24 asks too, but minutes later, and goes on after 30 s.
     if (choice == 0 && filament_missing()) {

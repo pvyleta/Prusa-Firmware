@@ -434,8 +434,12 @@ def sd_bgmenu_script(d, mk404, only=False):
     only: with the filament sensor on and no filament, Convert and print asks first (Cancel: back to the list), then
     Convert only, which prints nothing."""
     sd_image(d, {}, mk404)
-    subprocess.run(['mcopy', '-i', os.path.join(d, 'Prusa_MK3S_SDcard.bin'),
-                    os.path.join(MK, 'tests', 'sd_bgmenu.bgcode'), '::bgmenu.bgcode'], check=True)
+    data = open(os.path.join(MK, 'tests', 'sd_bgmenu.bgcode'), 'rb').read()
+    if only: data = data[:10] + data[1589:]  # without the file's and the printer's metadata
+    open(os.path.join(d, 'bgmenu.bgcode'), 'wb').write(data)
+    subprocess.run(['mcopy', '-i', os.path.join(d, 'Prusa_MK3S_SDcard.bin'), os.path.join(d, 'bgmenu.bgcode'), '::bgmenu.bgcode'], check=True)
+    # which filament the file is for; the file of the other run doesn't tell
+    told = [] if only else ['LCD::WaitForText(PLA 210/60,0)', 'LCD::WaitForText(Must convert: 1 min,0)']
     ask = ['Encoder::PressAndRelease()', 'LCD::WaitForText(Must convert: 1 min,0)',
            'LCD::WaitForText(>Convert and print,1)', 'Board::WaitMs(300)']
     return ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
@@ -445,7 +449,7 @@ def sd_bgmenu_script(d, mk404, only=False):
         ['Encoder::TwistCW()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask + \
         ['Encoder::TwistCW()', 'LCD::WaitForText(>Convert only,2)', 'Board::WaitMs(300)',
          'Encoder::TwistCW()', 'LCD::WaitForText(>Cancel,3)', 'Board::WaitMs(300)', 'Encoder::PressAndRelease()',
-         'LCD::WaitForText(>bgmenu.bgcode,-1)', 'Serial0::SendGCode(M118 E1 kept)', 'Serial0::WaitForLineContains(kept)'] + ask + \
+         'LCD::WaitForText(>bgmenu.bgcode,-1)', 'Serial0::SendGCode(M118 E1 kept)', 'Serial0::WaitForLineContains(kept)'] + ask + told + \
         (['Encoder::PressAndRelease()', 'LCD::WaitForText(There is no filament,0)', 'LCD::WaitForText(>Cancel,3)',
           'Board::WaitMs(300)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask +
          ['Encoder::TwistCW()', 'LCD::WaitForText(>Convert only,2)', 'Board::WaitMs(300)'] if only else []) + \
