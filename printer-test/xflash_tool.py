@@ -60,7 +60,11 @@ class X:
         return o[:n]
     def write(s, d):
         for a in range(0, len(d), 256):
-            s.addr(a); s.cmd(b'd' + s.ln(256) + b'F' + d[a:a + 256].ljust(256, b'\xff'))
+            page = d[a:a + 256].ljust(256, b'\xff')
+            # the printer's USB chip takes ';' (3b) as the start of its own command: program such a page
+            # twice, with 3f and fb instead, which leaves 3b in the flash (as PrusaSlicer does)
+            for p in [page.replace(b';', b'\x3f'), page.replace(b';', b'\xfb')] if b';' in page else [page]:
+                s.addr(a); s.cmd(b'd' + s.ln(256) + b'F' + p)
             if a % 16384 == 0: print('write', a, flush=True)
     def close(s): s.cmd(b'Q'); s.p.close()
 
