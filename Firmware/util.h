@@ -134,6 +134,10 @@ void gcode_level_check(uint16_t nGcodeLevel);
 /// @returns false if the print is canceled, true otherwise
 bool filament_presence_check();
 
+/// @returns true if the filament sensor works and sees no filament, and the user wants to know (see above;
+/// never with the MMU, which loads the filament itself)
+bool filament_missing();
+
 uint16_t nPrinterType(bool bMMu);
 const char *sPrinterType(bool bMMu);
 

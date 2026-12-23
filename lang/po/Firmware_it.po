@@ -2757,16 +2757,25 @@ msgstr "G-code binario non supportato. Disattivalo nello slicer."
 msgid "A G-code file with the same name exists. Replace it?"
 msgstr "Esiste già un G-code con lo stesso nome. Sostituirlo?"
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
-msgstr ""
-"Il G-code binario\n"
-"va prima convertito:\n"
-"circa %u min. Avvio?"
+msgid "Must convert: %u min"
+msgstr "Conversione: %u min"
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr "Converti e stampa"
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr "Solo converti"
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
+msgstr "Conversione finita"
 
 #. MSG_BGCODE_FAILED c=20 r=4
 #: ../../Firmware/messages.cpp:432

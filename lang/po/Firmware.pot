@@ -177,12 +177,24 @@ msgstr ""
 msgid "Binary G-code is not supported. Turn it off in the slicer."
 msgstr ""
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
+msgid "Must convert: %u min"
+msgstr ""
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr ""
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr ""
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
 msgstr ""
 
 #. MSG_RECOVER_PRINT c=20 r=3

@@ -1,6 +1,6 @@
 // SD card glue for the binary G-code converter (bgcode.cpp), build option BGCODE.
 //
-// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it; the SD menu sends M1100 P.
+// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it; the SD menu sends M1100 P or C.
 // Only while the printer is idle. Conversion mode: heaters and all interrupts but the millisecond timer off, and
 // the full 4 KB window plus a 512 B input buffer in one block of lent RAM below the stack: buffers tagged BG_LEND
 // (bglend.h) and free stack. What is in use there is spilled to the stack, rebuilt, or saved to the contiguous
@@ -433,11 +433,28 @@ static void remove_stale(SdBaseFile *dir, const char *pname) {
     SdBaseFile f;
     if (f.open(dir, n, O_WRITE)) f.remove(); // left by a power cut or a pulled card
 }
-uint32_t CardReader::bgcode_size(const char *name) {
+enum { BG_PROBE = 64 };
+// size of a .bgcode, and how long BG_PROBE single-block reads spread over it take, for the time estimate (0: not
+// measured, the file is in pieces)
+uint32_t CardReader::bgcode_size(const char *name, uint16_t *read_ms) {
+    *read_ms = 0;
     SdBaseFile f;
     if (!f.open(curDir, name, O_READ)) return 0;
     const uint32_t n = f.fileSize();
+    uint32_t b, e;
+    const bool raw = f.contiguousRange(&b, &e);
     f.close();
+    cache_t *c;
+    if (raw && (c = volume.cacheClear())) { // the SD cache is the buffer: nothing in it afterwards
+        const uint32_t step = (n >> 9) / BG_PROBE;
+        const uint16_t t0 = _millis();
+        for (uint8_t i = 0; i < BG_PROBE; ++i, b += step)
+            if (!card.readRaw(b, c->data)) return n;
+        *read_ms = (uint16_t)_millis() - t0;
+#if BG_DIAG
+        printf_P(PSTR("bgcode: %u reads in %u ms\n"), BG_PROBE, *read_ms);
+#endif
+    }
     return n;
 }
 uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {

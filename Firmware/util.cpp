@@ -379,20 +379,20 @@ void fw_version_check(const char *pVersion) {
     );
 }
 
-bool filament_presence_check() {
+bool filament_missing() {
     // When MMU is enabled, this is not necessary and the G-code file
     // should always tell the MMU which filament to load.
 #ifndef MMU_SUPPORT_DISABLED
     if (eeprom_read_byte((uint8_t *)EEPROM_MMU_ENABLED)) {
-        goto done;
+        return false;
     }
 #endif // MMU_SUPPORT_DISABLED
 
-    if (fsensor.isReady() && !fsensor.getFilamentPresent()) {
-        if (oCheckFilament == ClCheckMode::_None) {
-            goto done;
-        }
+    return fsensor.isReady() && !fsensor.getFilamentPresent() && oCheckFilament != ClCheckMode::_None;
+}
 
+bool filament_presence_check() {
+    if (filament_missing()) {
         render_M862_warnings(
             _TX(MSG_MISSING_FILAMENT)
             ,_TX(MSG_MISSING_FILAMENT) //Identical messages
@@ -405,7 +405,6 @@ bool filament_presence_check() {
         }
     }
 
-done:
     return true;
 }
 

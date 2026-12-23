@@ -93,7 +93,7 @@ public:
   //! Returns a bgcode::Result; the G-code's name goes to gco (13 B).
   uint8_t bgcode_convert(const char* name, bool menu = false, char* gco = nullptr);
   //! size of a file in the current folder, 0 if it can't be opened
-  uint32_t bgcode_size(const char* name);
+  uint32_t bgcode_size(const char* name, uint16_t* read_ms);
 #ifdef BG_UPLOAD
   //! Test builds only: a binary file over USB in base64 lines (M1101, bgcode_sd.cpp).
   void bgcode_upload(const char* arg);
