@@ -144,6 +144,8 @@ RUNS = {
     'fts_sdname':  ('fts', 'sd_sort_name', []),
     'stock_sdtime': ('stock', 'sd_sort_time', []),
     'fts_sdtime':  ('fts', 'sd_sort_time', []),
+    'stock_sdbgcode': ('stock', 'sd_bgcode', []),
+    'fts_sdbgcode': ('fts', 'sd_bgcode', []),
     'stock_pparc': ('stock', 'power_panic_arc.txt', []),
     'fts_pparc':   ('fts', 'power_panic_arc.txt', [MZV]),
     'stock_crarc': ('stock', 'crash_arc.txt', []),
@@ -243,7 +245,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48,
+COST = {'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'dbadhex': 5, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -282,6 +284,9 @@ def sd_image(d, files, mk404):
         open(f, 'w').write(text); os.utime(f, (mtime, mtime))
         subprocess.run(['mcopy', '-m', '-i', img, f, '::' + n], check=True)
 
+SD_MENU = ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
+           'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
+
 def sd_sort_script(d, mk404, by):
     """SD card with 34 entries in shuffled directory order, names sharing long prefixes (the sort
     compares 13 characters per pass, so most need a second pass and two a fourth). Checks the
@@ -305,14 +310,27 @@ def sd_sort_script(d, mk404, by):
             if len(n) > 30:  # the end of the name shows only when the line scrolls
                 out += ['LCD::WaitForText(%s,-1)' % n[-12:]]
         return out
-    def menu():
-        return ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
-                'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
     order = sorted(names, key=lambda n: n.lower()) if by == 'name' else sorted(names, key=lambda n: -times[n])
     return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
         ['EEPROM::Poke(3849,%d)' % (by == 'name'),   # EEPROM_SD_SORT: 0 time, 1 name
-         'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + menu() + listed(order) + \
+         'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + SD_MENU + listed(order) + \
         ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+def sd_bgcode_script(d, mk404):
+    """Issue 178: a .bgcode file was missing from the 'Print from SD' menu without a word. It must be
+    listed (here as the newest file), show a message when picked and then lead back to the list."""
+    t0 = 1700000000
+    names = ['old_part.gcode', 'new_part.bgcode', 'mid_part.gcode']
+    sd_image(d, {n: ('M117 %s\n' % n, t0 + 120 * k) for n, k in zip(names, (0, 2, 1))}, mk404)
+    return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['EEPROM::Poke(3849,0)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + SD_MENU + \
+        ['Encoder::TwistCW()', 'LCD::WaitForText(>new_part.bgcode,-1)',
+         'Encoder::PressAndRelease()', 'LCD::WaitForText(Binary G-code is not,0)', 'Board::WaitMs(500)',
+         'Encoder::PressAndRelease()', 'LCD::WaitForText(>new_part.bgcode,-1)',
+         'Encoder::TwistCW()', 'LCD::WaitForText(>mid_part.gcode,-1)',
+         'Encoder::TwistCW()', 'LCD::WaitForText(>old_part.gcode,-1)',
+         'Serial0::SendGCode(M20)', 'Serial0::WaitForLineContains(End file list)',
+         'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
 def sd_many_script(d, mk404):
     """101 files on the SD card, one more than the list sorts: the warning of the first sort, in setup()."""
@@ -321,7 +339,8 @@ def sd_many_script(d, mk404):
         ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1)', 'LCD::WaitForText(Some files will not,0)',
          'Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(Sorting files,-1)', 'Board::Quit()']
 
-SCRIPTS = {'sd_many': sd_many_script,
+SCRIPTS = {'sd_bgcode': sd_bgcode_script,
+           'sd_many': sd_many_script,
            'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
            'sd_sort_time': lambda d, mk404: sd_sort_script(d, mk404, 'time')}
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
@@ -926,6 +945,11 @@ def main():
     for n in [n for n in runs if RUNS[n][1].startswith('sd_sort_')]:
         check('sd', '%s: menu sorted by %s' % (n, RUNS[n][1][8:]), n in done,
               '34 entries in order' if n in done else 'see out/%s/clean.log' % n)
+
+    for n in [n for n in runs if RUNS[n][1] == 'sd_bgcode']:
+        check('sd', '%s: .bgcode listed, refused with a message' % n, n in done, 'see out/%s/clean.log' % n)
+        L = log(n)
+        check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
 
     # --- crash detection ---
     for n in [n for n in ('stock_crash', 'fts_crash') if n in runs]:

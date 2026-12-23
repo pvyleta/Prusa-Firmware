@@ -7489,6 +7489,15 @@ static void menu_action_sdfile(const char* filename)
 {
   if(eFilamentAction != FilamentAction::None) return;
 
+    // Binary G-code (.bgcode) cannot be printed: say so and go back to the list
+    const char *ext = strchr(filename, '.');
+    if (ext && ext[1] == 'B') {
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BGCODE_UNSUPPORTED));
+        lcd_clear();
+        lcd_draw_update = 2;
+        return;
+    }
+
     // Create a copy of card.filename on the stack since card.filename pointer
     // will be modified by the SD card library when searching for the file
     char selected_filename[FILENAME_LENGTH];
