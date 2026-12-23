@@ -172,6 +172,9 @@ RUNS = {
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
+    # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
+    'stock_nozzle': ('stock', 'nozzle_dia.txt', []),
+    'daily_nozzle': ('daily', 'nozzle_dia.txt', []),
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
@@ -1259,6 +1262,14 @@ def main():
         t = log('daily_calib')
         check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # The nozzle diameters of the menu, 0.2 and 0.3 mm too (issue 176)
+    for n in ('stock_nozzle', 'daily_nozzle'):
+        if n in runs:
+            t = log(n)
+            check('gcode', '%s: Nozzle d. cycles 0.20 to 0.80, 0.30 is kept and passes M862.1 P0.3' % n,
+                  'Script FINISHED' in t and 'TIMED OUT' not in t,
+                  'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # All languages in the daily build: menus from the copied part of the catalog, full-screen messages
     # (M862.1 nozzle warning, MSG_NOZZLE_DIFFERS_CONTINUE) from the external flash, wrapped as before
