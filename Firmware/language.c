@@ -40,7 +40,8 @@ const char _SEC_LANG[LANG_SIZE_RESERVED_XFLASH] __attribute__((aligned(SPM_PAGES
 static uint16_t lang_xfl_split;   // copied size of the selected catalog
 static uint32_t lang_xfl_addr;    // external flash address of its long part, 0 = not found
 
-const char MSG_LANG_MISSING[] PROGMEM_N1 = "Text missing. Flash the multi-language firmware again.";
+const char MSG_LANG_MISMATCH[] PROGMEM_N1 = "No matching texts in external flash. Flash MULTILANG with PrusaSlicer, or the ENGLISH firmware.";
+static const char MSG_TEXT_MISSING[] PROGMEM_N1 = "Text missing"; // short: callers may copy it to a buffer
 #else
 const char _SEC_LANG[LANG_SIZE_RESERVED] __attribute__((aligned(SPM_PAGESIZE))) PROGMEM_I2 = "_SEC_LANG";
 #endif
@@ -93,7 +94,7 @@ const char* lang_get_translation(const char* s)
 		if (pgm_read_byte(t)) return t;
 	}
 	if ((uint16_t)s < LANG_EXT_BASE) return s + 2; // built in: not translated, return orig. str.
-	return MSG_LANG_MISSING;
+	return MSG_TEXT_MISSING;
 }
 
 const char* lang_get_translation_x(const char* s)
@@ -101,7 +102,8 @@ const char* lang_get_translation_x(const char* s)
 	uint16_t ui = lang_get_offset(s);
 	if (lang_xfl_addr && (ui >= lang_xfl_split))
 		return (const char*)(LANG_XVP_BASE + (ui - lang_xfl_split));
-	return lang_get_translation(s);
+	const char* t = lang_get_translation(s);
+	return (t == MSG_TEXT_MISSING) ? MSG_LANG_MISMATCH : t; // full screen: say what to do
 }
 
 #else //XFLASH
@@ -190,6 +192,11 @@ static void lang_load(void)
 }
 
 uint8_t lang_is_loaded(void) { return lang_table != 0; }
+
+uint8_t lang_xfl_match(void)
+{
+	return lang_table ? (lang_xfl_addr != 0) : (lang_get_count() > 2);
+}
 
 // EEPROM_LANG and lang_selected are LANG_ID_PRI for English and LANG_ID_SEC for any other language
 // (as with English in the internal flash), EEPROM_LANG_CODE says which one. After flashing a new firmware,

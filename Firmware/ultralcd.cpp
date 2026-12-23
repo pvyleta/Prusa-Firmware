@@ -3738,7 +3738,7 @@ static void menu_setlang(uint8_t lang)
 #ifdef XFLASH
 		if (!lang_xfl_check(lang))
 		{
-			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
+			lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISMATCH);
 			if (!lang_is_loaded()) // nothing to select from: do not hold the printer in the menu
 			{
 				lcd_return_to_status();
@@ -3970,14 +3970,6 @@ void lcd_wizard() {
 void lcd_language()
 {
 	lcd_update_enable(true);
-#ifdef XFLASH
-	if (!lang_is_loaded() && (lang_get_count() <= 2))
-	{
-		// no catalog in either flash (only the MULTILANG hex has them)
-		lcd_show_fullscreen_message_and_wait_P(MSG_LANG_MISSING);
-		return;
-	}
-#endif //XFLASH
 	menu_goto(lcd_language_menu, 0, true, true);
 	lcd_timeoutToStatus.stop(); //infinite timeout
 	while ((menu_menu != lcd_status_screen) && (!lang_is_selected()))
