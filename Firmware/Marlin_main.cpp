@@ -2740,7 +2740,7 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 
 #ifdef TMC2130
 // Homing X or Y touches the end stop at least twice and is checked (issue 206, after Prusa's MK3.5). The motor slips
-// by whole electrical periods before the driver reports the stall (about 3, 1 mm, on an MK3S with 0.9 degree motors),
+// by whole electrical periods before the driver reports the stall (2 or 3, up to 0.96 mm, on an MK3S with 0.9 degree motors),
 // so the counted position of a touch only tells a stall in mid-axis: it must be within HOMING_TOUCH_EARLY mm before
 // and HOMING_TOUCH_LATE mm behind the last touch. The motor phase (MSCNT, 1024 = one electrical period) must be within
 // HOMING_PHASE_DIFF of the calibrated one, so that the alignment below cannot end up in the
