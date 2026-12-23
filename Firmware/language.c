@@ -91,8 +91,9 @@ const char* lang_get_translation(const char* s)
 	const bool ib = (s >= __loc_pri_start) && (s < __loc_pri_end);
 	if (!ib && (uint16_t)s < LANG_EXT_BASE) return s; // not a translated text
 	uint16_t ui = lang_get_offset(s);
-	if (ui) return (const char*)(LANG_XVP_BASE + ui);
-	return ib ? s + 2 : MSG_TEXT_MISSING;
+	const char* t = (const char*)(LANG_XVP_BASE + ui);
+	if (!ib) return ui ? t : MSG_TEXT_MISSING;
+	return (ui && lang_xfl_rd(t)) ? t : s + 2; // built in: empty in the catalog when it is the same in English
 }
 const char* lang_get_translation_x(const char* s)
 {
