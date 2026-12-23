@@ -894,6 +894,7 @@ uint8_t check_printer_version()
 
 void update_sec_lang_from_external_flash()
 {
+#ifndef EXP_XT
 	if ((boot_app_magic == BOOT_APP_MAGIC) && (boot_app_flags & BOOT_APP_FLG_USER0))
 	{
 		uint8_t lang = boot_reserved >> 3;
@@ -925,6 +926,7 @@ void update_sec_lang_from_external_flash()
 			}
 		}
 	}
+#endif
 	boot_app_magic = 0;
 }
 
@@ -2011,7 +2013,11 @@ static void gcode_M74() {
 static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
     res_fit_t fit[2];
+#ifdef EXP_A4
+    const uint16_t w = 0;
+#else
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
+#endif
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
@@ -2059,7 +2065,7 @@ static void gcode_M957() {
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
-            lcd_printf_P(PSTR("%S %.0f g\n%S"), _T(MSG_BED_CARRIAGE), (double)m, _T(MSG_SAVE));
+            lcd_printf_P(PSTR("%S %.0f g\n%S"), _TR(MSG_BED_CARRIAGE), (double)m, _TR(MSG_SAVE));
             if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
                 fts_carriage_g = (uint16_t)m;
                 fts_shaper_store();
@@ -2072,7 +2078,7 @@ static void gcode_M957() {
     bool odd = false;
     for (uint8_t axis = first; axis <= last; ++axis) odd |= f[axis] < 35 || f[axis] > 70;
     lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
-        odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
+        odd ? _TR(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
@@ -3464,7 +3470,7 @@ static void gcode_G80()
 
         // Go down until endstop is hit
         if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-            printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+            printf_P(_TR(MSG_BED_LEVELING_FAILED_POINT_LOW));
             break;
         }
         if (init_z_bckp - current_position[Z_AXIS] < 0.f) { //broken cable or initial Z coordinate too low. Go to MESH_HOME_Z_SEARCH and repeat last step (z-probe) again to distinguish between these two cases.
@@ -3473,7 +3479,7 @@ static void gcode_G80()
             st_synchronize();
 
             if (!find_bed_induction_sensor_point_z(has_z ? z0 - Z_CALIBRATION_THRESHOLD : -10.f, nProbeRetryCount)) { //if we have data from z calibration max allowed difference is 1mm for each point, if we dont have data max difference is 10mm from initial point
-                printf_P(_T(MSG_BED_LEVELING_FAILED_POINT_LOW));
+                printf_P(_TR(MSG_BED_LEVELING_FAILED_POINT_LOW));
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
@@ -5093,7 +5099,7 @@ void process_commands()
 
             find_bed_induction_sensor_point_z(-10.f, 3);
 
-			printf_P(_N("%S X: %.5f Y: %.5f Z: %.5f\n"), _T(MSG_BED), _x, _y, _z);
+			printf_P(_N("%S X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
 
             clean_up_after_endstop_move(l_feedmultiply);
             homing_flag = false;

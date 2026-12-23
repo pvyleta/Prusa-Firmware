@@ -182,6 +182,12 @@ extern const char* lang_get_translation_x(const char* s);
 #define LANG_EXT_ALIGN 16
 /** @brief reads a byte of external flash text (pointer >= LANG_XVP_BASE) */
 extern char lang_xfl_rd(const char* p);
+#ifdef EXP_XT
+#define txt_rd lang_xfl_rd
+extern uint8_t txt_len(const char* p);
+extern void txt_cpy(char* d, const char* s, uint8_t n);
+extern const char* txt_ram(const char* s);
+#endif
 /** @brief size of the part of the catalog at addr in external flash that is copied to the internal flash */
 extern uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header);
 
@@ -231,5 +237,15 @@ extern void lang_boot_update_start(uint8_t lang);
 #include "messages.h"
 
 
+
+#ifdef EXP_XT
+#define TLEN txt_len
+#define TCPY txt_cpy
+#define _TR(s) txt_ram(_T(s))
+#else
+#define TLEN strlen_P
+#define TCPY strncpy_P
+#define _TR(s) _T(s)
+#endif
 #endif //LANGUAGE_H
 

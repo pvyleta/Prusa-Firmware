@@ -61,6 +61,48 @@ typedef struct
 	uint8_t bits[8]; // bit set = a text starts at this address
 } lang_ext_index_t;
 
+#ifdef EXP_XT
+static uint32_t xt_addr; static uint16_t xt_count;
+static uint16_t xt_w(uint16_t off) { uint16_t w; XFLASH_SPI_ENTER(); xflash_rd_data(xt_addr + off, (uint8_t*)&w, 2); return w; }
+static uint16_t lang_get_offset(const char* s)
+{
+	if (!xt_addr) return 0;
+	uint16_t id;
+	if ((uint16_t)s < LANG_EXT_BASE) id = pgm_read_word((const uint16_t*)s);
+	else {
+		uint16_t addr = ((uint16_t)s - LANG_EXT_BASE) / LANG_EXT_ALIGN;
+		lang_ext_index_t e;
+		XFLASH_SPI_ENTER();
+		xflash_rd_data(xt_addr + 18 + 2 * xt_count + (addr / 64) * sizeof(e), (uint8_t*)&e, sizeof(e));
+		uint8_t slot = addr % 64; id = e.id;
+		const uint8_t* p = e.bits; uint8_t bits;
+		for (; slot >= 8; slot -= 8) for (bits = *p++; bits; bits &= bits - 1) id++;
+		for (bits = *p & ((1 << slot) - 1); bits; bits &= bits - 1) id++;
+	}
+	return xt_w(16 + 2 * id);
+}
+const char* lang_get_translation(const char* s)
+{
+	uint16_t ui = lang_get_offset(s);
+	if (ui) return (const char*)(LANG_XVP_BASE + ui);
+	if ((uint16_t)s < LANG_EXT_BASE) return s + 2;
+	return MSG_TEXT_MISSING;
+}
+const char* lang_get_translation_x(const char* s)
+{
+	const char* t = lang_get_translation(s);
+	return (t == MSG_TEXT_MISSING) ? MSG_LANG_MISMATCH : t;
+}
+uint8_t txt_len(const char* p) { uint8_t n = 0; while (txt_rd(p++)) n++; return n; }
+void txt_cpy(char* d, const char* s, uint8_t n) { while (n-- && (*d++ = txt_rd(s++))) {} }
+const char* txt_ram(const char* s)
+{
+	static char buf[3][21]; static uint8_t k;
+	if (++k > 2) k = 0;
+	txt_cpy(buf[k], s, 20);
+	return buf[k];
+}
+#else
 // offset of the text in the selected catalog, 0 = no catalog
 static uint16_t lang_get_offset(const char* s)
 {
@@ -106,6 +148,7 @@ const char* lang_get_translation_x(const char* s)
 	return (t == MSG_TEXT_MISSING) ? MSG_LANG_MISMATCH : t; // full screen: say what to do
 }
 
+#endif //EXP_XT
 #else //XFLASH
 
 const char* lang_get_translation(const char* s)
@@ -132,7 +175,12 @@ char lang_xfl_rd(const char* p)
 {
 	uint8_t c;
 	XFLASH_SPI_ENTER();
+	#ifdef EXP_XT
+	if ((uint16_t)p < LANG_XVP_BASE) return pgm_read_byte(p);
+	xflash_rd_data(xt_addr + ((uint16_t)p - LANG_XVP_BASE), &c, 1);
+#else
 	xflash_rd_data(lang_xfl_addr + ((uint16_t)p - LANG_XVP_BASE), &c, 1);
+#endif
 	return c;
 }
 
@@ -144,6 +192,28 @@ uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* header)
 	return size;
 }
 
+#ifdef EXP_XT
+static uint8_t lang_find(uint16_t code)
+{
+	lang_table_header_t h; uint32_t addr;
+	for (uint8_t lang = 2; lang_get_header(lang, &h, &addr); lang++)
+		if (h.code == code) { xt_addr = addr; xt_count = h.count; return 1; }
+	return 0;
+}
+uint8_t lang_is_loaded(void) { return xt_addr != 0; }
+uint8_t lang_xfl_check(uint8_t lang) { return lang >= 2; }
+uint8_t lang_xfl_match(void) { return xt_addr || (lang_get_count() > 2); }
+uint8_t lang_select(uint8_t lang)
+{
+	const uint16_t code = (lang < 2) ? eeprom_read_word((uint16_t*)EEPROM_LANG_CODE) : lang_get_code(lang);
+	if (!lang_find(code)) { lang_find(LANG_CODE_EN); return 0; }
+	lang_selected = (code == LANG_CODE_EN) ? LANG_ID_PRI : LANG_ID_SEC;
+	eeprom_update_byte((unsigned char*)EEPROM_LANG, lang_selected);
+	eeprom_update_word((uint16_t*)EEPROM_LANG_CODE, code);
+	return 1;
+}
+void lang_restore(void) {}
+#else
 // Checksum test of the copied part of a catalog in the internal or (xfl) external flash
 static uint8_t lang_sum_ok(uint32_t addr, uint16_t size, uint8_t xfl)
 {
@@ -228,6 +298,7 @@ void lang_restore(void)
 		}
 }
 
+#endif //EXP_XT
 #else //XFLASH
 
 static uint8_t lang_check(uint16_t addr)
@@ -467,6 +538,9 @@ uint16_t lang_print_sec_lang()
 
 void lang_boot_update_start(uint8_t lang)
 {
+#ifdef EXP_XT
+	(void)lang; return;
+#endif
 	uint8_t cnt = lang_get_count();
 	if ((lang < 2) || (lang > cnt)) return; //only languages from xflash can be selected
 	bootapp_reboot_user0(lang << 3);

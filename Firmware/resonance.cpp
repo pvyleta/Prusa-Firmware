@@ -43,6 +43,9 @@ static int8_t res_ref(uint16_t p)
 // Returns false if samples were lost (FIFO overflow, bus error) or stopped coming: the sensor
 // gets 4 ms per sample (2.5 ms at 400 Hz), so a sensor that answers but no longer samples (a
 // brown-out puts it back into standby) can't keep the axis shaking.
+#ifdef EXP_A2
+__attribute__((noinline))
+#endif
 static bool res_lockin(uint16_t n, uint32_t dph)
 {
     uint8_t over = 0;
@@ -73,6 +76,9 @@ static bool res_lockin(uint16_t n, uint32_t dph)
     return true;
 }
 
+#ifdef EXP_A1
+__attribute__((noinline))
+#endif
 uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, uint8_t *detail)
 {
     *detail = 0;

@@ -614,7 +614,7 @@ void lcdui_print_status_line(void) {
             break;
         case CustomMsg::TempCal: // PINDA temp calibration in progress
             lcd_set_cursor(0, 3);
-            lcd_printf_P(PSTR("%-12.12S%-d/6"), _T(MSG_PINDA_CALIBRATION), custom_message_state);
+            lcd_printf_P(PSTR("%-12.12S%-d/6"), _TR(MSG_PINDA_CALIBRATION), custom_message_state);
             break;
         case CustomMsg::TempCompPreheat:              // temp compensation preheat
             lcd_puts_at_P(0, 3, _T(MSG_PINDA_PREHEAT));
@@ -1117,7 +1117,7 @@ void lcd_menu_extruder_info()                     // NOT static due to using ins
 
     lcd_timeoutToStatus.stop(); //infinite timeout
     lcd_home();
-	lcd_printf_P(PSTR("%-15.15S%-5d\n" "%-15.15S%-5d\n"), _T(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _T(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
+	lcd_printf_P(PSTR("%-15.15S%-5d\n" "%-15.15S%-5d\n"), _TR(MSG_HOTEND_FAN_SPEED), 60*fan_speed[0], _TR(MSG_PRINT_FAN_SPEED), 60*fan_speed[1] );
     menu_back_if_clicked();
 }
 
@@ -1163,9 +1163,9 @@ static void lcd_menu_fails_stats_mmu_print() {
              " %-16.16S%-3d\n"
              " %-16.16S%-3d"
         ),
-        _T(MSG_LAST_PRINT_FAILURES),
-        _T(MSG_MMU_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_FAIL) ),
-        _T(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_LOAD_FAIL) ));
+        _TR(MSG_LAST_PRINT_FAILURES),
+        _TR(MSG_MMU_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_FAIL) ),
+        _TR(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_byte((uint8_t*)EEPROM_MMU_LOAD_FAIL) ));
     menu_back_if_clicked();
 }
 
@@ -1188,10 +1188,10 @@ static void lcd_menu_fails_stats_mmu_total() {
              " %-16.16S%-3d\n"
              " %-16.16S%-3d"
         ),
-        _T(MSG_TOTAL_FAILURES),
-        _T(MSG_MMU_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_FAIL_TOT) ),
-        _T(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_LOAD_FAIL_TOT) ),
-        _T(MSG_MMU_POWER_FAILS), clamp999( MMU2::mmu2.TMCFailures() ));
+        _TR(MSG_TOTAL_FAILURES),
+        _TR(MSG_MMU_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_FAIL_TOT) ),
+        _TR(MSG_MMU_LOAD_FAILS), clamp999( eeprom_read_word((uint16_t*)EEPROM_MMU_LOAD_FAIL_TOT) ),
+        _TR(MSG_MMU_POWER_FAILS), clamp999( MMU2::mmu2.TMCFailures() ));
     menu_back_if_clicked();
 }
 
@@ -1242,10 +1242,10 @@ static void lcd_menu_fails_stats_total()
 	lcd_timeoutToStatus.stop(); //infinite timeout
 	lcd_home();
     lcd_printf_P(failStatsFmt,
-        _T(MSG_TOTAL_FAILURES),
-        _T(MSG_POWER_FAILURES), clamp999( eeprom_read_word((uint16_t*)EEPROM_POWER_COUNT_TOT) ),
-        _T(MSG_FIL_RUNOUTS), clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) ),
-        _T(MSG_CRASH),
+        _TR(MSG_TOTAL_FAILURES),
+        _TR(MSG_POWER_FAILURES), clamp999( eeprom_read_word((uint16_t*)EEPROM_POWER_COUNT_TOT) ),
+        _TR(MSG_FIL_RUNOUTS), clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) ),
+        _TR(MSG_CRASH),
             clamp999( eeprom_read_word((uint16_t*)EEPROM_CRASH_COUNT_X_TOT) ),
             clamp999( eeprom_read_word((uint16_t*)EEPROM_CRASH_COUNT_Y_TOT) ));
     menu_back_if_clicked();
@@ -1271,10 +1271,10 @@ static void lcd_menu_fails_stats_print()
     uint8_t crashY = eeprom_read_byte((uint8_t*)EEPROM_CRASH_COUNT_Y);
     lcd_home();
     lcd_printf_P(failStatsFmt,
-        _T(MSG_LAST_PRINT_FAILURES),
-        _T(MSG_POWER_FAILURES), power,
-        _T(MSG_FIL_RUNOUTS), filam,
-        _T(MSG_CRASH), crashX, crashY);
+        _TR(MSG_LAST_PRINT_FAILURES),
+        _TR(MSG_POWER_FAILURES), power,
+        _TR(MSG_FIL_RUNOUTS), filam,
+        _TR(MSG_CRASH), crashX, crashY);
     menu_back_if_clicked();
 }
 
@@ -1326,10 +1326,10 @@ static void lcd_menu_fails_stats()
     uint16_t filamentTotal = clamp999( eeprom_read_word((uint16_t*)EEPROM_FERROR_COUNT_TOT) );
 	lcd_home();
 	lcd_printf_P(failStatsFmt,
-        _T(MSG_LAST_PRINT_FAILURES),
-        _T(MSG_FIL_RUNOUTS), filamentLast,
-        _T(MSG_TOTAL_FAILURES),
-        _T(MSG_FIL_RUNOUTS), filamentTotal);
+        _TR(MSG_LAST_PRINT_FAILURES),
+        _TR(MSG_FIL_RUNOUTS), filamentLast,
+        _TR(MSG_TOTAL_FAILURES),
+        _TR(MSG_FIL_RUNOUTS), filamentTotal);
 
 	menu_back_if_clicked();
 }
@@ -1455,7 +1455,7 @@ static void lcd_menu_voltages()
 static void lcd_menu_belt_status()
 {
 	lcd_home();
-    lcd_printf_P(PSTR("%S\n" " X %d\n" " Y %d"), _T(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
+    lcd_printf_P(PSTR("%S\n" " X %d\n" " Y %d"), _TR(MSG_BELT_STATUS), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_X)), eeprom_read_word((uint16_t*)(EEPROM_BELTSTATUS_Y)));
     menu_back_if_clicked();
 }
 #endif //TMC2130
@@ -2386,8 +2386,8 @@ void lcd_menu_statistics()
 			"%S:\n"
 			"%10ldh %02dm %02ds"
 		    ),
-            _T(MSG_FILAMENT_USED), _met,
-            _T(MSG_PRINT_TIME), _h, _m, _s);
+            _TR(MSG_FILAMENT_USED), _met,
+            _TR(MSG_PRINT_TIME), _h, _m, _s);
 		menu_back_if_clicked();
 	}
 	else
@@ -2408,8 +2408,8 @@ void lcd_menu_statistics()
 			"%S:\n"
 			"%10ldd %02dh %02dm"
             ),
-            _T(MSG_TOTAL_FILAMENT), _filament_m,
-            _T(MSG_TOTAL_PRINT_TIME), _days, _hours, _minutes);
+            _TR(MSG_TOTAL_FILAMENT), _filament_m,
+            _TR(MSG_TOTAL_PRINT_TIME), _days, _hours, _minutes);
         menu_back_if_clicked();
 	}
 }
@@ -2515,10 +2515,10 @@ static void lcd_menu_xyz_y_min()
 	  "%S:\n"
 	  "%S:"
 	 ),
-	 _T(MSG_Y_DIST_FROM_MIN),
+	 _TR(MSG_Y_DIST_FROM_MIN),
 	 STR_SEPARATOR,
-	 _T(MSG_LEFT),
-	 _T(MSG_RIGHT)
+	 _TR(MSG_LEFT),
+	 _TR(MSG_RIGHT)
 	);
 	for (uint8_t i = 0; i < 2; i++)
 	{
@@ -2558,10 +2558,10 @@ static void lcd_menu_xyz_skew()
 	  "%-14.14S:%3.2f" LCD_STR_DEGREE "\n"
 	  "%-14.14S:%3.2f" LCD_STR_DEGREE
 	 ),
-	 _T(MSG_MEASURED_SKEW),
+	 _TR(MSG_MEASURED_SKEW),
 	 STR_SEPARATOR,
-	 _T(MSG_SLIGHT_SKEW), _deg(bed_skew_angle_mild),
-	 _T(MSG_SEVERE_SKEW), _deg(bed_skew_angle_extreme)
+	 _TR(MSG_SLIGHT_SKEW), _deg(bed_skew_angle_mild),
+	 _TR(MSG_SEVERE_SKEW), _deg(bed_skew_angle_extreme)
 	);
 	lcd_set_cursor(15, 0);
 	if (angleDiff < 100){
@@ -3334,8 +3334,8 @@ void lcd_show_choices_prompt_P(uint8_t selected, const char *first_choice, const
     lcd_puts_P(second_choice);
     if (third_choice) {
         ////get size of third_choice, offset to the left. Make sure it doesn't overlap second_choice.
-        size_t third_choice_len = strlen_P(third_choice);
-        uint8_t second_col_end = second_col + strlen_P(second_choice) + 2;
+        size_t third_choice_len = TLEN(third_choice);
+        uint8_t second_col_end = second_col + TLEN(second_choice) + 2;
         uint8_t third_col;
         if (uint8_t pos = 19 - third_choice_len; pos > second_col_end) {third_col = pos;} else {third_col = second_col_end;}
         if (third_col > 18) {third_col = 18;} //backwards compatability - make sure at least one character of the third selection is shown
@@ -3907,7 +3907,7 @@ void lcd_first_layer_calibration_reset()
     eeprom_read_block(sheet_name, &EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].name, sizeof(Sheet::name));
     lcd_home();
     float offset = static_cast<int16_t>(eeprom_read_word(reinterpret_cast<uint16_t*>(&EEPROM_Sheets_base->s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].z_offset)))/cs.axis_steps_per_mm[Z_AXIS];
-    lcd_printf_P(_T(MSG_SHEET_OFFSET),
+    lcd_printf_P(_TR(MSG_SHEET_OFFSET),
             sheet_name, offset, menuData->reset ? ' ' : '>', menuData->reset ? '>' : ' ');// \n denotes line break, %.7s is replaced by 7 character long sheet name, %+1.3f is replaced by 6 character long floating point number, %c is replaced by > or white space (one character) based on whether first or second option is selected. % denoted place holders can not be reordered.
 
 }
@@ -4991,7 +4991,7 @@ uint8_t choose_menu_P(const char *header, const char *item, const char *last_ite
 {
     //following code should handle 3 to 127 number of items well
     const int8_t items_no = last_item?(MMU2::mmu2.Enabled()?6:5):(MMU2::mmu2.Enabled()?5:4);
-    const uint8_t item_len = item?strlen_P(item):0;
+    const uint8_t item_len = item?TLEN(item):0;
 	int8_t first = 0;
 	int8_t cursor_pos = 1;
 
@@ -5827,7 +5827,7 @@ const char menu_fmt_float13off[] PROGMEM = "%c%-13.13S%6.6S";
 static void lcd_advance_draw_K(char chr, float val)
 {
     if (val <= 0)
-        lcd_printf_P(menu_fmt_float13off, chr, MSG_ADVANCE_K, _T(MSG_OFF));
+        lcd_printf_P(menu_fmt_float13off, chr, MSG_ADVANCE_K, _TR(MSG_OFF));
     else
         lcd_printf_P(menu_fmt_float13, chr, MSG_ADVANCE_K, val);
 }
@@ -5885,7 +5885,7 @@ static void lcd_cancel_object_menu() {
     MENU_BEGIN();
     MENU_ITEM_BACK_P(_T(MSG_BACK));
     for (uint8_t i = 0; i < co_count; i++) {
-        sprintf_P(label, PSTR("%u %.7S"), i + 1, _T(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
+        sprintf_P(label, PSTR("%u %.7S"), i + 1, _TR(co_cancelled_get(i) ? MSG_OBJECT_SKIP : MSG_OBJECT_PRINT));
         menu_item_toggle_P(_T(MSG_OBJECT), label, lcd_cancel_object_toggle, 0x00);
     }
     MENU_END();
@@ -7153,7 +7153,7 @@ static void lcd_selftest_error(TestError testError, const char *_error_1, const 
 		}
 		if (details == FS_LEVEL) {
 			lcd_set_cursor(0, 3);
-			lcd_printf_P(_T(row3), _error_1);
+			lcd_printf_P(_TR(row3), _error_1);
 		} else {
 			lcd_puts_at_P(0, 3, _T(row3));
 			if (details) {
@@ -7592,7 +7592,7 @@ static bool lcd_message_check(uint8_t priority)
 static void lcd_updatestatus(const char *message, bool progmem = false)
 {
     if (progmem)
-        strncpy_P(lcd_status_message, message, LCD_WIDTH);
+        TCPY(lcd_status_message, message, LCD_WIDTH);
     else
         strncpy(lcd_status_message, message, LCD_WIDTH);
 

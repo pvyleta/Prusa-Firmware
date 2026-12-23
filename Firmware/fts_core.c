@@ -813,7 +813,12 @@ static int8_t hc_target(uint8_t a, uint16_t m)
 
 // Tick boundary: take over a new gain. The boundaries of the present cell move with it; the
 // sub-step phase is corrected so that the ideal position stays where it is.
-static inline __attribute__((always_inline)) void hc_gain_apply(const uint8_t a, const int8_t t)
+#ifdef EXP_T3
+static __attribute__((noinline)) void hc_gain_apply(
+#else
+static inline __attribute__((always_inline)) void hc_gain_apply(
+#endif
+const uint8_t a, const int8_t t)
 {
     if (t == fts_hc_gain[a]) return;
     const int8_t step = (int8_t)(t - fts_hc_gain[a]);
@@ -1084,7 +1089,12 @@ static inline __attribute__((always_inline)) ev_u24 ev_shl4(uint16_t x)
 // and s = +1 / -1. |g d| <= 16 * 127 < 2048, so all steps but one are clear from R alone.
 // Times: the phase grows by m per DDA period, so step k is at (top + 4096 (k - 1) - S(k - 1) - c)
 // / m periods: the even spacing dt, less S dt / 4096. Returns the number of steps.
-static inline __attribute__((always_inline)) uint8_t ev_hc_axis(uint8_t a, uint16_t m, fts_ev_out_t *o)
+#ifdef EXP_T1
+static __attribute__((noinline)) uint8_t ev_hc_axis(
+#else
+static inline __attribute__((always_inline)) uint8_t ev_hc_axis(
+#endif
+uint8_t a, uint16_t m, fts_ev_out_t *o)
 {
     const uint8_t down = fts_dda.dir & (uint8_t)(1 << a);
     const int8_t g = fts_hc_gain[a];
@@ -1151,7 +1161,12 @@ static inline __attribute__((always_inline)) uint8_t ev_hc_axis(uint8_t a, uint1
 
 // One axis of fts_event_boundary(). Inlined with a constant axis, so that every array is
 // addressed directly (a loop over the axes keeps its pointers on the stack).
-static inline __attribute__((always_inline)) void ev_bnd_axis(const uint8_t a, const fts_seg_t *s, uint8_t ndir, uint8_t tail, fts_ev_out_t *o)
+#ifdef EXP_T2
+#define BND_I static __attribute__((noinline))
+#else
+#define BND_I static inline __attribute__((always_inline))
+#endif
+BND_I void ev_bnd_axis(const uint8_t a, const fts_seg_t *s, uint8_t ndir, uint8_t tail, fts_ev_out_t *o)
 {
     const uint8_t bit = (uint8_t)(1 << a);
     const uint16_t m = s->mag[a];

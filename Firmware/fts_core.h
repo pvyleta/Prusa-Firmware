@@ -82,7 +82,7 @@ typedef struct {
 
 // Axes with the harmonic compensation (FTS_HARMONICS, see below)
 // X and Y; Z too with event stepping, which makes every Z step at its own time (issue 69)
-#if defined(FTS_HARMONICS) && defined(FTS_EVENT)
+#if defined(FTS_HARMONICS) && defined(FTS_EVENT) && !defined(EXP_T4)
 #define FTS_HC_AXES 3
 #else
 #define FTS_HC_AXES 2
