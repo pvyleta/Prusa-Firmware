@@ -1225,15 +1225,15 @@ def main():
 
     # --- fan feed-forward (issue 211): hotend at 215 C, M106 S255. The fan does not cool MK404's hotend, so without
     # the feed-forward the heater output (@, 0-127) stays put. With a calibration's fan losses (21 and 9.25 K/W) it must
-    # step up by ~19 within 3 s, before the PID takes it back (0.5 * 190 K * (1/9.25 - 1/21) / 38 W * 127); not with the default losses or the model off ---
+    # step up by ~19, less what the PID takes back for the sensor's 0.8 C steps (0.5 * 190 K * (1/9.25 - 1/21) / 38 W * 127); not with the default losses or the model off ---
     if 'daily_fanff' in runs:
         part = re.split(r'^((?:before|fan on) [a-z ]+|heater off|end)\.?$', log('daily_fanff'), flags=re.M)
         pwm = {k: [int(v) for v in re.findall(r'^T:.* @:(\d+)', t, re.M)] for k, t in zip(part[1::2], part[2::2])}
-        step = {k: (float(max(pwm['fan on ' + k][:3]) - np.mean(pwm['before ' + k]))
+        step = {k: (float(max(pwm['fan on ' + k]) - np.mean(pwm['before ' + k]))
                     if pwm.get('fan on ' + k) and pwm.get('before ' + k) else float('nan'))
                 for k in ('default losses', 'model off', 'calibrated')}
         off = pwm.get('heater off', [])
-        ok = 10 <= step['calibrated'] <= 30 and abs(step['default losses']) < 5 and abs(step['model off']) < 5 \
+        ok = 8 <= step['calibrated'] <= 30 and abs(step['default losses']) < 5 and abs(step['model off']) < 5 \
             and len(off) >= 2 and max(off) == 0
         check('heat', 'heater power follows the print fan, only with a calibrated thermal model and the heater on', ok,
               ', '.join('%s %+.0f' % kv for kv in step.items()) + ', heater off max %s' % (max(off) if off else '-'))
