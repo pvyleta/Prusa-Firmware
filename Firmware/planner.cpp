@@ -52,6 +52,7 @@
  */
 
 #include "Marlin.h"
+#include "bglend.h"
 #include "planner.h"
 #include "stepper.h"
 #include "temperature.h"
@@ -113,7 +114,7 @@ bool autotemp_enabled=false;
 //===========================================================================
 //=================semi-private variables, used in inline  functions    =====
 //===========================================================================
-block_t block_buffer[BLOCK_BUFFER_SIZE];    // A ring buffer for motion instfructions
+BG_LEND block_t block_buffer[BLOCK_BUFFER_SIZE];    // A ring buffer for motion instfructions
 volatile uint8_t block_buffer_head;         // Index of the next block to be pushed
 volatile uint8_t block_buffer_tail;         // Index of the block to process now
 

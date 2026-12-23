@@ -4,6 +4,7 @@
 //! @brief LCD
 
 #include "temperature.h"
+#include "bglend.h"
 #include "ultralcd.h"
 #include "Marlin.h"
 #include "language.h"
@@ -82,7 +83,7 @@ static const float manual_feedrate[] PROGMEM = MANUAL_FEEDRATE;
 static LongTimer lcd_status_message_timeout;
 static uint8_t lcd_status_message_level;
 static uint8_t lcd_status_message_idx = 0;
-static char lcd_status_message[LCD_WIDTH + 1];
+BG_LEND static char lcd_status_message[LCD_WIDTH + 1];
 
 /* !Configuration settings */
 

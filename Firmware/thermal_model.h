@@ -4,6 +4,7 @@
 #endif
 
 #include "planner.h"
+#include "bglend.h"
 
 // shortcuts to get model defaults
 #define __THERMAL_MODEL_DEF(MODEL, VAR) THERMAL_MODEL_##MODEL##_##VAR
@@ -70,7 +71,7 @@ struct model_data
 
 static bool enabled;          // model check enabled
 static bool warn_beep = true; // beep on warning threshold
-static model_data data;       // default heater data
+BG_LEND static model_data data;       // default heater data
 
 static bool calibrated(); // return calibration/model validity status
 static void check();      // check and trigger errors or warnings based on current state

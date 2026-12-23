@@ -1,10 +1,11 @@
 #include "mesh_bed_leveling.h"
+#include "bglend.h"
 #include "mesh_bed_calibration.h"
 #include "Configuration.h"
 
 #ifdef MESH_BED_LEVELING
 
-mesh_bed_leveling mbl;
+BG_LEND mesh_bed_leveling mbl;
 
 void mesh_bed_leveling::reset() {
     active = 0;

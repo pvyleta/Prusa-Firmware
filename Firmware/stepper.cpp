@@ -22,6 +22,7 @@
    and Philipp Tiefenbacher. */
 
 #include "Marlin.h"
+#include "bglend.h"
 #include "stepper.h"
 #include "planner.h"
 #include "temperature.h"
@@ -256,7 +257,7 @@ static volatile uint8_t fts_mode;      // Timer1 is run by the time-sliced path
 static volatile uint8_t fts_producing; // the producer is running (it is not reentrant)
 static volatile uint8_t fts_to_stock;  // the next block wants the stock interrupt
 static bool fts_on = true;             // use the time-sliced path for print moves
-static fts_block_t fts_blk;            // the block the generator is working on
+BG_LEND static fts_block_t fts_blk;            // the block the generator is working on
 static void st_fts_takeover();
 
 // A print that is stopped and saved (pause, crash, filament runout, power panic) has to resume
@@ -280,7 +281,7 @@ static void fts_resume_copy(block_resume_t &r, const block_t *b)
 }
 #define FTS_DONE_Q 8 // power of 2. With more blocks than that in the pipeline (shorter than about
                      // 4 ms each) the oldest are forgotten: a resume then starts a few blocks late.
-static fts_done_t fts_done[FTS_DONE_Q];
+BG_LEND static fts_done_t fts_done[FTS_DONE_Q];
 static uint8_t fts_done_head, fts_done_tail; // the producer adds, st_fts_retire() forgets
 // A block with a G92 E0 (BLOCK_FLAG_E_RESET) moves count_position[E] when the generator takes
 // it, before the motors have reached it: the sum of those moves (it wraps, only differences
@@ -1667,6 +1668,20 @@ void st_fts_after_isr_abort()
   fts_on = false;
 }
 
+#ifdef BGCODE
+void st_bg_lend(bg_lend_fn f)
+{
+  fts_bg_lend(f);
+  f(fts_done, sizeof(fts_done), fts_done_head == fts_done_tail ? BG_IDLE : BG_SAVE);
+  f(&fts_blk, sizeof(fts_blk), BG_SAVE);
+#ifdef FTS_EVENT
+  bool empty = true;
+  for (uint8_t a = 0; a < 4; ++a) empty &= ev_qh[a] == ev_qt[a];
+  f(ev_q, sizeof(ev_q), empty ? BG_IDLE : BG_SAVE);
+  f(ev_act, sizeof(ev_act), BG_SAVE);
+#endif
+}
+#endif
 bool st_fts_busy()
 {
 #ifdef FTS_EVENT

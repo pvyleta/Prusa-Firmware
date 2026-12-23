@@ -44,6 +44,7 @@
  */
 
 #include "Configuration.h"
+#include "bglend.h"
 #include "Marlin.h"
 #include "config.h"
 
@@ -1989,8 +1990,13 @@ static void gcode_M74() {
 // the response per Hz goes to the serial log), picks the MZV frequency per axis with Klipper's
 // method and saves it if confirmed. A frequency outside 35-70 Hz is flagged (loose belt).
 // With W: Y only, with W grams laid on the bed, to measure the bed carriage's mass for M74.
+// one axis' response, then its power (res_fit): scratch, filled anew by each M957
+BG_LEND static uint16_t m957_amp[RES_POINTS];
+#ifdef BGCODE
+void m957_bg_lend(bg_lend_fn f) { f(m957_amp, sizeof(m957_amp), BG_IDLE); }
+#endif
 static void gcode_M957() {
-    static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
+    uint16_t *const amp = m957_amp;
     res_fit_t fit[2];
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;

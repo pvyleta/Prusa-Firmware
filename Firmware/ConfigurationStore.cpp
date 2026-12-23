@@ -1,6 +1,7 @@
 //! @file
 
 #include "Marlin.h"
+#include "bglend.h"
 #include "planner.h"
 #include "temperature.h"
 #include "ConfigurationStore.h"
@@ -10,7 +11,7 @@
 #include "tmc2130.h"
 #endif
 
-M500_conf cs;
+BG_LEND M500_conf cs;
 
 #define EEPROM_VERSION "V2"
 

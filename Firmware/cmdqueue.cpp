@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include "bglend.h"
 #include <util/atomic.h>
 #include "cmdqueue.h"
 #include "cardreader.h"
@@ -11,7 +12,7 @@
 #include "power_panic.h"
 
 // Reserve BUFSIZE lines of length MAX_CMD_SIZE plus CMDBUFFER_RESERVE_FRONT.
-char cmdbuffer[BUFSIZE * (MAX_CMD_SIZE + 1) + CMDBUFFER_RESERVE_FRONT];
+BG_LEND char cmdbuffer[BUFSIZE * (MAX_CMD_SIZE + 1) + CMDBUFFER_RESERVE_FRONT];
 // Head of the circular buffer, where to read.
 size_t bufindr = 0;
 // Tail of the buffer, where to write.

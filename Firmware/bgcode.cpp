@@ -12,7 +12,7 @@
 #define BG_INLINE static inline __attribute__((always_inline))
 // Converter state lives in .noinit (after .bss), outside the RAM the firmware glue may lend to the converter.
 #ifdef __AVR__
-#define BG_STATE static __attribute__((noinit))
+#define BG_STATE static
 #else
 #define BG_STATE static
 #endif
@@ -798,19 +798,26 @@ static Result decode_fast(uint32_t us, uint32_t cs) {
     return s_err ? ERR_READ : OK;
 }
 // ---- file walk ----------------------------------------------------------------------------------------
+static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats);
+// without ram.out: a small text buffer on the stack (only then, so that conversion mode's stack stays small)
+static __attribute__((noinline)) Result convert_tbuf(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks,
+                                                     Stats *stats) {
+    uint8_t tbuf[TBUF];
+    s_tbuf = s_tp = tbuf;
+    s_tend = tbuf + TBUF;
+    return convert_run(ram, in_size, tmp_blocks, stats);
+}
 Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats) {
     s_ram = &ram;
     s_st = stats;
     memset(stats, 0, sizeof(*stats));
     s_in_size = in_size;
-    uint8_t tbuf[TBUF];
-    if (ram.out) {
-        s_tbuf = s_tp = ram.out;
-        s_tend = ram.out + ram.out_size;
-    } else {
-        s_tbuf = s_tp = tbuf;
-        s_tend = tbuf + TBUF;
-    }
+    if (!ram.out) return convert_tbuf(ram, in_size, tmp_blocks, stats);
+    s_tbuf = s_tp = ram.out;
+    s_tend = ram.out + ram.out_size;
+    return convert_run(ram, in_size, tmp_blocks, stats);
+}
+static Result convert_run(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *stats) {
     s_blk = 0xFFFFFFFF;
     s_err = false;
     if (!in_seek(0)) return ERR_READ;

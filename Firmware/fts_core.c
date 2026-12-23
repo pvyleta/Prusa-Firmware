@@ -1,6 +1,7 @@
 // Fixed-time-slice stepping core with integer FIR input shaping. See fts_core.h / README.md.
 #if defined(FTS_STEPPER) || defined(FTS_STANDALONE)
 #include "fts_core.h"
+#include "bglend.h"
 #include <string.h>
 
 #ifdef __AVR__
@@ -78,7 +79,7 @@ static volatile uint8_t gen_busy; // a block is being executed (read by fts_busy
 // Phases of the trapezoid. gen_next_phase() ends the block when it steps past PH_DEC.
 enum { PH_ACC = 0, PH_CRUISE = 1, PH_DEC = 2 };
 
-static struct {
+BG_LEND static struct {
     const fts_block_t *block; // the block being generated, NULL between blocks
     uint8_t  phase;
     uint32_t phase_left;   // dominant steps left in this phase
@@ -338,26 +339,26 @@ static void gen_tick(void)
 // X and Y get the shaper; Z and E only a delay to the centre of the X/Y shapers (a pulse split
 // between two ticks, so two taps), which needs a shorter line. E keeps the full length: the
 // pressure advance window reaches FTS_PA_HALF ticks beyond its delay.
-static int16_t    hist_xy[2][FTS_HIST];          // 1/256 step per tick
-static int16_t    hist_z[FTS_HIST_ZE];
-static int16_t    hist_e[FTS_HIST];
+BG_LEND static int16_t    hist_xy[2][FTS_HIST];          // 1/256 step per tick
+BG_LEND static int16_t    hist_z[FTS_HIST_ZE];
+BG_LEND static int16_t    hist_e[FTS_HIST];
 static uint8_t    hist_head;
 static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not handed on yet (x/65536 step)
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
-static fts_taps_t taps[2];
+BG_LEND static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
 #ifdef FTS_EXCITE
 // A shaper change while moving (fts_set_taps_live). It waits until the axis has been still for the
 // longer shaper (nothing in the part of its delay line either tap set reads, as at a layer change):
 // then the taps are simply swapped, with no effect on the motion. Until then the old taps stay.
-static fts_taps_t taps_new[2];                  // the new taps, until the pause comes
+BG_LEND static fts_taps_t taps_new[2];                  // the new taps, until the pause comes
 static uint8_t    swap_any;                     // a change is pending
 static uint8_t    swap_pend[2];                 // the axis waits for its pause
 static uint8_t    swap_end[2];                  // longest delay of both tap sets
 static uint8_t    quiet[2];                     // ticks the axis has had no motion entered, up to 255
 #endif
 
-static fts_seg_t        segq[FTS_SEG_Q];
+BG_LEND static fts_seg_t        segq[FTS_SEG_Q];
 static volatile uint8_t seg_head, seg_tail; // head: producer writes, tail: ISR reads
 
 // signed 8 x unsigned 8 bit, one MULSU (gcc makes a 16 x 16 bit multiply of it)
@@ -713,19 +714,19 @@ uint8_t fts_produce(void)
 // Stage 4: fixed-rate DDA. The per-event fast path is fts_dda_event() in the header; this is
 // the once-per-tick part.
 // ------------------------------------------------------------------------------------------
-fts_dda_t fts_dda;
+BG_LEND fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
 #ifdef FTS_EVENT
 // 32-byte aligned (no row crosses a 256-byte page): the step interrupts (fts_event_avr.h) address
 // an entry of a row with an ori
-int8_t  fts_hc_dd[FTS_HC_AXES][32] __attribute__((aligned(32)));
+BG_LEND int8_t  fts_hc_dd[FTS_HC_AXES][32] __attribute__((aligned(32)));
 #else
-int8_t  fts_hc_dd[FTS_HC_AXES][32];
+BG_LEND int8_t  fts_hc_dd[FTS_HC_AXES][32];
 #endif
 uint8_t fts_hc_idx[FTS_HC_AXES];
-static int8_t   hc_shift[FTS_HC_AXES][32];    // the shifts themselves (fts_hc_dd is their difference)
+BG_LEND static int8_t   hc_shift[FTS_HC_AXES][32];    // the shifts themselves (fts_hc_dd is their difference)
 int8_t  fts_hc_gain[FTS_HC_AXES];             // share of the table in use: 0, 4, 8, 12, 16 (all of it)
-static uint16_t hc_thresh[FTS_HC_AXES][4];    // speed from which 1, 2, 3, 4 quarters apply
+BG_LEND static uint16_t hc_thresh[FTS_HC_AXES][4];    // speed from which 1, 2, 3, 4 quarters apply
 static uint16_t hc_max[FTS_HC_AXES];          // speed from which nothing applies, 0 = no limit
 #define HC_HYST 16                            // speed band in which the gain keeps its value
 static uint8_t  hc_gated;                     // bit per axis: its gain depends on the speed
@@ -1293,6 +1294,28 @@ void fts_freeze(uint8_t on)
 {
     gen_frozen = on;
 }
+
+#ifdef BGCODE
+void fts_bg_lend(bg_lend_fn f)
+{
+    f(hist_xy, sizeof(hist_xy), BG_ZERO);
+    f(hist_z, sizeof(hist_z), BG_ZERO);
+    f(hist_e, sizeof(hist_e), BG_ZERO);
+    f(segq, sizeof(segq), seg_head == seg_tail ? BG_IDLE : BG_SAVE);
+    // state that stays while the printer stands still: saved
+    f(&gen, sizeof(gen), BG_SAVE);
+    f(&fts_dda, sizeof(fts_dda), BG_SAVE);
+    f(taps, sizeof(taps), BG_SAVE);
+#ifdef FTS_EXCITE
+    f(taps_new, sizeof(taps_new), BG_SAVE);
+#endif
+#ifdef FTS_HARMONICS
+    f(hc_shift, sizeof(hc_shift), BG_SAVE);
+    f(hc_thresh, sizeof(hc_thresh), BG_SAVE);
+    f(fts_hc_dd, sizeof(fts_hc_dd), BG_SAVE);
+#endif
+}
+#endif
 
 void fts_init(void)
 {

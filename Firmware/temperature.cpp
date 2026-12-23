@@ -2422,6 +2422,38 @@ void thermal_model_load_settings()
     thermal_model::setup();
 }
 
+#ifdef BGCODE
+const void *thermal_model_bg_data() { return &thermal_model::data; }
+uint16_t thermal_model_bg_size() { return sizeof(thermal_model::data); }
+static bool tm_same(float v, const float *ee) {
+    float e = eeprom_read_float((float *)ee);
+    return !memcmp(&v, &e, sizeof(v));
+}
+// the parameters thermal_model_load_settings() reads; the rest of the data is runtime state it resets
+bool thermal_model_bg_matches_eeprom() {
+    using thermal_model::data;
+    if (!tm_same(data.P, (float *)EEPROM_THERMAL_MODEL_P) || !tm_same(data.U, (float *)EEPROM_THERMAL_MODEL_U) ||
+        !tm_same(data.V, (float *)EEPROM_THERMAL_MODEL_V) || !tm_same(data.C, (float *)EEPROM_THERMAL_MODEL_C) ||
+        !tm_same(data.fS, (float *)EEPROM_THERMAL_MODEL_D) ||
+        !tm_same(data.Ta_corr, (float *)EEPROM_THERMAL_MODEL_Ta_corr) ||
+        !tm_same(data.warn, (float *)EEPROM_THERMAL_MODEL_W) || !tm_same(data.err, (float *)EEPROM_THERMAL_MODEL_E))
+        return false;
+    for (uint8_t i = 0; i < THERMAL_MODEL_R_SIZE; ++i)
+        if (!tm_same(data.R[i], (float *)EEPROM_THERMAL_MODEL_R + i)) return false;
+    const uint16_t L = data.L;
+    thermal_model_set_lag(eeprom_read_word((uint16_t *)EEPROM_THERMAL_MODEL_L));
+    const bool same = data.L == L;
+    data.L = L;
+    return same && thermal_model::calibrated();
+}
+void thermal_model_bg_reload() {
+    const bool en = thermal_model::enabled; // as M310 left it, maybe not saved
+    memset(&thermal_model::data, 0, sizeof(thermal_model::data));
+    thermal_model_load_settings();
+    thermal_model::enabled = en;
+}
+#endif
+
 void thermal_model_save_settings()
 {
     eeprom_update_byte_notify((uint8_t*)EEPROM_THERMAL_MODEL_ENABLE, thermal_model::enabled);
