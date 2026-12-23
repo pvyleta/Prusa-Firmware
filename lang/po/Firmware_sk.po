@@ -126,7 +126,7 @@ msgstr "Dĺžka osi"
 #: ../../Firmware/messages.cpp:75 ../../Firmware/ultralcd.cpp:2789
 #: ../../Firmware/ultralcd.cpp:2822 ../../Firmware/ultralcd.cpp:2976
 #: ../../Firmware/ultralcd.cpp:4371 ../../Firmware/ultralcd.cpp:5890
-#: ../../Firmware/ultralcd.cpp:6045 ../../Firmware/ultralcd.cpp:7878
+#: ../../Firmware/ultralcd.cpp:6045 ../../Firmware/ultralcd.cpp:7887
 msgid "Back"
 msgstr "Späť"
 
@@ -264,7 +264,7 @@ msgstr ""
 "Nie je možné vykonať akciu, filament je už zavedený. Najskôr ho vytiahnite."
 
 #. MSG_SD_REMOVED c=20
-#: ../../Firmware/messages.cpp:429 ../../Firmware/ultralcd.cpp:7799
+#: ../../Firmware/messages.cpp:430 ../../Firmware/ultralcd.cpp:7808
 msgid "Card removed"
 msgstr "Karta vysunutá"
 
@@ -1312,7 +1312,7 @@ msgid "N/A"
 msgstr "N/A"
 
 #. MSG_NEW_FIRMWARE_AVAILABLE c=20 r=2
-#: ../../Firmware/messages.cpp:430
+#: ../../Firmware/messages.cpp:431
 msgid "New firmware version available:"
 msgstr "Vyšla nová verzia firmware:"
 
@@ -1410,7 +1410,7 @@ msgstr "OK"
 #: ../../Firmware/ultralcd.cpp:4798 ../../Firmware/ultralcd.cpp:4830
 #: ../../Firmware/ultralcd.cpp:4863 ../../Firmware/ultralcd.cpp:4866
 #: ../../Firmware/ultralcd.cpp:5834 ../../Firmware/ultralcd.cpp:6021
-#: ../../Firmware/ultralcd.cpp:7881 ../../Firmware/ultralcd.cpp:7885
+#: ../../Firmware/ultralcd.cpp:7890 ../../Firmware/ultralcd.cpp:7894
 msgid "Off"
 msgstr "Vyp"
 
@@ -1428,8 +1428,8 @@ msgstr "Neplatné hodnoty nastavenia. Bude použité predvolené PID, Esteps at�
 #: ../../Firmware/ultralcd.cpp:4515 ../../Firmware/ultralcd.cpp:4793
 #: ../../Firmware/ultralcd.cpp:4798 ../../Firmware/ultralcd.cpp:4830
 #: ../../Firmware/ultralcd.cpp:4863 ../../Firmware/ultralcd.cpp:4866
-#: ../../Firmware/ultralcd.cpp:6021 ../../Firmware/ultralcd.cpp:7881
-#: ../../Firmware/ultralcd.cpp:7885
+#: ../../Firmware/ultralcd.cpp:6021 ../../Firmware/ultralcd.cpp:7890
+#: ../../Firmware/ultralcd.cpp:7894
 msgid "On"
 msgstr "Zap"
 
@@ -1614,7 +1614,7 @@ msgid "Please unload the filament first, then repeat this action."
 msgstr "Prosím vyberte filament a zopakujte túto akciu"
 
 #. MSG_NEW_FIRMWARE_PLEASE_UPGRADE c=20
-#: ../../Firmware/messages.cpp:431 ../../Firmware/util.cpp:224
+#: ../../Firmware/messages.cpp:432 ../../Firmware/util.cpp:224
 msgid "Please upgrade."
 msgstr "Aktualizujte prosím."
 
@@ -2023,7 +2023,7 @@ msgid "Sort"
 msgstr "Triediť"
 
 #. MSG_SORTING_FILES c=20
-#: ../../Firmware/cardreader.cpp:921 ../../Firmware/messages.cpp:123
+#: ../../Firmware/cardreader.cpp:923 ../../Firmware/messages.cpp:123
 msgid "Sorting files"
 msgstr "Triedenie súborov"
 
@@ -2760,6 +2760,11 @@ msgstr "iRun"
 #: ../../Firmware/messages.cpp:337 ../../Firmware/ultralcd.cpp:2746
 msgid "sync"
 msgstr "sync"
+
+#. MSG_BGCODE_UNSUPPORTED c=20 r=4
+#: ../../Firmware/messages.cpp:429
+msgid "Binary G-code is not supported. Turn it off in the slicer."
+msgstr "Binárny G-code nie je podporovaný. Vypnite ho v sliceri."
 
 #~ msgid "🔃Refresh"
 #~ msgstr "🔃Obnoviť"

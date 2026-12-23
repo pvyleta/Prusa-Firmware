@@ -7490,7 +7490,7 @@ static void menu_action_sdfile(const char* filename)
     // Binary G-code (.bgcode) cannot be printed: say so and go back to the list
     const char *ext = strchr(filename, '.');
     if (ext && ext[1] == 'B') {
-        lcd_show_fullscreen_message_and_wait_P(_n("Binary G-code is not supported. Turn it off in the slicer."));
+        lcd_show_fullscreen_message_and_wait_P(_TX(MSG_BGCODE_UNSUPPORTED));
         lcd_clear();
         lcd_draw_update = 2;
         return;

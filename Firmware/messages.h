@@ -411,6 +411,7 @@ extern const char MSG_SELFTEST_CHECK_ALLCORRECT [];
 extern const char MSG_CALIBRATING_HOME [];
 extern const char MSG_CHECKING_FILE [];
 extern const char MSG_FILE_INCOMPLETE [];
+extern const char MSG_BGCODE_UNSUPPORTED [];
 extern const char MSG_SD_REMOVED [];
 extern const char MSG_NEW_FIRMWARE_AVAILABLE [];
 extern const char MSG_NEW_FIRMWARE_PLEASE_UPGRADE [];
