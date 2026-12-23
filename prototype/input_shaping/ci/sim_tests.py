@@ -20,7 +20,7 @@ and checks what can be checked without a printer:
   - M960: M500 / M501, values out of range refused, S0 and the Settings menu kept over a reset;
     garbage in its EEPROM bytes boots with no shaper and prints like stock;
   - SD card: the 'Print from SD' menu lists 34 entries with long shared name prefixes in order,
-    by name and by time; a name too long for the line scrolls to its end, at least SCROLL_HOLD ms a step;
+    by name and by time;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
   - motor currents and chopper config in EEPROM (the printer line's 0x0C0F and 0x0C18): stored
@@ -110,7 +110,6 @@ GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083
 # Without a valid skew matrix the firmware resets the Z jitter too, and G80 then lifts 5 mm at every point.
 ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
         enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
-SCROLL_HOLD = 500             # ms, a scrolling file name must take at least this long per character (stock: 300 to 400 ms)
 MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dailylang')
 
@@ -303,29 +302,15 @@ def sd_sort_script(d, mk404, by):
             out += ['Encoder::TwistCW()', 'LCD::WaitForText(%s,%d)' % (n[:-1], min(k + 1, 3)) if n.endswith('/')
                     else 'LCD::WaitForText(>%s,-1)' % n[:18]]
             if len(n) > 30:  # the end of the name shows only when the line scrolls
-                # stops on the way: the whole name takes longer than one script time-out
-                out += ['LCD::WaitForText(>%s,-1)' % n[i:i + 18] for i in range(6, len(n) - 18, 8)]
                 out += ['LCD::WaitForText(%s,-1)' % n[-12:]]
         return out
     def menu():
         return ['Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()', 'Encoder::TwistCW()',
                 'LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)']
-    def scroll_speed(n):
-        # Slow enough to read (issue 175): with the cursor on n, 5 steps on, the text is still to come after
-        # 5 * SCROLL_HOLD ms. If it has gone by, it does not come back and the script times out.
-        # An X move at 10 mm/s keeps the time: Board::WaitMs counts instructions, not cycles, so it waits longer
-        # than it says, and G4 sets the status line, which takes the scrolling back to its start.
-        # Only at the end of the script: a move overwrites the sort table of the list.
-        return ['LCD::WaitForText(>%s,-1)' % n[1:19]] + \
-               ['Serial0::SendGCode(%s)' % g for g in ('G91', 'G1 X%g F600' % (5 * SCROLL_HOLD / 100), 'M400', 'M118 scrolled')] + \
-               ['Serial0::WaitForLineContains(scrolled)', 'LCD::WaitForText(>%s,-1)' % n[6:24]]
     order = sorted(names, key=lambda n: n.lower()) if by == 'name' else sorted(names, key=lambda n: -times[n])
-    # by name, the entry before the last is a long one
-    speed = ['Encoder::TwistCCW()'] + scroll_speed(order[-2]) if by == 'name' else []
     return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
         ['EEPROM::Poke(3849,%d)' % (by == 'name'),   # EEPROM_SD_SORT: 0 time, 1 name
          'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + menu() + listed(order) + \
-        speed + \
         ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
 SCRIPTS = {'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),

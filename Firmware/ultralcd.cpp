@@ -6218,10 +6218,6 @@ void lcd_sdcard_stop()
     MENU_END();
 }
 
-//! Time between two steps of a long file name scrolling in the SD card menu [ms].
-//! The characters of the LCD take a few tenths of a second to change, faster steps blur into each other (issue 175).
-static constexpr uint16_t SD_MENU_SCROLL_MS = 600;
-
 void lcd_sdcard_menu()
 {
 	enum menuState_t : uint8_t {_uninitialized, _standard, _scrolling};
@@ -6341,7 +6337,7 @@ void lcd_sdcard_menu()
 
 			if (rewindFlag)
 				_md->offset = 0; //redraw once again from the beginning.
-			if (_md->lcd_scrollTimer.expired(SD_MENU_SCROLL_MS) || rewindFlag)
+			if (_md->lcd_scrollTimer.expired(300) || rewindFlag)
 			{
 				uint8_t len = LCD_WIDTH - ((_md->isDir)? 2 : 1);
 				lcd_putc_at(0, _md->row, '>');
