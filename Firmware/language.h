@@ -189,8 +189,11 @@ extern uint16_t lang_xfl_copy_size(uint32_t addr, const lang_table_header_t* hea
 extern uint8_t lang_is_loaded(void);
 /** @brief 1 = the catalog of language lang in the external flash can be copied to the internal flash */
 extern uint8_t lang_xfl_check(uint8_t lang);
-/** @brief shown for a text which is not available, and when there is no usable catalog */
-extern const char MSG_LANG_MISSING[];
+/** @brief 1 = the texts in the external flash belong to exactly this firmware (_PRI_LANG_SIGNATURE).
+ *  After lang_select(). With a loaded language that language must be there, else any. */
+extern uint8_t lang_xfl_match(void);
+/** @brief shown when lang_xfl_match() fails, for a full-screen text that is not available, and for a refused catalog */
+extern const char MSG_LANG_MISMATCH[];
 
 /** @brief a firmware update brings English: copy the language set before (EEPROM_LANG_CODE) again.
  *  Restarts the printer, returns if that language is not available. */

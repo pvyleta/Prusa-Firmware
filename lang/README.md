@@ -44,7 +44,9 @@ Lower-level tools:
 All languages, English included, are catalogs in the external flash. The selected one is copied to a reserved area of the internal flash; long texts that only full-screen messages use stay in the external flash and are read from there (``_TX()``). The English texts are not part of the firmware image:
 
 * ``PROGMEM_I1``: the text is only in the catalogs. ``lang-build.py`` takes the English text from the firmware's ELF file, for the English catalog and wherever a language has no translation.
-* ``PROGMEM_IB``: the English text is also built into the firmware. Use it for messages that must be readable without a catalog (language selection, errors) and for texts printed to the serial line in English (``_O()``).
+* ``PROGMEM_IB``: the English text is also built into the firmware. Use it only for the language selection, which must work without a catalog, and for texts printed to the serial line in English (``_O()``).
+
+The signature in the catalogs is a checksum of the whole firmware, which includes its git commit (``lang-map.py``). At every start the firmware checks that the external flash has catalogs with its own signature and shows a note if not (``lang_xfl_match()``).
 
 These printers need the CMake build (``ninja MK3S_MULTILANG``); ``fw-build.sh`` only supports printers without external flash. The hex file comes with English in the reserved area, so it works right after flashing. If another language was set (``EEPROM_LANG_CODE``), the firmware copies it again at the first start (``lang_restore()``).
 
