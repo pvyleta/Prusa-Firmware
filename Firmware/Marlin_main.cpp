@@ -2021,7 +2021,6 @@ static void gcode_M957() {
     static uint16_t amp[RES_POINTS]; // one axis' response, then its power (res_fit)
     bool odd = false; // a frequency outside 35-70 Hz: something is loose (Buddy firmware, input_shaper_config.hpp)
     const uint16_t w = code_seen('W') ? code_value_long() : 0;
-#endif
     const bool only_x = code_seen('X') && !code_seen('Y') && !w;
     const uint8_t first = (w || (code_seen('Y') && !code_seen('X'))) ? Y_AXIS : X_AXIS;
     const uint8_t last = only_x ? X_AXIS : Y_AXIS;
@@ -2080,8 +2079,8 @@ static void gcode_M957() {
         lcd_update_enable(true);
         return;
     }
-    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%S%S%S"), (double)f[X_AXIS], (double)f[Y_AXIS],
-        odd ? _T(MSG_RES_CHECK_BELTS) : PSTR(""), odd ? PSTR("\n") : PSTR(""), _T(MSG_SAVE));
+    lcd_printf_P(PSTR("MZV X%.1f Y%.1f\n%s%S%s"), (double)f[X_AXIS], (double)f[Y_AXIS],
+        odd ? _TR(MSG_RES_CHECK_BELTS) : "", odd ? PSTR("\n") : PSTR(""), _TR(MSG_SAVE));
     if (lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE) {
         fts_shaper_type = FTS_SHAPER_MZV;
         fts_shaper_freq[X_AXIS] = f[X_AXIS];
