@@ -1763,6 +1763,8 @@ void st_isr_enable()
 static bool fts_mbl_travel; // G80 is planning a travel move between two probe points
 
 #ifdef FTS_HOMING
+static bool fts_in_homeaxis; // homeaxis() is running
+
 bool st_fts_block_allowed(bool)
 {
   // Every block: homing, probing and the moves of a power panic run on this path too, and the stock
@@ -1776,8 +1778,10 @@ bool st_fts_block_direct()
 {
   // Homing and probing moves need no shaping, and shaped each of them starts late and its end is
   // waited for a delay line (64 ms) longer. The travel of G80 between two probe points stays shaped.
-  return check_endstops || check_z_endstop || homing_flag || (mesh_bed_leveling_flag && !fts_mbl_travel);
+  return check_endstops || check_z_endstop || homing_flag || fts_in_homeaxis || (mesh_bed_leveling_flag && !fts_mbl_travel);
 }
+
+bool st_fts_set_homing(bool on) { const bool was = fts_in_homeaxis; fts_in_homeaxis = on; return was; }
 #else
 bool st_fts_block_allowed()
 {
