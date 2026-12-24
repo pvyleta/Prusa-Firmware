@@ -240,6 +240,8 @@ RUNS = {
     'fts0_extreme': ('fts', 'extreme_moves.gcode', ['M960 T0', 'M214 E0']),
     'daily_extreme': ('daily', 'extreme_moves.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05']),
     'fts_cancel':  ('fts', 'cancel_object.gcode', []),
+    'fts_cancele': ('fts', 'cancel_abs_e.gcode', []),
+    'fts_m32':     ('fts', 'sd_m32', []),
     # G-code sliced with Prusa's stock MK3.5 printer profile (M862.3 MK3.5, M555, G29 P1/A, Buddy M593)
     'fts_mk35':    ('fts', 'mk35_gcode.gcode', ZCAL),
     'stock_jd':    ('stock', 'jd_curves.gcode', []),
@@ -425,6 +427,15 @@ def sd_many_script(d, mk404):
         ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1)', 'LCD::WaitForText(Some files will not,0)',
          'Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(Sorting files,-1)', 'Board::Quit()']
 
+def sd_m32_script(d, mk404):
+    """Object 1 cancelled, then M32 starts a file: its object 1 must print (as with M24)."""
+    sd_image(d, {'next.gco': ('M486 S1\nG1 X50 F6000\nM486 S-1\nM400\n', 1700000000)}, mk404)
+    return ['ScriptHost::SetTimeoutMs(20000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)',
+         'Serial0::SendGCode(M486 P1)', 'Serial0::WaitForLine(ok)', 'Serial0::SendGCode(M32 next.gco)',
+         'Serial0::WaitForLineContains(Done printing file)', 'Board::WaitMs(500)',
+         'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
 # sha256 of what libbgcode makes of tests/sd_bgmenu.bgcode (42,019 B, heatshrink 12/4 + MeatPack with comments)
 BGMENU_SHA = '7a9ec961fe1b736109e7e441208fce7255b1dc462082dc8a27957a75363d3260'
 BGONLY_N = 12
@@ -476,6 +487,7 @@ SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'sd_bgmenu': sd_bgmenu_script,
            'sd_bgmenu_only': lambda d, mk404: sd_bgmenu_script(d, mk404, True),
            'sd_many': sd_many_script,
+           'sd_m32': sd_m32_script,
            'homecheck_X': lambda d, mk404: home_check_script('X', False),
            'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
            'homecheck_X_0.9': lambda d, mk404: home_check_script('X', True),
@@ -755,6 +767,18 @@ def main():
         check('gcode', 'M486: cancelled object skipped, the others print',
               abs(e - want) <= 2 and xmax < 65 and 'Unknown command' not in L,
               'E %d steps (want %d), X range %.1f mm (want 60; 140 with object 1)' % (e, want, xmax))
+    # --- the same with absolute E and G92 (cancel_abs_e.gcode) ---
+    if 'fts_cancele' in done:
+        r = vcd('fts_cancele'); L = log('fts_cancele')
+        e = abs(int(r['E'][1].sum())); want = int(round(5 * V.SPM['E']))
+        es = [(float(a), float(b)) for a, b in re.findall(r' E:(-?\d+\.\d+) Count X.* E:(-?\d+\.\d+)', L)]
+        check('gcode', 'M486, G92 with absolute E: skipped E not extruded', abs(e - want) <= 2,
+              'E %d steps (want %d)' % (e, want))
+        check('gcode', 'M486 with absolute E: motor position as in the G-code',
+              [a for a, _ in es[1:4]] == [9, 11, 6] and all(abs(a - b) < 0.02 for a, b in es), 'E, motor: %s' % es)
+    if 'fts_m32' in done:
+        x = re.findall(r'Count X: (-?\d+\.\d+)', log('fts_m32'))
+        check('gcode', 'M32 starts a new print: cancelled objects forgotten', x and float(x[-1]) == 50, 'X %s (want 50)' % x[-1:])
     # --- stock MK3.5 profile G-code: G29 levels the print area once, shaper kept, next G28 levels ---
     if 'fts_mk35' in done:
         r = vcd('fts_mk35'); L = log('fts_mk35')

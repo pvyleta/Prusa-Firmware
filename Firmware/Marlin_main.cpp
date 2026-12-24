@@ -2424,9 +2424,12 @@ void co_cancelled_set(uint8_t obj, bool cancelled) {
 }
 
 // A move of a cancelled object: not made. With absolute E the extruder position still follows the
-// G-code, so the next object does not extrude the skipped length at once.
+// G-code, so the next object does not extrude the skipped length at once. The moves before it finish
+// first (a stop only at the first skipped move): they add their E to the position set here.
 static void co_skip_move() {
     if (!(axis_relative_modes & E_AXIS_MASK) && destination[E_AXIS] != current_position[E_AXIS]) {
+        st_synchronize();
+        if (planner_aborted) return; // paused, crashed: this line runs again after the resume
         current_position[E_AXIS] = destination[E_AXIS];
         plan_set_e_position(current_position[E_AXIS]);
     }
@@ -2503,7 +2506,7 @@ static void mk35_mbl_add(const int16_t a[4]) {
 
 static void gcode_G29() {
     if (code_seen('A')) {
-        char cmd[32];
+        char cmd[36]; // four times -32768
         if ((mk35_state & (MK35_MBL | MK35_WHOLE_BED)) == MK35_MBL)
             sprintf_P(cmd, PSTR("G80 X%d Y%d W%d H%d"), mk35_mbl[0], mk35_mbl[1],
                       mk35_mbl[2] - mk35_mbl[0], mk35_mbl[3] - mk35_mbl[1]);
@@ -5883,6 +5886,9 @@ void process_commands()
                 // A new print has started from scratch, reset stats
                 failstats_reset_print();
                 sdpos_atomic = 0;
+#ifdef FTS_STEPPER
+                co_reset();
+#endif
 #ifndef LA_NOCOMPAT
                 la10c_reset();
 #endif

@@ -1647,8 +1647,16 @@ Having the real displacement of the head, we can calculate the total movement le
   ENABLE_STEPPER_DRIVER_INTERRUPT();
 }
 
+// E is set here: a G92 E0 still waiting for the next move must not set it back to 0
+static void plan_cancel_e_reset()
+{
+  plan_reset_next_e_queue = false;
+  plan_reset_next_e_sched = false;
+}
+
 void plan_set_position(float x, float y, float z, const float &e)
 {
+  plan_cancel_e_reset();
     world2machine(x, y);
 
   position[X_AXIS] = lround(x*cs.axis_steps_per_mm[X_AXIS]);
@@ -1684,6 +1692,7 @@ void plan_set_z_position(const float &z)
 
 void plan_set_e_position(const float &e)
 {
+  plan_cancel_e_reset();
   #ifdef LIN_ADVANCE
   position_float[E_AXIS] = e;
   #endif
