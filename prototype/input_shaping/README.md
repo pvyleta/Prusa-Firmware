@@ -517,8 +517,8 @@ call scripts in `ci/`, which also run locally:
     period off and in mid-axis all end at the same home, a changed motor phase is learned; on 0.9 degree motors the homing
     threshold must be low enough that the motor doesn't end whole periods away from the stop (issue 239);
   - tuned X/Y homing (`dtune_*`, the daily build with `HOMING_AUTOTUNE`, issue 250), on 0.9 and 1.8 degree motors: a motor
-    that slips above one threshold and stops early below another; the middle is found, tuned again when the motor
-    changes, home stays in place, and nothing is tuned after a crash;
+    that slips above one threshold and stops early below another; the middle is found, tuned again when that
+    value slips, home stays in place, and nothing is tuned after a crash;
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);

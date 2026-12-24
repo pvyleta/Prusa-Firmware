@@ -528,6 +528,8 @@ HOMETUNE = [('first home tunes', '', 0, [(-5, 600), (-8, 60000)], -2, True),
             # measured on the printer: the stall shows earlier with every threshold, 0.25 mm between 2 and -8. All of these
             # home to the same place, and the search must not end where it is half a period from the first one
             ('forgotten, stalls earlier and earlier', 'M924 T', 1, [(0, 140), (-2, 280), (-4, 540), (-8, 560)], -3, True),
+            # the lowest thresholds stop a whole period early, where the motor phase is right again
+            ('forgotten, low values one period off', 'M924 T', 1, [(0, 400), (-1, 720), (-2, 1024)], 1, True),
             ('forgotten, other motor phase', 'M924 T', 0, [(-5, 60000)], -2, True),
             ('forgotten, phase calibration', 'M924 T', 9, [], None, False)]
 
@@ -1553,7 +1555,7 @@ def main():
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
         new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its 8 touches, 562 (+-64)
         for (what, _, touches, *_), (p, k, t) in zip(HOMECHECK, got):
-            unlearned = re.search(r'home \d$|^8 touches', what)  # lined up with the old phase, maybe a period further
+            unlearned = re.search(r'home \d$|^8 touches', what)  # lined up with the old phase; which period is not checked
             ref = p - p % 1024 + got[0][0] % 1024 if unlearned else got[new if what.startswith('new') else 0][0]
             if unlearned and 'result value' in t: bad.append(what + ': stored')
             if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))

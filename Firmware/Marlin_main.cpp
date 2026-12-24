@@ -2736,7 +2736,12 @@ static uint8_t homing_off_at[2];    // the phase of the first of them, as the st
 
 static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
 
+#endif //TMC2130
+
 #ifdef HOMING_AUTOTUNE
+#ifndef TMC2130
+#error "HOMING_AUTOTUNE needs TMC2130 StallGuard homing"
+#endif
 // Faster X/Y homing with a StallGuard threshold the printer finds for itself (issue 250). The idea and the speeds are
 // those of Prusa's MK3.5 (1.8 degree motors) and MK4 (0.9 degree), whose firmware tries several thresholds too.
 // Every slow touch starts 10 mm from where the last one ended, so its counted position says what the motor did:
@@ -2782,7 +2787,7 @@ static int8_t homing_sgt_load(uint8_t axis) {
 
 // A touch this many steps (5/8 electrical period) from where the last one ended has slipped or stopped early. Good
 // touches are up to half a period apart: the motor stalls at one of two or three full steps.
-static uint8_t homing_slip_steps(uint8_t axis) { return tmc2130_get_res(axis) * 5 / 2; }
+static uint16_t homing_slip_steps(uint8_t axis) { return tmc2130_get_res(axis) * 5 / 2; }
 
 // One slow touch: 10 mm back, then towards the stop by up to reach. Returns the steps past the last touch.
 static long homing_touch(uint8_t axis, int8_t dir, float reach, float feedrate_mm_s) {
@@ -2828,20 +2833,23 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 	status[LCD_WIDTH] = 0;
 	lcd_setstatuspgm(_T(MSG_CALIBRATING_HOME));
 
-	const uint8_t slip = homing_slip_steps(axis);
+	const uint16_t slip = homing_slip_steps(axis);
 	const bool aligned = tmc2130_home_enabled && tmc2130_home_origin[axis] <= 63;
 	const uint16_t origin = tmc2130_home_origin[axis] * 16 + 8;
 	HomingRun steady = {}; // touches in one place
 	HomingRun phase = {};  // and with the motor near its calibrated phase
-	int16_t at = 0;  // counted position, summed up over the run
-	int16_t ref = 0; // sum of the positions of the first threshold in the run
+	bool still = false; // the last threshold did not slip or stop in mid-axis: its touches can be compared with the next
+	int16_t at = 0;  // counted position, summed up over the thresholds since then
+	int16_t ref = INT16_MIN; // sum of the positions of the first one of them
+	int16_t ref_phase = INT16_MIN; // and of the first one near the phase
+	const int16_t eighth = HOMING_TUNE_TOUCHES * tmc2130_get_res(axis) / 2; // of a period, in the sums
 	for (int8_t sgt = HOMING_SGT_MAX; sgt >= HOMING_SGT_MIN; sgt--) {
 		tmc2130_home_set_sgt(axis, sgt);
 		int16_t sum = 0;
 		bool good = true;
 		uint8_t off = 0; // touches at another motor phase
 		for (uint8_t i = 0; i <= HOMING_TUNE_TOUCHES; i++) {
-			const bool seat = !steady.run && !i; // the last threshold was bad: the axis can be anywhere
+			const bool seat = !still && !i; // the axis can be anywhere
 			const long past = homing_touch(axis, dir, seat ? 1.1f * max_length(axis) : HOMING_REACH, feedrate_mm_s);
 			if (planner_aborted) {
 				lcd_setstatus(status);
@@ -2862,11 +2870,17 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 			sum += at;
 			if (!aligned || abs(mscnt_diff(mscnt, origin)) > HOMING_PHASE_DIFF) off++;
 		}
-		// A threshold may have one touch in four at another phase: the home then takes one more touch
-		bool done = phase.add(good && off <= 1, sgt);
-		if (good && !steady.run) ref = sum;
+		still = good;
+		if (!good) ref = ref_phase = INT16_MIN;
+		else if (ref == INT16_MIN) ref = sum;
+		// A threshold may have one touch in four at another phase: the home then takes one more touch. Two places near the
+		// phase in the same period are less than 3/4 period apart, further away it is the phase of the next period.
+		bool near = good && off <= 1;
+		if (near && ref_phase == INT16_MIN) ref_phase = sum;
+		if (near && ref_phase - sum > 6 * eighth) near = false;
+		bool done = phase.add(near, sgt);
 		// on average more than half a period before the stop
-		else if (ref - sum > (int16_t)(HOMING_TUNE_TOUCHES * 2) * (int16_t)tmc2130_get_res(axis)) good = false;
+		if (good && ref - sum > 4 * eighth) good = false;
 		if (steady.add(good, sgt) && !phase.run) done = true;
 		if (done) break;
 	}
@@ -2883,6 +2897,7 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 }
 #endif //HOMING_AUTOTUNE
 
+#ifdef TMC2130
 void homeaxis(uint8_t axis, uint8_t cnt, uint8_t* pstep)
 #else
 void homeaxis(uint8_t axis, uint8_t cnt)
