@@ -20,6 +20,11 @@ again unasked. Add a line whenever an approach is given up.
 - Cancelling the 1x motor tone with `M594`: its best phase swings about 100 degrees along the Y travel, so no fixed
   value works (12-19). A 4x term: feasible, at most 1.2 dBA, not built (issue 67).
 - Homing that ignores a lower `M203 Z`: Owner (12-20). A speed band for Z tone cancelling: not asked.
+- Reserving registers (`-ffixed-r2` and more) for the step interrupt: 3 to 7 points of CPU, but avr-libc's `printf`
+  and `strtol` use them and would need rebuilding; Owner: too fragile (12-20, issue 130).
+- 16 microsteps on X/Y for sound: no audible difference to 8 (under 1 dB) and arcs get slower (12-20, issue 64).
+- Linearity correction on E for print quality: a test tower showed no difference between 0 and 90; E is set to 25
+  like X/Y (12-20, issue 138).
 - Stepper type switch by G-code: EEPROM and steps/mm side effects; `M350` + `M92` cover tests (12-19).
 - Pressing into the end stop after the stall (stock's 48 steps) to fix homing scatter on 0.9 degree motors: does
   not fix it; lower thresholds do (12-24, issue 239).
@@ -41,6 +46,9 @@ again unasked. Add a line whenever an approach is given up.
 
 ## Flash and RAM
 
+- A faster skew fit in M45 (early stop, exact elimination): 4 s saved per calibration but results no longer
+  bit-identical; left as is (12-20).
+- `noinline` on the XYZ calibration's step-loop functions: changes step timing. Do not.
 - Removing features from the owner's build to save flash: Owner ([ADR 4](decisions/0004-no-feature-is-removed-from-the-firmware-just-to.md)).
 - Compressing strings with a dictionary: about 3 KB at best, needs a string type at 1,500 call sites and breaks
   the language tools (12-19).
@@ -68,6 +76,8 @@ again unasked. Add a line whenever an approach is given up.
 
 ## Process and tools
 
+- Slower scrolling of long file names in the SD menu: the display was cold; Owner wants stock speed (12-23, issue
+  175).
 - A GitHub project board, an "in progress" label, the labels `enhancement` and `shelved`: Owner (12-20).
 - A separate calibration firmware beside the daily build: Owner chose calibration in the daily build (12-19).
 - A release with an English and a multi-language image and a slicer profile: one firmware, no profile (12-20).
