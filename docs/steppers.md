@@ -67,6 +67,9 @@ MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGu
 - A threshold is good if the touches stop where the last one did. A slip that is the same every time counts as bad too,
   because each slip makes the next touch go one electrical period further. A threshold that always stops a little before
   the end stop shows in the comparison with the higher ones.
+- Lower thresholds report the stall a little earlier: 0.25 mm between 2 and -8 on X of the owner's printer. Home then
+  goes to the calibrated motor phase next to the stop, so with a calibrated phase the middle is taken of the thresholds
+  that stop within a third of an electrical period of it.
 - The axis is tuned again when the motor type changes, or when three touches of one home slip. Never while a print is
   recovered after a crash or a power panic: an axis without a stored value then homes the old way.
 - The home that tunes never changes the stored motor phase; a later one still can, as described above. The phase

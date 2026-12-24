@@ -2741,7 +2741,10 @@ static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 51
 //  - threshold too low: stops in mid-axis, far apart; or always a little before the stop, with touches that agree with
 //    each other. Only the comparison with the higher thresholds shows that. No steps are lost between good touches, so
 //    their positions can be added up over all the thresholds of a run.
-// The threshold used is the middle of the longest run of good ones.
+// Lower thresholds report the stall earlier, little by little: 0.25 mm between 2 and -8 on X of a printer with 0.9 degree
+// motors. Home goes to the calibrated motor phase next to the stop, so the best threshold stalls at that phase: half a
+// period away from it home would end a period off. Hence the threshold used is the middle of the longest run whose
+// touches are near that phase; without a calibrated phase, or if none are, of the longest run of steady ones.
 constexpr uint16_t HOMING_TUNED_FEEDRATE = 70 * 60;     // mm/min
 constexpr uint16_t HOMING_TUNED_FEEDRATE_0_9 = 62 * 60;
 constexpr float HOMING_TUNED_ACCEL = 1250.f; // mm/s^2: the threshold must not depend on M201 and M204
@@ -2794,6 +2797,26 @@ static long homing_touch(uint8_t axis, int8_t dir, float reach, float feedrate_m
 	return st_get_position(axis) * dir;
 }
 
+// The longest run of good thresholds while the search goes down.
+struct HomingRun {
+	uint8_t best, run;
+	int8_t best_hi, run_hi;
+	// Returns true if a run long enough has just ended
+	bool add(bool good, int8_t sgt) {
+		if (!good) {
+			const bool done = run >= HOMING_TUNE_RUN_DONE;
+			run = 0;
+			return done;
+		}
+		if (!run) run_hi = sgt;
+		if (++run > best) {
+			best = run;
+			best_hi = run_hi;
+		}
+		return false;
+	}
+};
+
 // Finds and stores the threshold. The axis is at the end stop and homing (tmc2130_home_enter). Ends at an unknown place.
 static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 	char status[LCD_WIDTH + 1];
@@ -2802,22 +2825,26 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 	lcd_setstatuspgm(_T(MSG_CALIBRATING_HOME));
 
 	const uint8_t slip = homing_slip_steps(axis);
-	int8_t best_hi = 0, run_hi = 0;
-	uint8_t best = 0, run = 0;
+	const bool aligned = tmc2130_home_enabled && tmc2130_home_origin[axis] <= 63;
+	const uint16_t origin = tmc2130_home_origin[axis] * 16 + 8;
+	HomingRun steady = {}; // touches in one place
+	HomingRun phase = {};  // and with the motor near its calibrated phase
 	int16_t at = 0;  // counted position, summed up over the run
 	int16_t ref = 0; // sum of the positions of the first threshold in the run
 	for (int8_t sgt = HOMING_SGT_MAX; sgt >= HOMING_SGT_MIN; sgt--) {
 		tmc2130_home_set_sgt(axis, sgt);
 		int16_t sum = 0;
 		bool good = true;
+		uint8_t off = 0; // touches at another motor phase
 		for (uint8_t i = 0; i <= HOMING_TUNE_TOUCHES; i++) {
-			const bool seat = !run && !i; // the last threshold was bad: the axis can be anywhere
+			const bool seat = !steady.run && !i; // the last threshold was bad: the axis can be anywhere
 			const long past = homing_touch(axis, dir, seat ? 1.1f * max_length(axis) : HOMING_REACH, feedrate_mm_s);
 			if (planner_aborted) {
 				lcd_setstatus(status);
 				return HOMING_SGT_NONE;
 			}
-			printf_P(XSTR("homing %c: sgt=%d pos=%ld\n"), axis_codes[axis], sgt, past);
+			const uint16_t mscnt = tmc2130_rd_MSCNT(axis);
+			printf_P(XSTR("homing %c: sgt=%d pos=%ld step=%d\n"), axis_codes[axis], sgt, past, mscnt >> 4);
 			if (seat) {
 				at = 0;
 				continue;
@@ -2827,31 +2854,26 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 				break;
 			}
 			at += (int16_t)past;
-			if (i) sum += at;
+			if (!i) continue;
+			sum += at;
+			if (!aligned || abs(mscnt_diff(mscnt, origin)) > HOMING_PHASE_DIFF) off++;
 		}
-		if (good && !run) {
-			run_hi = sgt;
-			ref = sum;
-		} else if (good && ref - sum > (int16_t)(HOMING_TUNE_TOUCHES * 2) * (int16_t)tmc2130_get_res(axis)) {
-			good = false; // on average more than half a period before the stop
-		}
-		if (good) {
-			if (++run > best) {
-				best = run;
-				best_hi = run_hi;
-			}
-		} else {
-			if (run >= HOMING_TUNE_RUN_DONE) break;
-			run = 0;
-		}
+		// A threshold may have one touch in four at another phase: the home then takes one more touch
+		bool done = phase.add(good && off <= 1, sgt);
+		if (good && !steady.run) ref = sum;
+		// on average more than half a period before the stop
+		else if (ref - sum > (int16_t)(HOMING_TUNE_TOUCHES * 2) * (int16_t)tmc2130_get_res(axis)) good = false;
+		if (steady.add(good, sgt) && !phase.run) done = true;
+		if (done) break;
 	}
 	lcd_setstatus(status);
-	if (best < HOMING_TUNE_RUN_MIN) {
+	const HomingRun &r = phase.best >= HOMING_TUNE_RUN_MIN ? phase : steady;
+	if (r.best < HOMING_TUNE_RUN_MIN) {
 		printf_P(XSTR("homing %c: tuning failed\n"), axis_codes[axis]);
 		return HOMING_SGT_NONE;
 	}
-	const int8_t sgt = best_hi - (int8_t)((best - 1) / 2);
-	printf_P(XSTR("homing %c: tuned sgt=%d (%d to %d)\n"), axis_codes[axis], sgt, best_hi - best + 1, best_hi);
+	const int8_t sgt = r.best_hi - (int8_t)((r.best - 1) / 2);
+	printf_P(XSTR("homing %c: tuned sgt=%d (%d to %d)\n"), axis_codes[axis], sgt, r.best_hi - r.best + 1, r.best_hi);
 	eeprom_update_byte_notify(homing_sgt_eeprom(axis), homing_sgt_tag(axis) << 4 | (uint8_t)(sgt + 8));
 	return sgt;
 }

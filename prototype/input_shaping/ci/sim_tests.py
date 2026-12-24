@@ -511,8 +511,8 @@ def home_check_script(ax, fine):
 # period at the stop, [threshold, 1/256 full steps before the stop where it and those below report the stall], tuned value
 # afterwards (None: tuning failed), thresholds tried in this home. Every home must end at the place of the first.
 # 600 = 0.59 period: every touch at such a threshold agrees with the last one, but home would end a period off
-# (measured: X at -6). The last but one entry's stop is at another motor phase, which the home that tunes must not store.
-# The last one is G28 X C, which stores the phase and so must not tune.
+# (measured: X at -6). The stop at another motor phase must not be stored by the home that tunes.
+# The last entry is G28 X C, which stores the phase and so must not tune.
 HOMETUNE = [('first home tunes', '', 0, [(-5, 600), (-8, 60000)], -2, True),
             ('second home does not', '', 0, [(-5, 600), (-8, 60000)], -2, False),
             ('the tuned value slips: tunes again', '', -4, [(-7, 60000)], -5, True),
@@ -520,15 +520,18 @@ HOMETUNE = [('first home tunes', '', 0, [(-5, 600), (-8, 60000)], -2, True),
             ('forgotten, only high values work', 'M924 T', 4, [(1, 60000)], 3, True),
             ('forgotten, no value works', 'M924 T', -9, [], None, True),
             ('failed before: homes the old way', '', 9, [], None, False),
-            ('forgotten, other motor phase', 'M924 T', 0, [(-5, 600), (-8, 60000)], -2, True),
+            # measured on the printer: the stall shows earlier with every threshold, 0.25 mm between 2 and -8. All of these
+            # home to the same place, and the search must not end where it is half a period from the first one
+            ('forgotten, stalls earlier and earlier', 'M924 T', 1, [(0, 140), (-2, 280), (-4, 540), (-8, 560)], -3, True),
+            ('forgotten, other motor phase', 'M924 T', 0, [(-5, 60000)], -2, True),
             ('forgotten, phase calibration', 'M924 T', 9, [], None, False)]
 
 def home_tune_script(ax, fine):
     out, gcode = home_prep(ax, fine)
-    for k, (_, before, slip, early, _, _) in enumerate(HOMETUNE):
+    for k, (what, before, slip, early, _, _) in enumerate(HOMETUNE):
         gcode(*[g for g in [before] if g], 'G1 %s150 F6000' % ax, 'M400', ax + '::ClearStops()',
               '%s::SetRebound(%d,1)' % (ax, slip), *['%s::AddEarly(%d,%d)' % ((ax,) + e) for e in early])
-        gcode(ax + '::AddStop(%d)' % (400 * (k == len(HOMETUNE) - 2)), *['TelHost::StartTrace()'] * (k == 1))
+        gcode(ax + '::AddStop(%d)' % (400 if 'other' in what else -280 if 'earlier' in what else 0), *['TelHost::StartTrace()'] * (k == 1))
         gcode('G28 ' + ax + ' C' * (k == len(HOMETUNE) - 1), *['TelHost::StopTrace()'] * (k == 1))
         gcode(ax + '::PrintPos()', 'M924')
     return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
