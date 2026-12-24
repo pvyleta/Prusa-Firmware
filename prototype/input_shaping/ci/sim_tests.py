@@ -73,6 +73,8 @@ and checks what can be checked without a printer:
     on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
     makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
+  - M85 (inactivity shutdown, issue 247) longer than the motor timeout M84 S: the motors go off at the motor timeout,
+    and the printer is still killed after the M85 time;
   - fan feed-forward (issue 211, HOTEND_FAN_FF, daily build): heater power steps up with the print fan when the thermal
     model is calibrated; not with its default values, not with the model off, and never with the heater off;
   - checked homing (issue 206), X and Y, 1.8 degree motors on stock and 0.9 degree ones on the daily build: wherever
@@ -256,6 +258,8 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'stock_m85':   ('stock', 'm85.txt', []),
+    'daily_m85':   ('daily', 'm85.txt', []),
     # PINDA temperature calibration: G75 prints what G80 computes at every probed point
     'stock_tcal':  ('stock', 'pinda_cal.gcode', []),
     'daily_tcal':  ('daily', 'pinda_cal.gcode', []),
@@ -352,7 +356,7 @@ for b in ('stock', 'eventharm', 'daily', 'dhome'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'m45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -772,9 +776,9 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m45 inside M45: no M114 answer to wait for
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
         ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX
-                                                         or n.endswith(('_zcrash', '_m45')))  # halted / still in M45
+                                                         or n.endswith(('_zcrash', '_m85', '_m45')))  # halted / killed / still in M45
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -1589,6 +1593,21 @@ def main():
         check('gcode', 'M303 E0 from a hot nozzle: cools down, no THERMAL RUNAWAY', ok,
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
+
+    # --- M85 S12 with M84 S3 (issue 247): the motor timeout stopped the timer both checks use, so M85 never killed.
+    # PORTA bit 7 is the X enable pin (low = on): on after M17, off after the motor timeout. That D2 is the last command:
+    # the kill comes 12 s later, counted in the temperature reports of M155 S1 (MK404's WaitMs counts instructions, not time) ---
+    for n in ('stock_m85', 'daily_m85'):
+        if n in done:
+            part = re.split(r'^(motors on|motor timeout)\.?$', log(n), flags=re.M)
+            t = dict(zip(part[1::2], part[2::2]))
+            porta = [re.search(r'^000022 +([0-9a-f]{2})\b', t.get(k, ''), re.M) for k in ('motors on', 'motor timeout')]
+            off = [bool(int(m.group(1), 16) & 0x80) if m else None for m in porta]
+            last, kill, _ = t.get('motor timeout', '').partition('\nInactivity Shutdown')
+            secs = len(re.findall(r'^T:', last, re.M))
+            check('gcode', n + ': M85 longer than the motor timeout: motors off, then killed',
+                  off == [False, True] and bool(kill) and 11 <= secs <= 13,
+                  'X driver off: %s after M17, %s after the motor timeout; %s' % (*off, 'killed after %d s' % secs if kill else 'not killed'))
 
     # --- fan feed-forward (issue 211): hotend at 215 C, M106 S255. The fan does not cool MK404's hotend, so without
     # the feed-forward the heater output (@, 0-127) stays put. With a calibration's fan losses (21 and 9.25 K/W) it must
