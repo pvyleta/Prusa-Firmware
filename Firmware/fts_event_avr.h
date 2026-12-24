@@ -25,6 +25,14 @@
 //   FTS_EVENT_IDLE_TICK()          a tick with nothing to step (counting, tests)
 //   EV_STALL_X, EV_STALL_Y,        optional: PINK bits of the X and Y stall outputs (low active),
 //   EV_STALL_LATCH                 which each step of that axis ORs into this byte as 1 << axis
+//   EV_ENDSTOPS                    optional (needs EV_STALL_*): moves that end at an end stop (homing, probing).
+//                                  With it the includer also defines
+//     EV_XY_ENDSTOP_HIT(axis)      X or Y (0, 1) stalled on two steps in a row while ev_arm_xy is set: records
+//                                  it (interrupts off); the motors are stopped right after
+//     EV_Z_ENDSTOP(neg)            before every Z step, interrupts off: true when Z has to stop (the includer
+//                                  reads its pins and keeps the last sample). neg: the step goes down
+//                                  Then, once per tick outside the producer (FTS_EVENT_TICK_HOOK), while
+//                                  ev_stop is set: fts_ev_flush() and fts_flush(), as a quick stop does.
 #ifndef FTS_EVENT_AVR_H
 #define FTS_EVENT_AVR_H
 
@@ -71,6 +79,16 @@ int16_t fts_ev_pending(uint8_t a);  // steps counted into the position but not m
 void fts_ev_flush(void);            // drop them, position back to the pins (interrupts off)
 void fts_ev_start(void);            // fresh start, the timer runs free (interrupts off)
 void fts_ev_resync(void);           // after the step interrupts were masked (interrupts off)
+#ifdef EV_ENDSTOPS
+// A move that ends at an end stop (FTS_HOMING). The step that sees it stops X, Y and Z at once, with
+// interrupts off: the steps left in the ticks of X and Y are set aside (ev_cut), their interrupts and
+// Z take nothing more, no tick is planned (ev_stop). E runs out what it has queued (a few steps at
+// most; such moves do not extrude). What is dropped is counted back into the position at the next
+// tick, by fts_ev_flush(), outside the producer.
+extern volatile uint8_t ev_stop;    // stopped at an end stop: nothing is stepped or planned until fts_ev_flush()
+extern uint8_t ev_arm_xy;           // the X and Y stall outputs are end stops now (enable_endstops)
+extern uint8_t ev_pink[2];          // PINK as read before the last step of X / Y: a stop needs two stalls in a row
+#endif
 
 #ifdef __cplusplus
 }
@@ -116,6 +134,14 @@ void fts_ev_resync(void);           // after the step interrupts were masked (in
 #define EV_ASM_STALL_X "0"
 #define EV_ASM_STALL_Y "0"
 #endif
+#ifdef EV_ENDSTOPS
+#ifndef EV_STALL_LATCH
+#error "EV_ENDSTOPS needs the stall outputs (EV_STALL_X, EV_STALL_Y, EV_STALL_LATCH)"
+#endif
+#define EV_ASM_ENDSTOP "1"
+#else
+#define EV_ASM_ENDSTOP "0"
+#endif
 #ifndef FTS_EVENT_EFAST
 #define FTS_EVENT_EFAST 1           // E steps between tick boundaries in assembler (compare B fast path)
 #endif
@@ -134,6 +160,7 @@ __asm__(R"(
 .equ EV_STEPEN, )" EV_STR(EV_STEP_E) R"(
 .equ EV_DIREN, )" EV_STR(EV_DIR_E) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
+.equ EV_ENDSTOP, )" EV_ASM_ENDSTOP R"(
 .macro EVAXIS k, vect, ocrl, ocrh, shared, stall
     .section .text.\vect, "ax", @progbits
     .global \vect
@@ -171,9 +198,26 @@ __asm__(R"(
     rjmp  .Lnext\k                  ; (in reach of the branches here)
 .if EV_STALL
 .Lstall\k:
+.if EV_ENDSTOP
+    lds   r24, ev_pink + \k         ; what the step before read
+    sts   ev_pink + \k, r25
+    mov   r25, r24
+.endif
     lds   r24, )" EV_ASM_STALL_LATCH R"(
     ori   r24, 1 << \k
     sts   )" EV_ASM_STALL_LATCH R"(, r24
+.if EV_ENDSTOP
+    ; An end stop (homing): the second stall in a row, as the stock interrupt asks for, while the end
+    ; stops are checked. ev_hook_stall() stops the motors; this tick then ends with the step just made.
+    sbrc  r25, \stall
+    rjmp  .Lstalled\k
+    lds   r24, ev_arm_xy
+    tst   r24
+    brne  1f
+    rjmp  .Lstalled\k
+1:  ldi   r24, \k
+    call  ev_stall_call
+.endif
     rjmp  .Lstalled\k
 .endif
 .Learly\k:
@@ -186,12 +230,23 @@ __asm__(R"(
     sbc   r25, r23
     brmi  .Lspin\k
 .Lstep\k:
+.if EV_ENDSTOP
+    ; The stall output is read right before the step and the step is still made, both as in the stock
+    ; interrupt: homing stops at the very step it stops at there. (2 cycles before the edge, r25 is free.)
+    lds   r25, 0x106
+.endif
     ldi   r24, 1 << \k              ; the step edge (both edges step). Not sbi: simavr does
     out   0x06, r24                 ; that as read-modify-write and toggles other pins too
 .if EV_STALL
+.if EV_ENDSTOP
+    sbrs  r25, \stall
+    rjmp  .Lstall\k
+    sts   ev_pink + \k, r25         ; no stall before this step
+.else
     lds   r24, 0x106                ; PINK: this axis' stall output, low active, latched for
     sbrs  r24, \stall               ; crash detection (it looks once per tick)
     rjmp  .Lstall\k
+.endif
 .Lstalled\k:
 .endif
     lds   r24, ev_act + EV_SZ * \k + 6
@@ -290,6 +345,13 @@ __asm__(R"(
 .endif
     ; the next tick from the queue, if there is one
 .Lnext\k:
+.if EV_ENDSTOP
+    lds   r24, ev_stop              ; stopped at an end stop: what is queued will be dropped
+    tst   r24
+    breq  3f
+    rjmp  .Lexit\k
+3:
+.endif
     lds   r24, ev_qt + \k
     lds   r25, ev_qh + \k
     cp    r24, r25
@@ -348,6 +410,13 @@ __asm__(R"(
     andi  r25, 1 << \k
     eor   r24, r25
     sts   0x10b, r24
+.if EV_ENDSTOP
+    tst   r25                       ; the other way now: the two stalls in a row start anew (the stock
+    breq  4f                        ; interrupt keeps a sample per direction)
+    ldi   r24, 0xff
+    sts   ev_pink + \k, r24
+4:
+.endif
     rjmp  .Lset\k
 .Lcount\k:
     lds   r24, fts_ev_late_steps     ; up to 65535
@@ -358,6 +427,45 @@ __asm__(R"(
     sts   fts_ev_late_steps, r24
 1:  rjmp  .Lstep\k
 .endm
+
+.if EV_ENDSTOP
+; ev_hook_stall(axis in r24) from the X / Y step interrupts: saves what a C function may change and
+; the interrupt still needs (r22, r23: the step time; r24 and r25 are free there). 13 bytes of stack,
+; 6 for the two return addresses, and the function's own.
+    .section .text.ev_stall_call, "ax", @progbits
+ev_stall_call:
+    push  r0
+    push  r1
+    clr   r1
+    in    r0, 0x3b
+    push  r0
+    push  r18
+    push  r19
+    push  r20
+    push  r21
+    push  r22
+    push  r23
+    push  r26
+    push  r27
+    push  r30
+    push  r31
+    call  ev_hook_stall
+    pop   r31
+    pop   r30
+    pop   r27
+    pop   r26
+    pop   r23
+    pop   r22
+    pop   r21
+    pop   r20
+    pop   r19
+    pop   r18
+    pop   r0
+    out   0x3b, r0
+    pop   r1
+    pop   r0
+    ret
+.endif
 
 EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
 EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
@@ -567,6 +675,12 @@ __attribute__((used)) uint16_t ev_tick; // (the compare B fast path reads it)
 volatile uint8_t ev_producing, ev_in_b;
 volatile uint8_t fts_ev_stat[4];
 uint16_t fts_ev_late_max[2];
+#ifdef EV_ENDSTOPS
+__attribute__((used)) volatile uint8_t ev_stop;
+__attribute__((used)) uint8_t ev_arm_xy;
+__attribute__((used)) uint8_t ev_pink[2] = { 0xff, 0xff };
+static uint8_t ev_cut[2];           // X, Y: steps of the tick in ev_act that the stop left out
+#endif
 
 #define EV_INLINE static inline __attribute__((always_inline))
 #define EV_NOINLINE __attribute__((noinline))
@@ -581,6 +695,30 @@ EV_INLINE uint8_t ev_dirbit(uint8_t a)
 // too, and those share one temporary high byte: an interrupt between the two halves of a read
 // here would give this read the wrong high byte (256 counts ahead).
 EV_INLINE uint16_t ev_now(void) { cli(); const uint16_t t = TCNT1; sei(); return t; }
+
+#ifdef EV_ENDSTOPS
+// Stops X and Y where they are and lets nothing new start (see ev_stop). Interrupts off. in_isr: the
+// axis whose step interrupt this is called from, after its step and before that step is counted off
+// (it goes on to count it, and that step is the last one); any other value from elsewhere.
+static void ev_halt(uint8_t in_isr)
+{
+    if (ev_stop) return;
+    ev_stop = 1;
+    for (uint8_t a = 0; a < 2; ++a) {
+        const uint8_t n = ev_act[a].n;
+        if (a == in_isr) { ev_cut[a] = (uint8_t)(n - 1); ev_act[a].n = 1; }
+        else { ev_cut[a] = n; ev_act[a].n = 0; }
+    }
+}
+
+// from the X / Y step interrupts (ev_stall_call), interrupts off
+__attribute__((used)) void ev_hook_stall(uint8_t a)
+{
+    if (ev_stop) return;
+    EV_XY_ENDSTOP_HIT(a);
+    ev_halt(a);
+}
+#endif
 
 // Z or E (they belong to compare B alone, which is masked while it runs): makes the steps that
 // are due within EV_EZ_EARLY, a few at a time (a fast E move, e.g. a filament unload at about
@@ -621,6 +759,9 @@ static EV_NOINLINE uint16_t ev_z_axis(uint16_t t_max, int16_t ahead)
     fts_evax_t *e = &ev_act[2];
     const uint8_t bit = ev_dirbit(2);
     for (;;) {
+#ifdef EV_ENDSTOPS
+        if (ev_stop) return t_max;  // what is left stays where it is: fts_ev_flush() counts it back
+#endif
         if (!e->n) {
             const uint8_t qt = ev_qt[2];
             if (qt == ev_qh[2]) return t_max;
@@ -637,6 +778,11 @@ static EV_NOINLINE uint16_t ev_z_axis(uint16_t t_max, int16_t ahead)
         }
         while ((int16_t)(t - ev_now()) > 0) {}
         cli();
+#ifdef EV_ENDSTOPS
+        // The PINDA and Z's stall output are read right before the step, and the step is still made, both
+        // as in the stock interrupt: Z stops at the very step it stops at there.
+        const uint8_t hit = EV_Z_ENDSTOP((e->dir & bit) != ((uint8_t)(EV_DIR_XOR) & bit));
+#endif
         PINC = (uint8_t)(1 << EV_STEP_Z);
 #ifdef FTS_HARMONICS
         if (e->jinc) {
@@ -648,6 +794,9 @@ static EV_NOINLINE uint16_t ev_z_axis(uint16_t t_max, int16_t ahead)
 #endif
             e->t += e->dt;
         --e->n;
+#ifdef EV_ENDSTOPS
+        if (hit) { ev_halt(0xff); sei(); return t_max; }
+#endif
         sei();
     }
 }
@@ -698,6 +847,9 @@ static EV_NOINLINE void ev_plan_tick(void)
     // room for one more tick on every axis, or plan nothing now: the motion waits a tick
     // (late, never lost)
     if (ev_full(0) || ev_full(1) || ev_full(2) || ev_full(3)) { ++fts_ev_stat[0]; return; }
+#ifdef EV_ENDSTOPS
+    if (ev_stop) return;            // stopped at an end stop: the segments wait for fts_flush()
+#endif
     const uint16_t t0 = ev_tick + EV_AHEAD;
     fts_ev_out_t o;
     const uint8_t idle = fts_event_boundary(&o);
@@ -752,7 +904,11 @@ __attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
         uint16_t tb = ev_tick;      // compare B comes back for the boundary by then
         // A Z step due while the boundary would run goes first: the boundary waits for it, right
         // after it (its ticks are planned 1 ms ahead), within EV_Z_DEFER.
+#ifdef EV_ENDSTOPS
+        if (late >= 0 && late < EV_Z_DEFER && ev_act[2].n && !ev_stop) { // (a stopped Z keeps its tick)
+#else
         if (late >= 0 && late < EV_Z_DEFER && ev_act[2].n) {
+#endif
             const uint16_t tz = (uint16_t)(ev_act[2].t >> 8);
             if ((int16_t)(tz - ev_now()) <= EV_Z_BND) { late = -1; tb = tz + 1; }
         }
@@ -792,7 +948,11 @@ int16_t fts_ev_pending(uint8_t a)
     const uint8_t bit = ev_dirbit(a), pos = (uint8_t)(EV_DIR_XOR) & bit;
     int16_t p = 0;
     const fts_evax_t *e = &ev_act[a];
-    if (e->n) p += ((e->dir & bit) == pos) ? e->n : -(int16_t)e->n;
+    uint8_t n = e->n;
+#ifdef EV_ENDSTOPS
+    if (a < 2) n += ev_cut[a];      // what a stop at an end stop left out of this tick
+#endif
+    if (n) p += ((e->dir & bit) == pos) ? n : -(int16_t)n;
     for (uint8_t i = ev_qt[a]; i != ev_qh[a]; i = (i + 1) & (EV_Q - 1)) {
         e = &ev_q[a][i];
         p += ((e->dir & bit) == pos) ? e->n : -(int16_t)e->n;
@@ -818,6 +978,10 @@ void fts_ev_flush(void)
     // A stop from an interrupt that came inside the producer and never returns to it (power
     // panic: it plans its retract and waits for it): the next ticks must produce again.
     ev_producing = 0;
+#ifdef EV_ENDSTOPS
+    ev_cut[0] = ev_cut[1] = 0;
+    ev_stop = 0;
+#endif
 }
 
 void fts_ev_start(void)
@@ -826,6 +990,10 @@ void fts_ev_start(void)
     ev_tick = TCNT1 + EV_KICK + 2;
     OCR1B = ev_tick;
     ev_producing = 0; ev_in_b = 0;
+#ifdef EV_ENDSTOPS
+    ev_cut[0] = ev_cut[1] = 0;
+    ev_stop = 0;
+#endif
     ev_compb_on = 1;
 }
 

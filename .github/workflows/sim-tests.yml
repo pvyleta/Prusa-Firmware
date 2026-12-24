@@ -103,6 +103,8 @@ jobs:
             daily="-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
             grep -q "option(BGCODE" CMakeLists.txt && daily="$daily,-DBGCODE=ON,-DSIM_ENGLISH_256K=ON"
             builds="$builds daily:$daily"
+            # the daily build with homing and probing on the new stepper too (issue 201), simulator only for now
+            grep -q "option(FTS_HOMING" CMakeLists.txt && builds="$builds dhome:$daily,-DFTS_HOMING=ON"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
@@ -166,7 +168,7 @@ jobs:
     - name: Simulator runs (part ${{ matrix.part }})
       run: |
         fts=""
-        for b in fts fine harm fineharm event eventharm daily; do
+        for b in fts fine harm fineharm event eventharm daily dhome; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
@@ -215,7 +217,7 @@ jobs:
         tar -xf parts/builds.tar
         for t in parts/sim-out-*.tar; do tar -xf "$t" -C prototype/input_shaping/mk404; done
         fts=""
-        for b in fts fine harm fineharm event eventharm daily; do
+        for b in fts fine harm fineharm event eventharm daily dhome; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"

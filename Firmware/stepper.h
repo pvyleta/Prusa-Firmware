@@ -25,7 +25,7 @@
 
 #ifdef FTS_STEPPER
 // Time-sliced stepper with input shaping (fts_core.h). Print moves run on it, homing and
-// probing stay on the stock interrupt. Timer1 then has two users, so enabling and disabling
+// probing stay on the stock interrupt (with the build option FTS_HOMING they run on it too). Timer1 then has two users, so enabling and disabling
 // "the stepper interrupt" depends on which of them is active.
 void st_isr_enable();
 void st_isr_disable();
@@ -33,7 +33,12 @@ void st_isr_disable();
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
 
 // Planner: may the block that is being planned right now run on the time-sliced path?
+#ifdef FTS_HOMING
+// (xy: it moves X or Y)
+bool st_fts_block_allowed(bool xy);
+#else
 bool st_fts_block_allowed();
+#endif
 // G80: the next planned block is a travel between two probe points and may run on the
 // time-sliced path although bed levelling is in progress.
 void st_fts_set_mbl_travel(bool on);
