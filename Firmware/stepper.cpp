@@ -1869,7 +1869,10 @@ extern "C" void fts_hook_block_done(void)
 static void st_fts_retire()
 {
   uint8_t i = fts_done_head;
-  if (fts_busy()) { // (it is not while the stock interrupt runs)
+  // Once the pipeline is empty the last two ticks can still have steps in the event queues (planned up
+  // to 2 ms ahead): their blocks are kept until those are made, or a power panic in between would
+  // resume from the next block with the motors a few steps short of the end of this one.
+  if (fts_busy() || !fts_ev_idle()) {
     const uint8_t stepped = fts_ticks_stepped();
     i = fts_done_tail;
     while (i != fts_done_head && (int8_t)(fts_done[i].tick - stepped) <= 0) i = (i + 1) & (FTS_DONE_Q - 1);
