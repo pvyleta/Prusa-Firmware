@@ -903,12 +903,14 @@ static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
         cli();
         if (!fts_ev_idle()) { sei(); continue; }
         EV_HOLD_OFF(m5, m2);
+        FTS_EVENT_HOLD();           // no power panic between the position and the queues
         ev_tick = TCNT1 + (uint16_t)(EV_START - EV_AHEAD);
         sei();
         ev_plan_tick();
         ev_tick += FTS_TICK_COUNTS;
         cli();
         OCR1B = ev_tick;
+        FTS_EVENT_RELEASE();
         ev_let_in(m5, m2);
     }
 #else

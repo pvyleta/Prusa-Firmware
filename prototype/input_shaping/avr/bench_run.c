@@ -13,6 +13,8 @@ int main(int argc, char **argv)
     avr_init(avr); avr->frequency = 16000000; avr_load_firmware(avr, &f);
     int st = cpu_Running;
     while (st != cpu_Done && st != cpu_Crashed && avr->cycle < 16000000ull * 20) { st = avr_run(avr); if (avr->state == cpu_Sleeping && !avr->sreg[S_I]) break; }
+    // (the last results are written right before the sleep; simavr is done at a sleep with interrupts off)
+    if (avr->state != cpu_Sleeping && avr->state != cpu_Done) { printf("FAIL the benchmark did not end\n"); return 1; }
     // the address of the symbol argv[2], from avr-nm
     char cmd[512]; snprintf(cmd, sizeof(cmd), "avr-nm %s", argv[1]);
     FILE *nm = popen(cmd, "r");
