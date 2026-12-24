@@ -79,3 +79,32 @@ text, each stage with its state in registers) needs no temp file and no back-ref
 - MK404 Benchy 54.8 s -> 32.4 s (input 2.8 s, output 8.6 s, decoder ~21 s), 1 MB file 10.1 -> 5.9 s,
   output byte-identical. MK404's card is never busy after a write, so the overlap only shows on a real card.
 
+
+### Second pass on speed (2026-12-24)
+
+- `bg_mp_run` now also handles comments (packing off), MeatPack commands, letters outside the 15 packed ones
+  and E/space pairs, by a class from `bg_mp_pair`; only bytes at the edge of the text buffer go through the
+  C++ code. `bg_hs_run` may run a back-reference up to 15 bytes over the end of a ring slot (the surplus
+  is carried into the next slot), so it no longer stops 16 symbols early, and it wraps the source pointer
+  only where the ring ends. simavr bench, Benchy (2.05 MB -> 5.39 MB text): 20.9 s -> 15.7 s of computing,
+  62 -> 47 cycles per text byte.
+- `bg_spi_tx` sends a 512 B block with a byte every 18 CPU cycles instead of polling SPIF (about 24); it
+  reports a write collision (WCOL) as a write error. simavr does not model WCOL: this rests on the printer.
+- MK404 Benchy 32.4 s -> 24.1 s, output identical. Flash +534 B, static RAM +0.
+- Printer (fast card, 5.28 MB -> 13.26 MB text, output CRC-32 equal to the PC's in every run): 107 s ->
+  85.0 s (4 runs within 0.1 s; reads 22.5 s, writes 24.3 s, the rest 38.2 s).
+- Tried on the printer and dropped: multi-block writes (CMD25, a run between two input reads, with and
+  without announcing the count) and erasing the output's blocks first. 9 runs, 88.6 to 93.5 s in every
+  mode: reads and writes get 10 to 14 s shorter with CMD25, but ending each run costs 10 to 13 s.
+- Not worth it: lookup tables in the external flash. One random read there is a command, three address
+  bytes and the data over SPI, at least 110 cycles, against 3 for a table in the program flash; the whole
+  text unpacking takes about 32 cycles per input byte. The same bus also serves nothing faster than 16
+  cycles per byte in a stream.
+- `test.sh` (CI, `proto_tests.sh` step 17): `fuzz.py` makes random files (every kind of MeatPack byte,
+  references of awkward lengths and distances, odd block sizes) and decodes them with its own port of
+  libbgcode; the PC fast path, the PC general path and the AVR code in simavr must give the same text, and
+  damaged copies must end with a result. It found a write past the text buffer in the first assembly
+  version (a buffer filled exactly to its last byte, then a byte for the C++ code).
+- Left as an idea: generate the text straight into the SPI data register while a block is being sent
+  (the 18 cycles per byte are idle now); roughly 2 s per MB, but a write block would stay open across
+  input reads on the same bus.
