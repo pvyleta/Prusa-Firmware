@@ -492,7 +492,7 @@ call scripts in `ci/`, which also run locally:
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
   100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build with `FTS_HOMING` (`--dhome`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build with `FTS_HOMING` (`--dhome`), the daily build with `HOMING_AUTOTUNE` (`--dtune`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
   [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
@@ -516,6 +516,9 @@ call scripts in `ci/`, which also run locally:
   - checked X/Y homing (`stock_hchk*`, `daily_hchk*`, issue 206): stalls at different points of the electrical period, one
     period off and in mid-axis all end at the same home, a changed motor phase is learned; on 0.9 degree motors the homing
     threshold must be low enough that the motor doesn't end whole periods away from the stop (issue 239);
+  - tuned X/Y homing (`dtune_*`, the daily build with `HOMING_AUTOTUNE`, issue 250), on 0.9 and 1.8 degree motors: a motor
+    that slips above one threshold and stops early below another; the middle is found, tuned again when the motor
+    changes, home stays in place, and nothing is tuned after a crash;
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);

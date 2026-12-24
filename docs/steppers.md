@@ -57,6 +57,27 @@ touch without the steady two-period slip of before (cold printer). 1.8° motors 
 
 Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
 
+## Faster, self-tuning X/Y homing
+
+Build option `HOMING_AUTOTUNE`, off by default. X and Y home at the speeds of Prusa's MK3.5 (70 mm/s, 1.8° motors) and
+MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGuard threshold itself:
+
+- The first home of each axis touches the end stop with the thresholds 4 down to -8, up to 5 times each, and stores
+  the middle of the range that works in the EEPROM. The display says "Calibrating home" meanwhile.
+- A threshold is good if the touches stop where the last one did. A slip that is the same every time counts as bad too,
+  because each slip makes the next touch go one electrical period further. A threshold that always stops a little before
+  the end stop shows in the comparison with the higher ones.
+- The axis is tuned again when the motor type changes, or when three touches of one home slip. Never while a print is
+  recovered after a crash or a power panic: an axis without a stored value then homes the old way.
+- The home that tunes never changes the stored motor phase; a later one still can, as described above.
+- If fewer than two thresholds in a row work, homing stays as in a build without the option until the next restart.
+- `M924` prints the tuned values (127: none), `M924 T` forgets them, `M924 X<n> Y<n>` sets fixed ones until the restart.
+
+The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the
+thresholds at which home landed 0.3 to 1.3 mm off because the motor slipped.
+
+Status: sim only (MK404).
+
 ## Linearity correction
 
 Settings > Lin. correction sets the correction per axis, as in stock, and adds a choice of wave algorithm:

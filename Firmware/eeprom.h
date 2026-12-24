@@ -437,6 +437,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0BF4 3060 | uint8   | EEPROM_FTS_HC_REV_Z                   | 00h - 01h    | ffh 255 (= R0)        | Tone cancelling R flag of Z (M594 Z R)            | M500         | D3 Ax0bf4 C1
 | 0x0BEC 3052 | int16   | EEPROM_FTS_HC_PAR_Z                   | see M594     | ff ffh (= default)    | Tone cancelling Z A B C D, sign flipped           | M500         | D3 Ax0bec C8
 | 0x0BEA 3050 | uint16  | EEPROM_LANG_CODE                      | see language.h | ff ffh (= none)     | Language set, kept after a firmware update        | LCD menu     | D3 Ax0bea C2
+| 0x0BE8 3048 | uint8   | EEPROM_HOMING_SGT                     | see homing_sgt_load() | ffh 255 (= not tuned) | X, Y homing StallGuard threshold (HOMING_AUTOTUNE) | G28, M924 T | D3 Ax0be8 C2
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -718,8 +719,11 @@ static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay whe
 static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
 #endif
 
+// HOMING_AUTOTUNE builds: homing StallGuard threshold of X, Y, 2 x uint8, see homing_sgt_load() in Marlin_main.cpp
+#define EEPROM_HOMING_SGT (EEPROM_LANG_CODE - 2)
+
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_LANG_CODE
+#define EEPROM_LAST_ITEM EEPROM_HOMING_SGT
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!

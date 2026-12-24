@@ -88,17 +88,22 @@ and checks what can be checked without a printer:
     pass as on the daily build;
   - PINDA temperature calibration: G75 prints the same Z shifts as before with the factory table (M861 !), and
     the interpolation, which G80 runs at every probed point, stays within TCAL_STACK_MAX bytes of stack;
+  - tuned X/Y homing (issue 250, --dtune: the daily build with HOMING_AUTOTUNE): finds the middle of the thresholds that
+    neither slip nor stop early, tunes again when the value starts to slip, homes as before when none works, never
+    tunes after a crash, and always ends at the same place;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
 usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
                     [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--daily <.elf>] [--dhome <.elf>]
+                    [--dtune <.elf>]
                     [--mk404 MK404] [--jobs N]
                     [--only REGEX] [--shard K/N] [--run-only | --check-only]
 --fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
 FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only).
 --daily: the owner's daily build (FTS_EVENT + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off):
-stock profile print and the ADXL345 pins at start-up. --dhome: the daily build with FTS_HOMING. Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
+stock profile print and the ADXL345 pins at start-up. --dhome: the daily build with FTS_HOMING.
+--dtune: the daily build with HOMING_AUTOTUNE (homing runs only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
@@ -138,7 +143,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 MBL_HOME_EXTRA = 5.0
 PP_HOME_EXTRA = 25    # ms
 G28_HOME_EXTRA = 0.3  # s, over the three G28 of hc_home.gcode
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dailylang')
+VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dtune', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 DAILY_PRINT = [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']
@@ -316,7 +321,10 @@ for ax in 'XY':
     RUNS['stock_hchk' + ax] = ('stock', 'homecheck_' + ax, [])
     RUNS['daily_hchk' + ax] = ('daily', 'homecheck_%s_0.9' % ax, [])
     RUNS['dhome_hchk' + ax] = ('dhome', 'homecheck_%s_0.9' % ax, [])
-for b in ('stock',) + VARIANTS[:-1]:  # not dailylang: its runs are the language ones
+    for deg in ('0.9', '1.8'):  # tuned homing (issue 250)
+        RUNS['dtune_tune%s%s' % (ax, deg)] = ('dtune', 'hometune_%s_%s' % (ax, deg), [])
+RUNS['dtune_crash'] = ('dtune', 'tune_crash', DAILY_PRINT)
+for b in ('stock',) + VARIANTS[:-2]:  # not dtune and dailylang: their runs are the homing and the language ones
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
 for b in ('stock', 'fineharm', 'eventharm'):
     RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
@@ -337,7 +345,7 @@ for b in ('stock', 'eventharm', 'daily', 'dhome'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -473,8 +481,8 @@ HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200],
 # The highest homing thresholds (SGT) without such homes, measured with 0.9 degree motors; not known for 1.8 degree ones
 HOME_SGT = {'X': 0, 'Y': -3}
 
-def home_check_script(ax, fine):
-    """Homes one axis per HOMECHECK entry and prints where it ended."""
+def home_prep(ax, fine):
+    """Start of a homing script: the axis has a calibrated phase and an end stop at 0; and its gcode()."""
     x = ax == 'X'
     out = ['ScriptHost::SetTimeoutMs(60000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
         ['EEPROM::Poke(3832,1)', 'EEPROM::Poke(%d,2)' % (3838 if x else 3835),  # EEPROM_TMC2130_HOME_ENABLED, _X/_Y_ORIGIN
@@ -486,6 +494,11 @@ def home_check_script(ax, fine):
         gcode('M350 %s8' % ax, 'M92 %s100' % ax, 'M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230))
         out += ['Board::Reset()', 'Serial0::WaitForLineContains(SD init fail)', 'Board::WaitMs(1500)']
     gcode('G91', ax + '::AddStop(0)', ax + '::SetMSCNT(%d)' % (728 if x else 376))
+    return out, gcode
+
+def home_check_script(ax, fine):
+    """Homes one axis per HOMECHECK entry and prints where it ended."""
+    out, gcode = home_prep(ax, fine)
     for _, stops, _, *more in HOMECHECK:
         slips, away = (more + [0, 0])[:2]
         gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()',
@@ -493,6 +506,36 @@ def home_check_script(ax, fine):
               '%s::SetRebound(%d,%d)' % (ax, HOME_SGT[ax] if fine else 63, away), *['%s::AddStop(%d)' % (ax, p) for p in stops])
         gcode('G28 ' + ax, ax + '::PrintPos()')
     return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+# Tuned homing (HOMING_AUTOTUNE, issue 250): G-code before the home, the highest threshold (SGT) that does not slip a
+# period at the stop, [threshold, 1/256 full steps before the stop where it and those below report the stall], tuned value
+# afterwards (None: tuning failed), thresholds tried in this home. Every home must end at the place of the first.
+# 600 = 0.59 period: every touch at such a threshold agrees with the last one, but home would end a period off
+# (measured: X at -6). The last entry's stop is at another motor phase, which the home that tunes must not store.
+HOMETUNE = [('first home tunes', '', 0, [(-5, 600), (-8, 60000)], -2, True),
+            ('second home does not', '', 0, [(-5, 600), (-8, 60000)], -2, False),
+            ('the tuned value slips: tunes again', '', -4, [(-7, 60000)], -5, True),
+            ('forgotten, only high values work', 'M924 T', 4, [(1, 60000)], 3, True),
+            ('forgotten, no value works', 'M924 T', -9, [], None, True),
+            ('failed before: homes the old way', '', 9, [], None, False),
+            ('forgotten, other motor phase', 'M924 T', 0, [(-5, 600), (-8, 60000)], -2, True)]
+
+def home_tune_script(ax, fine):
+    out, gcode = home_prep(ax, fine)
+    for k, (_, before, slip, early, _, _) in enumerate(HOMETUNE):
+        gcode(*[g for g in [before] if g], 'G1 %s150 F6000' % ax, 'M400', ax + '::ClearStops()',
+              '%s::SetRebound(%d,1)' % (ax, slip), *['%s::AddEarly(%d,%d)' % ((ax,) + e) for e in early])
+        gcode(ax + '::AddStop(%d)' % (400 * (k == len(HOMETUNE) - 1)), *['TelHost::StartTrace()'] * (k == 1))
+        gcode('G28 ' + ax, *['TelHost::StopTrace()'] * (k == 1))
+        gcode(ax + '::PrintPos()', 'M924')
+    return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+def tune_crash_script(d, mk404):
+    """crash.txt with the tuned thresholds forgotten just before the crash: its homes must not tune."""
+    t = open(os.path.join(MK, 'tests', 'crash.txt')).read()
+    g = 'Serial0::SendGCode(G1 X200 F3000)'
+    assert t.count(g) == 1
+    return t.replace(g, 'Serial0::SendGCode(M924 T)\nSerial0::WaitForLine(ok)\n' + g).splitlines()
 
 def sd_many_script(d, mk404):
     """101 files on the SD card, one more than the list sorts: the warning of the first sort, in setup()."""
@@ -567,6 +610,9 @@ SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
            'homecheck_X_0.9': lambda d, mk404: home_check_script('X', True),
            'homecheck_Y_0.9': lambda d, mk404: home_check_script('Y', True),
+           'tune_crash': tune_crash_script,
+           **{'hometune_%s_%s' % (ax, deg): lambda d, mk404, ax=ax, deg=deg: home_tune_script(ax, deg == '0.9')
+              for ax in 'XY' for deg in ('0.9', '1.8')},
            'sd_sort_name': lambda d, mk404: sd_sort_script(d, mk404, 'name'),
            'sd_sort_time': lambda d, mk404: sd_sort_script(d, mk404, 'time')}
 XVFB = ['xvfb-run', '-a'] if not os.environ.get('DISPLAY') else []
@@ -731,8 +777,8 @@ def main():
         if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
             symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         # daily: its English build is for the simulator only (SIM_ENGLISH_256K), the release image is dailylang
-        # dhome: simulator only as well
-        limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b == 'dhome' else FLASH_LIMIT
+        # dhome, dtune: simulator only as well
+        limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b in ('dhome', 'dtune') else FLASH_LIMIT
         check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
               'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
         if b == 'dhome':
@@ -1305,7 +1351,7 @@ def main():
               same and th - td <= G28_HOME_EXTRA, 'daily %.2f s, FTS_HOMING %.2f s%s' % (td, th, '' if same else ', step counts differ'))
 
     # --- crash detection ---
-    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash', 'dhome_crash') if n in runs]:
+    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash', 'dhome_crash', 'dtune_crash') if n in runs]:
         L = log(n)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = 'CRASH_DETECTEDX' in L and 'CRASH_RECOVER' in L and counts and \
@@ -1504,6 +1550,31 @@ def main():
         if len(got) == len(HOMECHECK) and abs(got[new][0] - got[0][0] - 556) > 64: bad.append('new motor phase not learned')
         check('homing', n + ': X/Y homing is checked and always ends at the same place', not bad,
               '; '.join(bad) or 'positions ' + ' '.join(str(g[0]) for g in got))
+    # --- tuned homing (issue 250) ---
+    for n in [n for n in runs if n.startswith('dtune_tune') and n in done]:
+        ax, fine = n[10], n.endswith('0.9')
+        got = re.findall(r'(.*?)[XY] position (-?\d+)(.*?)homing tuned X(-?\d+) Y(-?\d+)', log(n).split('SetMSCNT')[-1], re.S)
+        got = [g for g in got if '_home_exit' in g[0]]
+        bad = ['%d homes' % len(got)] if len(got) != len(HOMETUNE) else []
+        for k, ((what, _, _, _, want, tunes), g) in enumerate(zip(HOMETUNE, got)):
+            v = int(g[3 if ax == 'X' else 4])
+            if v != (127 if want is None else want): bad.append('%s: tuned %d, not %s' % (what, v, want))
+            if ('sgt=' in g[0]) != tunes: bad.append('%s: %s' % (what, 'did not tune' if tunes else 'tuned'))
+            if what.endswith('phase'):
+                if 'result value' in g[0] or 'touches differ' not in g[0]: bad.append(what + ': stored')
+            elif what != 'forgotten, no value works' and g[1] != got[0][1]:  # there every touch slips
+                bad.append('%s: %+d/256 full steps off' % (what, int(g[1]) - int(got[0][1])))
+        t = np.asarray(vcd(n)[ax][0])
+        # mm/s, 100 steps/mm, most steps in any 100 ms: 62 on 0.9 degree motors, 70 on 1.8
+        top = (np.searchsorted(t, t + 0.1) - np.arange(len(t))).max() / 0.1 / 100 if len(t) else 0
+        if abs(top - (62 if fine else 70)) > 1: bad.append('homes at %.1f mm/s' % top)
+        check('homing', n + ': the stall threshold is tuned, home stays in place', not bad,
+              '; '.join(bad) or 'homes at %.1f mm/s, all at position %s' % (top, got[0][1]))
+    if 'dtune_crash' in done:
+        L = log('dtune_crash')
+        a, _, b = L.partition('CRASH_DETECTED')
+        check('homing', 'dtune_crash: tunes at the first home, not after the crash', 'sgt=' in a and '_home_exit' in b
+              and 'sgt=' not in b, '%d touches before, %d after' % (a.count('sgt='), b.count('sgt=')))
     # Homing on the new stepper (issue 201): every touch of every home stops with the motor at the phase (MSCNT)
     # and the counted position it has when the stock interrupt makes the move, i.e. at the very same step.
     for ax in 'XY':
