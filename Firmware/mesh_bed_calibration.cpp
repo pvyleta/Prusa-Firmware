@@ -2422,7 +2422,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
 		if (pts[1] < Y_MIN_POS_CALIBRATION_POINT_OUT_OF_REACH) {
 			too_far_mask |= 1 << 1; //front center point is out of reach
 				SERIAL_ECHOLNPGM("");
-				SERIAL_XPGM("WARNING: Front point not reachable. Y coordinate:");
+				SERIAL_ECHOPGM("WARNING: Front point not reachable. Y coordinate:");
 				MYSERIAL.print(pts[1]);
 				SERIAL_ECHOPGM(" < ");
 				MYSERIAL.println(Y_MIN_POS_CALIBRATION_POINT_OUT_OF_REACH);
@@ -2487,7 +2487,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
 			return result;
 		}
         if (result == BED_SKEW_OFFSET_DETECTION_FITTING_FAILED && too_far_mask == 2){
-            DBG(XSTR("Fitting failed => calibration failed.\n"));
+            DBG(_n("Fitting failed => calibration failed.\n"));
             return result; //if fitting failed and front center point is out of reach, terminate calibration and inform user
         }
         iteration++;

@@ -733,7 +733,7 @@ __attribute__((noinline)) bool xyzcal_searchZ(void) {
 		z -= 400;
 	}
 	//@size=138
-	DBG(XSTR("xyzcal_searchZ no signal\n x=%ld y=%ld z=%ld\n"), count_position[X_AXIS], count_position[Y_AXIS], count_position[Z_AXIS]);
+	DBG(_n("xyzcal_searchZ no signal\n x=%ld y=%ld z=%ld\n"), count_position[X_AXIS], count_position[Y_AXIS], count_position[Z_AXIS]);
 	return false;
 }
 

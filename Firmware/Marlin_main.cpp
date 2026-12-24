@@ -2008,7 +2008,7 @@ static void gcode_M957() {
         } while (r == RES_ERR_SENSOR &&
                  lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_SENSOR_NOT_FOUND), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
-            printf_P(XSTR("Resonance sweep failed: %u/%u\n"), r, detail);
+            printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
             lcd_update_enable(true);
             return;
@@ -2233,7 +2233,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
         if (!sh) {
             // the table is 32 steps: one electrical period at 8 microsteps, half of one at 16
             SERIAL_ERROR_START;
-            printf_P(XSTR("M594 needs 8 or 16 microsteps on %c\n"), axis_codes[axis]);
+            printf_P(PSTR("M594 needs 8 or 16 microsteps on %c\n"), axis_codes[axis]);
         } else {
             const int16_t *par = fts_hc_par[axis];
             // at 16 microsteps: 32 steps are half a period, so no 1st harmonic, and A, C are
@@ -2241,14 +2241,14 @@ static void fts_hc_apply_axis(uint8_t axis) {
             const bool half = sh == 4;
             if (half && par[0]) {
                 SERIAL_ERROR_START;
-                printf_P(XSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
+                printf_P(PSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
             }
             float c = par[2];
             if (half) {
                 // a shift of 0.48 step at most, as the table holds up to 127/256 step: C up to 240
                 if (c > 240 || c < -240) {
                     SERIAL_ERROR_START;
-                    printf_P(XSTR("M594 C above 240 needs 8 microsteps on %c, 240 used\n"), axis_codes[axis]);
+                    printf_P(PSTR("M594 C above 240 needs 8 microsteps on %c, 240 used\n"), axis_codes[axis]);
                     c = constrain(c, -240, 240);
                 }
                 c *= 2;
@@ -2268,7 +2268,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
     const uint16_t f = fts_hc_spd[axis][0] * mag_per_mm_s, s = fts_hc_spd[axis][1] * mag_per_mm_s, h = fts_hc_spd[axis][2] * mag_per_mm_s;
     if (!st_fts_set_harmonics(axis, d, f, s, h)) {
         SERIAL_ERROR_START;
-        SERIAL_XLNPGM("Harmonic compensation too large");
+        SERIAL_ERRORLNPGM("Harmonic compensation too large");
         // no table rather than the one before
         memset(d, 0, sizeof(d));
         st_fts_set_harmonics(axis, d, f, s, h);
@@ -3507,12 +3507,12 @@ static void gcode_G80()
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
-                SERIAL_XLNPGM("Bed leveling failed. Sensor triggered too soon");
+                puts_P(PSTR("Bed leveling failed. Sensor triggered too soon"));
                 break;
             }
         }
         if (has_z && fabs(z0 - current_position[Z_AXIS]) > Z_CALIBRATION_THRESHOLD) { //if we have data from z calibration, max. allowed difference is 1mm for each point
-            SERIAL_XLNPGM("Bed leveling failed. Too much variation from eeprom mesh");
+            puts_P(PSTR("Bed leveling failed. Too much variation from eeprom mesh"));
             break;
         }
 
