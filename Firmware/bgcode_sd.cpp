@@ -718,50 +718,6 @@ void CardReader::bgcode_upload(const char *arg) {
         s_up_pos = 0;
         s_up_bad = false;
         SERIAL_ECHOLNPGM("M1101 open");
-    } else if (op == 'T') { // what the SD menu finds out before a conversion, 4 times
-        while (*arg == ' ') ++arg;
-        for (uint8_t i = 0; i < 4; ++i) {
-            BgInfo info;
-            bgcode_info(arg, info);
-            printf_P(PSTR("M1101 info size %lu read %u ms '%s' %u/%u\n"), info.size, info.read_ms, info.filament, info.nozzle, info.bed);
-        }
-    } else if (op == 'X' || op == 'K') {
-        // X<n> DST SRC: DST = SRC's 10 byte header and n times the rest. K NAME: size and CRC-32 of a file
-        uint16_t times = op == 'X' ? strtoul(arg, (char **)&arg, 10) : 0;
-        if (file.isOpen() || !mounted || sdprinting) { SERIAL_ECHOLNPGM("M1101 busy"); return; }
-        char dst[13] = "";
-        while (*arg == ' ') ++arg;
-        if (times) {
-            uint8_t i = 0;
-            while (*arg && *arg != ' ' && i < 12) dst[i++] = *arg++;
-            dst[i] = 0;
-            while (*arg == ' ') ++arg;
-        }
-        BgFile src;
-        SdBaseFile out;
-        uint8_t buf[128];
-        if (!src.open(curDir, arg, O_READ)) { SERIAL_ECHOLNPGM("M1101 no file"); return; }
-        if (!times) {
-            uint32_t crc = 0xFFFFFFFF;
-            for (int16_t n; (n = src.read(buf, sizeof(buf))) > 0;) {
-                crc = bg_crc32(crc, buf, buf + n);
-                manage_heater();
-            }
-            printf_P(PSTR("M1101 crc size %lu crc %08lx\n"), src.fileSize(), ~crc);
-            return;
-        }
-        if (out.open(curDir, dst, O_READ)) { SERIAL_ECHOLNPGM("M1101 exists"); return; }
-        if (!out.createContiguous(curDir, dst, 10 + (src.fileSize() - 10) * times)) { SERIAL_ECHOLNPGM("M1101 create failed"); return; }
-        bool ok = src.read(buf, 10) == 10 && out.write(buf, 10) == 10;
-        while (times-- && ok) {
-            ok = src.seekSet(10);
-            for (int16_t n; ok && (n = src.read(buf, sizeof(buf))) > 0;) {
-                ok = out.write(buf, n) == n;
-                manage_heater();
-            }
-        }
-        ok = out.close() && ok;
-        SERIAL_ECHOLN(ok ? "M1101 copied" : "M1101 copy failed");
     } else if (op == 'D') {
         if (!file.isOpen() || s_up_bad) return;
         uint8_t buf[60], n = 0;
