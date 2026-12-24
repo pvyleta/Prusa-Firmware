@@ -216,6 +216,8 @@ RUNS = {
     'dailylang_sdbgonly': ('dailylang', 'sd_bgmenu_only', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
+    'stock_sddeep': ('stock', 'sd_deep', []),
+    'daily_sddeep': ('daily', 'sd_deep', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
     # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
@@ -303,7 +305,7 @@ for b in ('stock', 'eventharm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'hchkX': 55, 'hchkY': 55, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -339,6 +341,7 @@ def sd_image(d, files, mk404):
         if n.endswith('/'):
             subprocess.run(['mmd', '-i', img, '::' + n.rstrip('/')], check=True)
             continue
+        os.makedirs(os.path.dirname(f), exist_ok=True)
         open(f, 'w').write(text); os.utime(f, (mtime, mtime))
         subprocess.run(['mcopy', '-m', '-i', img, f, '::' + n], check=True)
 
@@ -373,6 +376,35 @@ def sd_sort_script(d, mk404, by):
         ['EEPROM::Poke(3849,%d)' % (by == 'name'),   # EEPROM_SD_SORT: 0 time, 1 name
          'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)'] + SD_MENU + listed(order) + \
         ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+DEEP_DIRS = ['FOLDER_%d' % k for k in range(1, 8)]
+
+def sd_deep_script(d, mk404):
+    """Issue 241: M20 went down nested folders with a stack frame of about 200 B each and ran out of RAM on the daily build. Seven
+    folders in each other, a file next to and in every one; M20 lists the files down to the fifth folder."""
+    t0 = 1700000000
+    files = {'BEFORE.GCO': ('M117 0\n', t0)}
+    for k in range(1, len(DEEP_DIRS) + 1):
+        folder = '/'.join(DEEP_DIRS[:k]) + '/'
+        files[folder] = ('', t0)
+        files[folder + 'FILE_%d.GCO' % k] = ('M117 %d\n' % k, t0)
+    files['AFTER.GCO'] = ('M117 0\n', t0)
+    sd_image(d, files, mk404)
+    out = ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)']
+    for g in ('M20', 'M20 L'):
+        out += ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLineContains(End file list)', 'Board::WaitMs(200)']
+    return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
+
+def sd_deep_list(lfn):
+    """What M20 (lfn: M20 L) prints for that card between "Begin file list" and "End file list"."""
+    out, tail, path = ['BEFORE.GCO 7'], [], ''
+    if lfn: out[0] += ' "BEFORE.GCO"'
+    for k, name in enumerate(DEEP_DIRS[:6], 1):
+        path = (path or '/') + name + '/'
+        if lfn: out.append('DIR_ENTER: %s "%s"' % (path, name)); tail.insert(0, 'DIR_EXIT')
+        if k < 6: out.append('%sFILE_%d.GCO 7%s' % (path, k, ' "FILE_%d.GCO"' % k if lfn else ''))
+    return out + tail + ['AFTER.GCO 7' + (' "AFTER.GCO"' if lfn else '')]
 
 def sd_bgcode_script(d, mk404):
     """Issue 178: a .bgcode file was missing from the 'Print from SD' menu without a word. It must be
@@ -487,6 +519,7 @@ SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'sd_bgmenu': sd_bgmenu_script,
            'sd_bgmenu_only': lambda d, mk404: sd_bgmenu_script(d, mk404, True),
            'sd_many': sd_many_script,
+           'sd_deep': sd_deep_script,
            'sd_m32': sd_m32_script,
            'homecheck_X': lambda d, mk404: home_check_script('X', False),
            'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
@@ -1151,6 +1184,11 @@ def main():
         check('sd', '%s: .bgcode listed, refused with a message' % n, n in done, 'see out/%s/clean.log' % n)
         L = log(n)
         check('sd', '%s: M20 lists only the .gcode files' % n, '.GCO' in L and '.BGC' not in L)
+
+    for n in [n for n in runs if RUNS[n][1] == 'sd_deep']:
+        got = [[l.rstrip('.') for l in x.strip('.\n').splitlines()] for x in re.findall(r'Begin file list(.*?)End file list', log(n), re.S)]
+        want = [sd_deep_list(False), sd_deep_list(True)]
+        check('sd', '%s: M20 lists nested folders' % n, got == want, '%s lines' % [len(x) for x in got] if got == want else str(got))
 
     for n in [n for n in runs if RUNS[n][1].startswith('sd_bgmenu')]:
         L = log(n); p = os.path.join(MK, 'out', n, 'sd.txt')
