@@ -1,4 +1,4 @@
-// strtol() for G-code numbers: base 10 or 16, no overflow check. See cmdqueue.h.
+// strtol() for G-code numbers: base 10 or 16 only, errno is not set. See cmdqueue.h.
 #include <stdint.h>
 
 long parse_long(const char* nptr, char** endptr, uint8_t base);
@@ -18,8 +18,9 @@ long parse_long(const char* nptr, char** endptr, uint8_t base)
 {
 	const char* const start = nptr;
 	const char* first;
-	unsigned long v = 0;
+	uint32_t v = 0; // the long of the AVR; fixed width so that the test on the PC wraps as the firmware does
 	uint8_t neg = 0;
+	uint8_t over = 0;
 	uint8_t c;
 
 	while (*nptr == ' ' || (uint8_t)(*nptr - '\t') < 5) nptr++; // as isspace()
@@ -31,9 +32,13 @@ long parse_long(const char* nptr, char** endptr, uint8_t base)
 	for (;; nptr++) {
 		c = digit(*nptr);
 		if (c >= base) break;
+		// the next digit would not fit 32 bits: out of range, the rest of the digits are still read
+		if (v > 0x0FFFFFFFUL) over = 1;
 		v = v * base + c;
 	}
 	// no digit: nothing was read, not even the white space and the sign (callers test for that)
 	if (endptr) *endptr = (char*)(nptr == first ? start : nptr);
-	return (long)(neg ? 0UL - v : v);
+	// out of range: the nearest value, as strtol() (callers then refuse it by their own range checks)
+	if (neg) return (over || v > 0x80000000UL) ? (long)INT32_MIN : (long)(int32_t)(0UL - v);
+	return (over || v > 0x7FFFFFFFUL) ? (long)INT32_MAX : (long)v;
 }

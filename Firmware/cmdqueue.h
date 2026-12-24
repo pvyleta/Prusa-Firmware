@@ -74,9 +74,9 @@ extern uint16_t cmdqueue_calc_sd_length();
 extern "C" {
 #endif
     extern double strtod_noE(const char* nptr, char** endptr);
-    /** @brief strtol() for base 10 or 16 without the overflow check (the library's takes about 440 B more flash).
-     *  Value and end of the number as there, also without any digit (endptr = nptr then); only a value that
-     *  does not fit a long wraps around instead of stopping at LONG_MAX. */
+    /** @brief strtol() for base 10 or 16 only and without errno (the library's takes about 400 B more flash).
+     *  Value and end of the number as there, also without any digit (endptr = nptr then) and for a value that
+     *  does not fit a long (LONG_MAX or LONG_MIN). */
     extern long parse_long(const char* nptr, char** endptr, uint8_t base);
 #if defined(__cplusplus)
 }
