@@ -31,10 +31,9 @@ void st_isr_disable();
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  st_isr_enable()
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
 
-// Planner: may the block that is being planned right now run on the time-sliced path?
-// (xy: it moves X or Y)
-// ... and without delay and shaper on any axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock
-// interrupt ran before: planned while homing, probing or with an end stop checked.
+// Planner: does the block that is being planned right now run without delay and shaper on any
+// axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock interrupt ran before: planned while
+// homing, probing or with an end stop checked.
 bool st_fts_block_direct();
 // homeaxis() is running (returns the previous state): its blocks are direct whoever called it.
 bool st_fts_set_homing(bool on);

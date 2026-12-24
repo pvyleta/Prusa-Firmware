@@ -1407,8 +1407,8 @@ void st_init()
   TCNT1 = 0;
 
 #ifdef FTS_STEPPER
-  // Compare C is the step interrupt of the time-sliced path, compare B its tick boundary.
-  // Both sit right after the timer wraps; B is only enabled when a tick is used up.
+  // Compare A and C are the X and Y step interrupts, compare B the tick boundary; st_fts_start()
+  // below sets the timer free and enables all three.
   OCR1C = 0;
   OCR1B = 20;
   fts_init();
