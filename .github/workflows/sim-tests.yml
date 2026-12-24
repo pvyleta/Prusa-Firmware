@@ -136,6 +136,16 @@ jobs:
           [ "$size" -le 253952 ]
         fi
 
+    - name: Stack frames of the daily build
+      # Also the functions no simulator run reaches; the runs below measure the depth on the paths they take.
+      if: matrix.part == 1
+      run: |
+        [ -d build_daily ] || exit 0
+        rc=0
+        python3 prototype/input_shaping/ci/stack_check.py build_daily > stack.md || rc=$?
+        cat stack.md; cat stack.md >> "$GITHUB_STEP_SUMMARY"
+        exit $rc
+
     # ---- MK404, patched to report the stack low-water mark at exit, to count the TMC2130's
     #      MSCNT, to start a heater warm (Heater_*::SetTemp), and its simavr to keep interrupt
     #      flags raised while masked (as the chip does) ----

@@ -866,7 +866,7 @@ extern volatile uint32_t step_events_completed; // The number of step events exe
 
 void planner_reset_position()
 {
-    // First update the planner's current position in the physical motor steps.
+    // First update the planner's current position in motor steps (E without the pressure advance, see st_get_position()).
     position[X_AXIS] = st_get_position(X_AXIS);
     position[Y_AXIS] = st_get_position(Y_AXIS);
     position[Z_AXIS] = st_get_position(Z_AXIS);
