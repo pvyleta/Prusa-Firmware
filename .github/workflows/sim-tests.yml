@@ -102,6 +102,7 @@ jobs:
             # the 248K the bootloader leaves: 256K for the simulator. The released MULTILANG build is held to 248K
             daily="-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
             grep -q "option(BGCODE" CMakeLists.txt && daily="$daily,-DBGCODE=ON,-DSIM_ENGLISH_256K=ON"
+            grep -q "option(PRINTF_SMALL" CMakeLists.txt && daily="$daily,-DPRINTF_SMALL=ON"
             builds="$builds daily:$daily"
             # the daily build with homing and probing on the new stepper too (issue 201), simulator only for now
             grep -q "option(FTS_HOMING" CMakeLists.txt && builds="$builds dhome:$daily,-DFTS_HOMING=ON"
@@ -137,6 +138,16 @@ jobs:
           echo "lean build (FTS_STEPPER, MMU, farm mode, crash dumps, memory D-codes, MeatPack off): flash $size B" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$size" -le 253952 ]
         fi
+
+    - name: Stack frames of the daily build
+      # Also the functions no simulator run reaches; the runs below measure the depth on the paths they take.
+      if: matrix.part == 1
+      run: |
+        [ -d build_daily ] || exit 0
+        rc=0
+        python3 prototype/input_shaping/ci/stack_check.py build_daily > stack.md || rc=$?
+        cat stack.md; cat stack.md >> "$GITHUB_STEP_SUMMARY"
+        exit $rc
 
     # ---- MK404, patched to report the stack low-water mark at exit, to count the TMC2130's
     #      MSCNT, to start a heater warm (Heater_*::SetTemp), and its simavr to keep interrupt
