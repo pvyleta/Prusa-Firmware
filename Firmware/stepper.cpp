@@ -1743,9 +1743,9 @@ static bool fts_mbl_travel; // G80 is planning a travel move between two probe p
 #ifdef FTS_HOMING
 bool st_fts_block_allowed(bool xy)
 {
-  // Homing and probing run on this path too. Left to the stock interrupt: a move of X or Y that has to
-  // stop on the PINDA (the search for the calibration points of M45), which the X and Y step
-  // interrupts do not look at, and the moves of a power panic (fts_on).
+  // Homing, probing and the moves of a power panic run on this path too. Left to the stock interrupt:
+  // a move of X or Y that has to stop on the PINDA, which the X and Y step interrupts do not look at.
+  // (Nothing on the MK3S plans one: its XYZ calibration steps the motors by itself, xyzcal.cpp.)
   return fts_on && !(check_z_endstop && xy);
 }
 #else
@@ -1770,7 +1770,13 @@ void st_fts_after_isr_abort()
 #endif
   // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
   // so the handler gets to its EEPROM writes as soon as stock does.
+#ifdef FTS_HOMING
+  // (they stay on this path, without delay line, shaper and pressure advance; the pipeline is empty
+  // after the quick stop. MK404: the handler ends 17 ms later than with the stock interrupt.)
+  fts_direct_all();
+#else
   fts_on = false;
+#endif
 }
 
 #ifdef BGCODE

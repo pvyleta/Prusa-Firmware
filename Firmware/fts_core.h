@@ -214,6 +214,10 @@ void    fts_freeze(uint8_t on);
 // must wait for fts_busy() to be 0 (fts_hook_next_block() returns NULL until then).
 void    fts_z_direct(uint8_t on);
 uint8_t fts_z_is_direct(void);
+// Every axis without delay, shaper and pressure advance, until fts_init(): for the last moves of a
+// power panic (retract, Z lift, X park), which must be over while the capacitors still hold. Call
+// with the pipeline flushed.
+void    fts_direct_all(void);
 #endif
 // True while generated steps are still on their way to the motors (ignores a waiting block).
 uint8_t fts_pipeline_busy(void);

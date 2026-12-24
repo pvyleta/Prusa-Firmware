@@ -595,11 +595,14 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 #ifdef FTS_EXCITE
         if (d) quiet[a] = 0; else if (quiet[a] != 255) ++quiet[a];
 #endif
+#ifdef FTS_HOMING
+        m = z_direct > 1 ? d : fir_axis(a, h);
+    }
+    else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = z_direct ? d : fir_ze(0, h); }
+    else if (z_direct > 1) { hist_e[h] = d; m = d; }
+#else
         m = fir_axis(a, h);
     }
-#ifdef FTS_HOMING
-    else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = z_direct ? d : fir_ze(0, h); }
-#else
     else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
 #endif
     else {
@@ -751,7 +754,7 @@ uint8_t fts_produce(void)
     // (the segment queue is looked at by fts_busy() itself.) Z alone has left its line after its delay,
     // which is none when it runs undelayed.
     if (any) {
-        const uint8_t need = (gen_d[0] || gen_d[1] || gen_d[3]) ? FTS_HIST
+        const uint8_t need = z_direct > 1 ? 1 : (gen_d[0] || gen_d[1] || gen_d[3]) ? FTS_HIST
             : z_direct ? 1 : (uint8_t)((taps_ze[0][0].delay > taps_ze[0][1].delay ? taps_ze[0][0].delay : taps_ze[0][1].delay) + 1);
         if (hist_busy <= need) hist_busy = need; else hist_busy = hist_busy - 1;
     } else if (hist_busy) hist_busy = hist_busy - 1;
@@ -1256,13 +1259,16 @@ uint8_t fts_busy(void)
 }
 
 #ifdef FTS_HOMING
-uint8_t fts_z_is_direct(void) { return z_direct; }
+uint8_t fts_z_is_direct(void) { return z_direct == 1; }
 
 void fts_z_direct(uint8_t on)
 {
+    if (z_direct > 1) return; // fts_direct_all() stays
     if (z_direct && !on) memset(hist_z, 0, sizeof(hist_z)); // what went out undelayed must not come out again
     z_direct = on;
 }
+
+void fts_direct_all(void) { z_direct = 2; }
 #endif
 
 uint8_t fts_pipeline_busy(void)
