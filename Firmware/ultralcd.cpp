@@ -7371,10 +7371,10 @@ static void lcd_print_sdfile(const char *filename, bool check = true);
 #ifdef BGCODE
 // Binary G-code (.bgcode, 8.3 extension BGC): ask, then M1100 P or C converts it to NAME.GCO next to it (progress on
 // the display) and removes the .bgcode; P then prints the G-code (lcd_bgcode_converted()).
-// Time estimate in whole minutes, rounded up. Measured on the printer with a fast card, per MB: 11 s of unpacking and
-// 10 s for the card, whose share is taken to grow with the time of the BG_PROBE reads (66 ms there). 3 s to start.
+// Time estimate in whole minutes, rounded up. Measured on the printer with a fast card, per MB: 8 s of unpacking and
+// 9 s for the card, whose share is taken to grow with the time of the BG_PROBE reads (66 ms there). 3 s to start.
 static uint8_t bgcode_minutes(const CardReader::BgInfo &info) {
-    const uint16_t s_mb = 11 + (info.read_ms ? info.read_ms * 3 / 20 : 19); // not measured: as on a slow card
+    const uint16_t s_mb = 8 + (info.read_ms ? info.read_ms * 7 / 50 : 19); // not measured: as on a slow card
     const uint16_t min = (uint16_t)(((info.size >> 10) * s_mb / 1024 + 3 + 59) / 60);
     return min > 99 ? 99 : min;
 }

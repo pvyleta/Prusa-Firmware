@@ -574,6 +574,8 @@ bool Sd2Card::readRawCrc(uint32_t blockNumber, uint8_t* dst, uint32_t* crc) {
 //------------------------------------------------------------------------------
 /** Write a block and return while the card still programs it: the next raw command waits for it
  * (writeDone), so the caller's work overlaps the card's busy time. writeStatus() checks at the end. */
+// bgcode_asm.cpp: sends 512 B, a byte every 18 cycles; false if a byte came too early for the SPI
+extern "C" bool bg_spi_tx(const uint8_t* src);
 bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
   if (type() != SD_CARD_TYPE_SDHC) blockNumber <<= 9;
   if (!writeDone()) goto fail;
@@ -581,7 +583,18 @@ bool Sd2Card::writeBlockNoWait(uint32_t blockNumber, const uint8_t* src) {
     error(SD_CARD_ERROR_CMD24);
     goto fail;
   }
-  if (!writeData(DATA_START_BLOCK, src)) goto fail;
+  spiSend(DATA_START_BLOCK);
+  if (!bg_spi_tx(src)) {
+    error(SD_CARD_ERROR_WRITE);
+    goto fail;
+  }
+  spiSend(0xff);  // dummy crc
+  spiSend(0xff);  // dummy crc
+  status_ = spiRec();
+  if ((status_ & DATA_RES_MASK) != DATA_RES_ACCEPTED) {
+    error(SD_CARD_ERROR_WRITE);
+    goto fail;
+  }
   chipSelectHigh();
   return true;
 

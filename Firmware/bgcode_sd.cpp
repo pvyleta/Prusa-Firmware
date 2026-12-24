@@ -54,7 +54,8 @@ struct __attribute__((may_alias)) State {
     bool lent;           // conversion mode: interrupts and heaters off, RAM lent out
     bool menu;           // M1100 P: percentage on the display
     uint8_t pct;
-    uint8_t btn;         // the knob: 0 not seen released yet, 1 released, 2 pressed at the last look, 3 cancel
+    uint8_t btn;         // the knob: 0 not seen released yet, 1 released, 2 pressed since btn_t, 3 cancel
+    uint16_t btn_t;
     uint32_t t0;
     uint32_t in_size;
     // conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
@@ -111,9 +112,12 @@ static bool __attribute__((noinline)) stack_ok() {
 static bool __attribute__((noinline)) keepalive() {
     if (bgs.lent) {
         wdt_reset(); // nothing else runs in conversion mode
-        if (bgs.menu) { // pressed twice in a row, a few ms apart: cancel
+        if (bgs.menu) { // the knob held down for 30 ms: cancel
             if (READ(BTN_ENC)) bgs.btn = 1;
-            else if (bgs.btn && ++bgs.btn >= 3) {
+            else if (bgs.btn == 1) {
+                bgs.btn = 2;
+                bgs.btn_t = _millis();
+            } else if (bgs.btn == 2 && (uint16_t)((uint16_t)_millis() - bgs.btn_t) >= 30) {
                 bgs.btn = 3;
                 return false;
             }
