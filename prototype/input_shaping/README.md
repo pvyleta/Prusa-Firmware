@@ -497,8 +497,13 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
   handler at most 25 ms slower), the 300 mm/s passes as on the daily build, and three `G28` with the daily
   build's steps in at most 0.3 s more. MK404's motor stalls at
-  once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
-  were not run: their homing and Z moves take this path too and are not covered by a test.
+  once at a stop, so this says nothing about how StallGuard behaves on the printer. Since the review of
+  issue 254 these run as well, each on both builds with the same result: a power panic 1.8 s into a mid-print
+  `G28 X Y` and 7.7 s into a mid-print `G80` (the print recovers and ends where it should), the belt test of
+  the menu (the selftest's axis length measurement), `G28 C` (the home phase calibration the selftest runs), a
+  `G80` on a printer without its sheet (it fails, runs Z to the top, homes and levels again once the sheet is
+  back), a Z stall while Z homes (Z stops within a step, the printer halts) and `M45` (four points found,
+  same skew). The whole selftest is not run: MK404's filament sensor does not pass its sensor check.
 
 ## Continuous integration
 

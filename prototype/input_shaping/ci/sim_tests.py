@@ -85,7 +85,10 @@ and checks what can be checked without a printer:
     takes at most MBL_HOME_EXTRA seconds longer; three G28 (hc_home.gcode) make the daily build's steps in at
     most G28_HOME_EXTRA seconds more (homing moves run unshaped); the stock profile print (G28 W, G80), the Z passes of M594 Z with
     G28 Z, a crash (which homes X and Y again), a power panic (which homes on recovery) and the 300 mm/s passes
-    pass as on the daily build;
+    pass as on the daily build; so do the paths found without a run in the review of issue 254: a power panic
+    during a mid-print G28 X Y and during a mid-print G80, the belt test of the menu, the home phase calibration
+    (G28 C), a G80 that fails and recovers by running Z to the top, a Z stall while Z homes (the printer
+    halts) and the XYZ calibration (M45);
   - PINDA temperature calibration: G75 prints the same Z shifts as before with the factory table (M861 !), and
     the interpolation, which G80 runs at every probed point, stays within TCAL_STACK_MAX bytes of stack;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
@@ -330,6 +333,15 @@ for b in ('harm', 'fineharm', 'eventharm'):
 # X/Y homing on the new stepper takes the time it takes on the stock interrupt (issue 201)
 for b in ('daily', 'dhome'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
+# Paths that home or probe and had no run (review of the FTS_HOMING code, issue 254): a power panic during a
+# mid-print G28 X Y and during a mid-print G80, the belt test of the menu (the selftest's axis length check),
+# the home phase calibration (G28 C), a G80 that fails and recovers by running Z to the top, a Z stall
+# while Z homes, and the XYZ calibration (M45). Each on the daily build (stock interrupt) and with FTS_HOMING.
+HOME_GAPS = {'homepp': 'home_pp.txt', 'mblpp': 'mbl_pp.txt', 'belt': 'belt_test.txt', 'homecal': 'home_cal.txt',
+             'mblfail': 'mbl_fail.txt', 'zcrash': 'z_crash.txt', 'm45': 'm45.txt'}
+for b in ('daily', 'dhome'):
+    for k, f in HOME_GAPS.items():
+        RUNS['%s_%s' % (b, k)] = (b, f, DAILY_PRINT if k.endswith('pp') else [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 # Z at its exact step times and M594 Z (issue 69): event stepping builds, stock for the positions
@@ -338,7 +350,7 @@ for b in ('stock', 'eventharm', 'daily', 'dhome'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'m45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -608,7 +620,8 @@ def run1(name, hexes, mk404):
         for g in reversed(setup):
             lines[i:i] = ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)']
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
-        cmd = ['timeout', '600'] + XVFB + \
+        # M45 takes 5 minutes alone
+        cmd = ['timeout', '900' if test == 'm45.txt' else '600'] + XVFB + \
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
@@ -759,8 +772,9 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX)
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m45 inside M45: no M114 answer to wait for
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX
+                                                         or n.endswith(('_zcrash', '_m45')))  # halted / still in M45
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -1304,6 +1318,45 @@ def main():
         th, td = (r['Z'][0].max() - r['Z'][0].min() for r in (rh, rd))
         check('mbl', 'FTS_HOMING: G80 7x7 takes at most %g s longer' % MBL_HOME_EXTRA, th - td <= MBL_HOME_EXTRA,
               'daily %.1f s, FTS_HOMING %.1f s' % (td, th))
+
+    # The other paths that home or probe end as they do on the stock interrupt (HOME_GAPS)
+    def home_gap(k, what, facts, want=None):
+        nd, nh = 'daily_' + k, 'dhome_' + k
+        if nd not in done or nh not in done: return
+        fd, fh = facts(log(nd)), facts(log(nh))
+        for n, L in ((nd, log(nd)), (nh, log(nh))):
+            if k != 'zcrash' and 'Script FINISHED' not in L and 'Calibration success' not in L:
+                fd = None  # a script that timed out proves nothing
+        ok = bool(fd) and fd == fh and (want is None or want(fh))
+        check('homing', 'FTS_HOMING: %s as on the daily build' % what, ok,
+              (('both: %s' % (fh,)) if fd == fh else 'daily %s, FTS_HOMING %s' % (fd, fh))[:400])
+    pos = lambda L: [int(v) for v in re.findall(r'[XYZ] position (-?\d+)', L)]
+    last_count = lambda L: re.findall(r'Count X: ?(-?\d+\.\d+) Y:(-?\d+\.\d+) Z:(-?\d+\.\d+) E:(-?\d+\.\d+)', L)[-1:]
+    pp_facts = lambda L: (len(re.findall(r'UVLO - end \d+', L)), 'Done printing file' in L, last_count(L), pos(L))
+    home_gap('homepp', 'a print recovers from a power panic during G28 X Y', pp_facts,
+             lambda f: f[0] == 1 and f[1] and f[2] == [('100.00', '100.00', '0.30', '13.00')] and len(f[3]) == 3)
+    home_gap('mblpp', 'a print recovers from a power panic during G80', pp_facts,
+             lambda f: f[0] == 1 and f[1] and f[2] and f[2][0][:2] == ('100.00', '100.00') and f[2][0][3] == '13.00' and len(f[3]) == 3)
+    home_gap('belt', 'the belt test measures the axis lengths',
+             lambda L: (re.findall(r'Measured axis length:(\d+\.\d+)', L), re.findall(r'Axis length difference:(\d+\.\d+)', L), pos(L)),
+             lambda f: len(f[0]) == 4 and abs(float(f[0][0]) - 255) < 1 and abs(float(f[0][2]) - 220) < 1
+                       and all(float(v) < 0.5 for v in f[1]) and len(f[2]) == 4)
+    home_gap('homecal', 'G28 C finds the home phases',
+             lambda L: (re.findall(r'result value: *(\d+)', L), pos(L)), lambda f: len(f[0]) == 2 and len(f[1]) == 4)
+    def fail_facts(L):
+        i = L.rfind('Measured points:')
+        return (pos(L)[1:], [float(v) for v in re.findall(r'-?\d+\.\d+', L[i:].split('ok')[0])] if i >= 0 else [])
+    home_gap('mblfail', 'a failed G80 runs Z to the top, homes and levels again', fail_facts,
+             lambda f: len(f[1]) == 49 and len(f[0]) == 5 and f[0][0] > 10 * f[0][1])
+    home_gap('m45', 'the XYZ calibration finds the four points and the skew',
+             lambda L: ('All 4 calibration points found' in L, re.findall(r'Measured skews: (\S+) (\S+)', L), 'Calibration success' in L),
+             lambda f: f[0] and len(f[1]) == 1 and f[2])
+    # A Z stall while Z homes: stopped at once (the heights differ, the travel before it takes other times) and killed
+    for n in [n for n in ('daily_zcrash', 'dhome_zcrash') if n in done]:
+        L = log(n); p = pos(L)
+        ok = len(p) == 3 and abs(p[0] - p[1]) <= 32 and p[0] > 30000 and 'Bed leveling failed' in L and 'kill() called' in L
+        check('homing', '%s: a Z stall while Z homes stops Z and halts the printer' % n, ok,
+              'Z at %s (simulator units) at the stall and after' % p[:2] if len(p) == 3 else 'see out/%s/clean.log' % n)
 
     # Homing moves run unshaped and undelayed, as the stock interrupt made them (shaped: 1.6 s longer here)
     if 'dhome_hchome' in done and 'daily_hchome' in done:
