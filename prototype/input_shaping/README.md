@@ -441,6 +441,13 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s. What is left: every Z
   move starts about 5 ms later (producer, the tick planned 1 ms ahead, the first step after a whole step of
   distance) and follows the exact ramp, which the stock interrupt runs ahead of by a few ms.
+- **Homing and probing moves unshaped** (`BLOCK_FLAG_FTS_DIRECT`, `fts_z_direct(3)`): a block planned while
+  homing or probing (`st_fts_block_direct()`: the blocks the stock interrupt ran) moves every axis undelayed and
+  unshaped. Shaped, each of the five moves of an X or Y home started about 10 ms late and three of them were
+  waited for a delay line (64 ms) longer: 0.25 s per home on the printer, 1.56 s over the three `G28` of
+  `hc_home.gcode` in MK404, now 0.13 s. The planner stops the motors between such a block and a shaped one
+  (as it did for the hand-over to the stock interrupt), and the block waits for the pipeline to be empty.
+  The travel of `G80` between probe points stays shaped. +120 B flash, no RAM.
 - **Power panic:** the retract, the Z lift and the X park of the handler stay on this path, with every axis
   undelayed and unshaped (`fts_direct_all()`, until the reset that ends the handler). With the shaper delay
   the handler took 230 ms in MK404 instead of the 151 ms of the stock interrupt; undelayed it takes 168 ms
@@ -471,7 +478,8 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
-  handler at most 25 ms slower) and the 300 mm/s passes as on the daily build. MK404's motor stalls at
+  handler at most 25 ms slower), the 300 mm/s passes as on the daily build, and three `G28` with the daily
+  build's steps in at most 0.3 s more. MK404's motor stalls at
   once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
   were not run: their homing and Z moves take this path too and are not covered by a test.
 

@@ -37,6 +37,9 @@ void st_isr_disable();
 #ifdef FTS_HOMING
 // (xy: it moves X or Y)
 bool st_fts_block_allowed(bool xy);
+// ... and without delay and shaper on any axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock
+// interrupt ran before: planned while homing, probing or with an end stop checked.
+bool st_fts_block_direct();
 #else
 bool st_fts_block_allowed();
 #endif

@@ -1259,12 +1259,18 @@ uint8_t fts_busy(void)
 }
 
 #ifdef FTS_HOMING
-uint8_t fts_z_is_direct(void) { return z_direct == 1; }
+uint8_t fts_z_is_direct(void) { return z_direct == 2 ? 0 : z_direct; }
 
 void fts_z_direct(uint8_t on)
 {
-    if (z_direct > 1) return; // fts_direct_all() stays
-    if (z_direct && !on) memset(hist_z, 0, sizeof(hist_z)); // what went out undelayed must not come out again
+    if (z_direct == 2 || z_direct == on) return; // fts_direct_all() stays
+    // what went out undelayed must not come out again
+    if (z_direct) memset(hist_z, 0, sizeof(hist_z));
+    if (z_direct > 1) {
+        memset(hist_xy, 0, sizeof(hist_xy));
+        memset(hist_e, 0, sizeof(hist_e));
+        memset(fir_rem, 0, sizeof(fir_rem));
+    }
     z_direct = on;
 }
 
