@@ -2726,8 +2726,9 @@ constexpr float HOMING_TOUCH_LATE_0_9 = 1.5f; // their homing threshold lets the
 constexpr float HOMING_REACH = 10.f + HOMING_TOUCH_LATE + 1.f; // 10 mm back, then past the stop by more than _LATE
 constexpr int16_t HOMING_PHASE_DIFF = 320;
 constexpr int16_t HOMING_LEARN_SPREAD = 320;
-constexpr uint8_t HOMING_LEARN = 5;
 constexpr uint8_t HOMING_TOUCHES_MAX = 8;
+// all of them: a good home of a motor with the right phase had 4 rejected touches in a row at the same spot (issue 239)
+constexpr uint8_t HOMING_LEARN = HOMING_TOUCHES_MAX;
 
 static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
 

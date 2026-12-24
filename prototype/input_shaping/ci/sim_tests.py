@@ -435,7 +435,7 @@ HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200],
              # measured on the printer (issue 239): a stall reported late leaves the motor whole periods from the stop
              ('threshold, 1 period', [0], 1, 0, 1), ('threshold, 3 periods', [0], 1, 0, 3), ('threshold, 2 periods', [0], 1, 0, 2),
              ('threshold, 0 periods', [0], 1, 0, 0), ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
-             ('new motor phase', [400, 400, 660, 400, 660, 660], 5), ('new motor phase, next home', [700], 1),
+             ('new motor phase', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, next home', [700], 1),
              ('touches never agree', [0, 13000] * 5, 8)]
 
 # The highest homing thresholds (SGT) without such homes, measured with 0.9 degree motors; not known for 1.8 degree ones
@@ -1419,7 +1419,7 @@ def main():
     for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'daily_hchkX', 'daily_hchkY') if n in done]:
         got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
-        new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its touches, 556
+        new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its 8 touches, 562 (+-64)
         for (what, _, touches, *_), (p, k, t) in zip(HOMECHECK, got):
             ref = got[new if what.startswith('new') else 0][0]
             if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
