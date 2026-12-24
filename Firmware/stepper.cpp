@@ -515,6 +515,17 @@ void invert_z_endstop(bool endstop_invert)
 //  The slope of acceleration is calculated using v = u + at where t is the accumulated timer values of the steps so far.
 
 #ifndef FTS_NO_STOCK
+uint8_t last_dir_bits = 0;
+#endif
+
+#ifdef BACKLASH_X
+uint8_t st_backlash_x = 0;
+#endif //BACKLASH_X
+#ifdef BACKLASH_Y
+uint8_t st_backlash_y = 0;
+#endif //BACKLASH_Y
+
+#ifndef FTS_NO_STOCK
 // "The Stepper Driver Interrupt" - This timer interrupt is the workhorse.
 // It pops blocks from the block_buffer and executes them by pulsing the stepper pins appropriately.
 #if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
@@ -557,15 +568,6 @@ ISR(TIMER1_COMPA_vect) {
     OCR1A = TCNT1 + 16;
   }
 }
-
-uint8_t last_dir_bits = 0;
-
-#ifdef BACKLASH_X
-uint8_t st_backlash_x = 0;
-#endif //BACKLASH_X
-#ifdef BACKLASH_Y
-uint8_t st_backlash_y = 0;
-#endif //BACKLASH_Y
 
 FORCE_INLINE void stepper_next_block()
 {
@@ -1789,13 +1791,14 @@ void st_fts_after_isr_abort()
   ev_producing = 0; // (quickStop has done it already)
   TIMSK2 |= _BV(OCIE2B); // the soft PWM, if compare B had it masked
 #endif
-  // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
-  // so the handler gets to its EEPROM writes as soon as stock does.
 #ifdef FTS_HOMING
-  // (they stay on this path, without delay line, shaper and pressure advance; the pipeline is empty
-  // after the quick stop. MK404: the handler ends 17 ms later than with the stock interrupt.)
+  // The few moves left (retract, Z lift, X park) stay on this path, without delay line, shaper and
+  // pressure advance; the pipeline is empty after the quick stop. MK404: the handler ends 17 ms later
+  // than with the stock interrupt.
   fts_direct_all();
 #else
+  // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
+  // so the handler gets to its EEPROM writes as soon as stock does.
   fts_on = false;
 #endif
 }
@@ -1903,7 +1906,8 @@ uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, flo
 }
 #endif
 
-// Called by the stock interrupt when it meets a block for the time-sliced path.
+// Called by the stock interrupt when it meets a block for the time-sliced path, or from st_init()
+// when the stock interrupt is not built (FTS_NO_STOCK).
 static void st_fts_takeover()
 {
   fts_mode = 1;
@@ -1959,9 +1963,7 @@ static void st_fts_ev_after_produce()
   st_fts_retire();
 #ifndef FTS_NO_STOCK
   if (!fts_to_stock || fts_busy() || !fts_ev_idle()) return;
-#ifndef FTS_NO_STOCK
   fts_to_stock = 0;
-#endif
   fts_mode = 0;
   ev_compb_on = 0; // the frame of compare B leaves it masked
   TIMSK1 &= ~(_BV(OCIE1B) | _BV(OCIE1C));
@@ -2301,9 +2303,7 @@ ISR(TIMER1_COMPB_vect)
   if (fts_to_stock && !fts_dda.sub && !fts_busy()) {
 #endif
     // The next block is for the stock interrupt and everything has left the pipeline.
-  #ifndef FTS_NO_STOCK
-  fts_to_stock = 0;
-#endif
+    fts_to_stock = 0;
     fts_mode = 0;
 #ifdef FTS_FINE
     // (fts_fine_idle(): the timed steps have all been made)
