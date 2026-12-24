@@ -475,6 +475,9 @@ HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200],
              # measured on the printer (issue 239): a stall reported late leaves the motor whole periods from the stop
              ('threshold, 1 period', [0], 1, 0, 1), ('threshold, 3 periods', [0], 1, 0, 3), ('threshold, 2 periods', [0], 1, 0, 2),
              ('threshold, 0 periods', [0], 1, 0, 0), ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
+             # measured on the printer (issue 250): 8 touches half a period off, although the stored phase is right
+             ('8 touches at another phase', [-488], 8), ('good after that', [0], 1),
+             ('new motor phase, home 1', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, home 2', [400, 400, 660, 400, 660, 660], 8),
              ('new motor phase', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, next home', [700], 1),
              ('touches never agree', [0, 13000] * 5, 8)]
 
@@ -1548,7 +1551,9 @@ def main():
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
         new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its 8 touches, 562 (+-64)
         for (what, _, touches, *_), (p, k, t) in zip(HOMECHECK, got):
-            ref = got[new if what.startswith('new') else 0][0]
+            unlearned = re.search(r'home \d$|^8 touches', what)  # lined up with the old phase, maybe a period further
+            ref = p - p % 1024 + got[0][0] % 1024 if unlearned else got[new if what.startswith('new') else 0][0]
+            if unlearned and 'result value' in t: bad.append(what + ': stored')
             if k != touches: bad.append('%s: %d touches, not %d' % (what, k, touches))
             if what == 'touches never agree':
                 if 'touches differ' not in t: bad.append(what + ': no message')

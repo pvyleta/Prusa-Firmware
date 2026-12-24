@@ -33,14 +33,14 @@ less sensitive; see [Crash detection tuning](crash-detection.md).
 
 ## Checked X/Y homing
 
-After a passed selftest (and a restart, the first time) the firmware knows the motor phase (the driver's position within one electrical period:
-0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
-is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
-of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier
-or 3 mm later, 1.5 mm on 0.9° motors). Otherwise it touches again, up
-to 8 slow touches. A good home takes as long as before. If all 8 touches agree with each other but not with the stored
-phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
-`homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
+After a passed selftest (and a restart, the first time) the firmware knows the motor phase (the driver's position
+within one electrical period: 0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines
+the axis up with it, so home is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the
+phase must be within a third of a period of the stored one, and the axis must have stopped about where the touch before
+did (at most 0.3 mm earlier or 3 mm later, 1.5 mm on 0.9° motors). Otherwise it touches again, up to 8 slow touches. A
+good home takes as long as before. If all 8 touches agree with each other but not with the stored phase in three homes
+in a row (a new motor, a moved pulley), the new phase is stored. Until then, or if they never agree, homing ends as it did before, with `homing
+X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
 
 Measured on an MK3S with 0.9° motors, 21 cold homes per axis. Before, X stalled at three spots and Y at two, 0.08 mm (one
 full motor step) apart, and X was not lined up. With the check, every home ended at the stored phase: X took one slow
@@ -81,7 +81,11 @@ MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGu
 The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the
 thresholds at which home landed 0.3 to 1.3 mm off because the motor slipped.
 
-Status: sim only (MK404).
+Status: tried on the owner's printer (0.9° motors) on 2026-12-24, not finished. Tuning takes about 20 s per axis; Y
+settled on -6, -6 and -5, X on 0, 0 and -3, after which the rule above replaced a comparison with the highest
+threshold. X homes took 1.73 s instead of 2.39 s from X 60 and 4.64 s instead of 6.71 s from X 240. In that run the
+first home stored a motor phase half a period off (8 equal touches), and 6 of 40 homes then ended 0.32 mm (one period)
+off; now three such homes in a row are needed. The fixed version is sim only (MK404).
 
 ## Linearity correction
 

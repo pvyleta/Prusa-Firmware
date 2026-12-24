@@ -2718,8 +2718,9 @@ float __attribute__((noinline)) get_feedrate_mm_s(const float feedrate_mm_min) {
 // spots one full step (256) apart, so both phase limits must be above that, and below half a period (512), where
 // the alignment turns around. Measured on an MK3S with 0.9 degree motors: 316 and 574 on Y, 200, 450 and 702 on X,
 // each +-6, with calibrated phases of 56 and 696. When HOMING_LEARN touches agree with
-// each other but not with the calibrated phase (new motor, pulley moved), their phase is stored instead;
-// not while a print is saved (crash) or recovered, which must end up where the print was homed.
+// each other but not with the calibrated phase in HOMING_LEARN_HOMES homes in a row (new motor, pulley moved), their
+// phase is stored instead; one home is not enough: 8 equal touches half a period off happen with a good phase, and with
+// the wrong one stored 6 of 40 X homes ended a period off (issue 250). Not while a print is saved (crash) or recovered, which must end up where the print was homed.
 constexpr float HOMING_TOUCH_EARLY = 0.3f;
 constexpr float HOMING_TOUCH_LATE = 3.f;
 constexpr float HOMING_TOUCH_LATE_0_9 = 1.5f; // their homing threshold lets them slip a period at most (issue 239)
@@ -2729,6 +2730,8 @@ constexpr int16_t HOMING_LEARN_SPREAD = 320;
 constexpr uint8_t HOMING_TOUCHES_MAX = 8;
 // all of them: a good home of a motor with the right phase had 4 rejected touches in a row at the same spot (issue 239)
 constexpr uint8_t HOMING_LEARN = HOMING_TOUCHES_MAX;
+constexpr uint8_t HOMING_LEARN_HOMES = 3;
+static uint8_t homing_off_phase[2]; // homes in a row of X and Y whose touches agreed on another phase
 
 static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
 
@@ -3023,7 +3026,10 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			const bool repeats = behind >= -HOMING_TOUCH_EARLY && behind <= late;
 #endif //HOMING_AUTOTUNE
 			reach = repeats ? HOMING_REACH : 1.1f * max_length(axis);
-			if (repeats && (!aligned || abs(mscnt_diff(mscnt, origin)) <= HOMING_PHASE_DIFF)) break;
+			if (repeats && (!aligned || abs(mscnt_diff(mscnt, origin)) <= HOMING_PHASE_DIFF)) {
+				homing_off_phase[axis] = 0;
+				break;
+			}
 			const int16_t d = mscnt_diff(mscnt, first);
 			if (repeats && same && abs(d) <= HOMING_LEARN_SPREAD) {
 				same++;
@@ -3035,10 +3041,12 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			}
 #ifdef HOMING_AUTOTUNE
 			// a threshold just found has to work in a later home before it may change the stored phase
-			if (same >= HOMING_LEARN && !tuned && !saved_printing && !printer_recovering()) {
+			if (same >= HOMING_LEARN && !tuned && !saved_printing && !printer_recovering()
 #else
-			if (same >= HOMING_LEARN && !saved_printing && !printer_recovering()) {
+			if (same >= HOMING_LEARN && !saved_printing && !printer_recovering()
 #endif
+			    && ++homing_off_phase[axis] >= HOMING_LEARN_HOMES) {
+				homing_off_phase[axis] = 0;
 				tmc2130_home_set_origin(axis, ((uint16_t)(first + sum / same) & 1023) >> 4);
 				break;
 			}
