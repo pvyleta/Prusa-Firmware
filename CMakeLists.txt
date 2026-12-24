@@ -72,6 +72,9 @@ option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster,
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
+# The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
+# avr-libc's float printf: about 1.2 KB less flash. %f can differ from the library in the last decimal.
+option(PRINTF_SMALL "Small vfprintf() of the firmware instead of avr-libc's float printf" OFF)
 foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE)
   if(${opt})
     add_compile_definitions(${opt})
@@ -353,6 +356,9 @@ if(ACCEL_ADXL345)
     add_compile_definitions(FTS_EXCITE)
   endif()
 endif()
+if(PRINTF_SMALL)
+  list(APPEND FW_SOURCES printf_small.c) # only then, so that other builds stay byte-identical
+endif()
 if(BGCODE)
   list(APPEND FW_SOURCES bgcode.cpp bgcode_sd.cpp bgcode_asm.cpp) # only then, so that other builds stay byte-identical
   # hand-written asm at file level: keep it out of LTO
@@ -408,7 +414,11 @@ if(CMAKE_CROSSCOMPILING)
     -mmcu=atmega2560 -DF_CPU=16000000L -DARDUINO=10819 -DARDUINO_AVR_PRUSA_EINSY_RAMBO
     -DARDUINO_ARCH_AVR
     )
-  add_link_options(-mmcu=atmega2560 -Wl,-u,vfprintf -lprintf_flt -lm)
+  if(PRINTF_SMALL)
+    add_link_options(-mmcu=atmega2560 -lm)
+  else()
+    add_link_options(-mmcu=atmega2560 -Wl,-u,vfprintf -lprintf_flt -lm)
+  endif()
 
   # disable some C++ language features
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>)
