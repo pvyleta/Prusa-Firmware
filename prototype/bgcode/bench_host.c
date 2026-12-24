@@ -65,6 +65,7 @@ int main(int argc, char **argv) {
         if (avr->state == cpu_Sleeping && !avr->sreg[S_I]) break;
     }
     if (fclose(out)) { fprintf(stderr, "output not written\n"); return 2; }
+    if (!t1) { printf("crashed: the converter did not return (pc %x)\n", (unsigned)avr->pc); return 3; }
     printf("result %d, cycles %llu = %.2f s at 16 MHz\n", avr->data[sym(argv[1], "result") - 0x800000],
            (unsigned long long)(t1 - t0), (t1 - t0) / 16e6);
     // profile per function (avr-nm -S, text symbols)

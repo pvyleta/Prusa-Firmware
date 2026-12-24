@@ -145,7 +145,8 @@ static uint32_t in_u32() { uint32_t v = in_u16(); return v | ((uint32_t)in_u16()
 static const uint16_t TBUF = 64;
 BG_STATE uint8_t *s_tp, *s_tbuf, *s_tend; // text staging: ram.out, or a small buffer on convert()'s stack
 #if BG_GENERIC
-BG_STATE uint8_t s_last;         // last text byte of this block, 0 = none yet
+BG_STATE uint16_t s_last;        // last text byte of this block, NO_TEXT = none yet (a text byte may be 0)
+static const uint16_t NO_TEXT = 0x100;
 BG_STATE bool s_add_space;
 BG_STATE bool mp_packing, mp_nospace, mp_cmd_active;
 BG_STATE uint8_t mp_char_buf, mp_cmd_count, mp_full_char_queue;
@@ -178,14 +179,14 @@ static const uint8_t gparam[26] PROGMEM = {
 };
 
 BG_INLINE void text_char(uint8_t c) {
-    if (c == 'G' && (s_last == 0 || s_last == '\n')) {
+    if (c == 'G' && (s_last == NO_TEXT || s_last == '\n')) {
         s_add_space = true;
         text_put(c);
         return;
     }
     if (c == '\n') {
         s_add_space = false;
-        if (s_last != '\n') text_put(c); // the first '\n' of a block always goes (s_last == 0)
+        if (s_last != '\n') text_put(c); // the first '\n' of a block always goes (s_last == NO_TEXT)
         return;
     }
     if (c == ' ') s_add_space = false;
@@ -296,7 +297,7 @@ static Result decode_block(uint32_t us, uint32_t cs, uint16_t comp, uint16_t enc
     s_wslot = 0;
     s_oblk = 0;
     s_enc = enc;
-    s_last = 0;
+    s_last = NO_TEXT;
     s_add_space = false;
     mp_packing = mp_nospace = mp_cmd_active = false;
     mp_char_buf = mp_cmd_count = mp_full_char_queue = 0;
@@ -739,6 +740,10 @@ static bool __attribute__((noinline)) mp_slow(uint8_t c) {
 // MeatPacked byte can give), else one byte through mp_slow(), which flushes the buffer
 static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
     while (p != end) {
+        if (f.tp == s_tend) { // bg_mp_run filled the buffer to its last byte (tput() flushes only its own bytes)
+            if (!out_flush()) return false;
+            f.tp = s_tbuf;
+        }
         if (s_tend - f.tp >= 4) {
             MpState ms = {p, end, f.tp, s_tend, f.tbl, f.nl, f.add_space, f.fq, f.cbuf,
                           (uint8_t)(f.packing | f.cmd_count << 1 | f.cmd_active << 2)};
@@ -754,6 +759,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
             f.cmd_count = (ms.mode >> 1) & 1;
             f.cmd_active = (ms.mode >> 2) & 1;
             if (p == end) break;
+            if (f.tp == s_tend) continue;
         }
         if (!mp_slow(*p++)) return false;
     }
@@ -855,7 +861,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
             else if (c == 247) tbl = mp_tbl_e;
             else if (c == 246) tbl = mp_tbl;
             f.cmd_active = 0;
-            slow = !f.packing;
+            slow = !f.packing || f.cmd_count; // (0xFF 0xFF 0xFF: one 0xFF is still pending)
             continue;
         }
         uint8_t r = c;

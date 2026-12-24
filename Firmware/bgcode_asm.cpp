@@ -301,7 +301,13 @@ bg_mp_run:
     tst r23
     breq 2f
     ldi r22, 255
-2:  cp r22, r24
+2:  sbrs r20, 1
+    rjmp 4f
+    ; a 0xFF is pending: if it turns out to be data, its text comes on top of the next byte's
+    tst r22
+    breq 4f
+    dec r22
+4:  cp r22, r24
     brsh 3f
     mov r24, r22
 3:  mov r13, r24

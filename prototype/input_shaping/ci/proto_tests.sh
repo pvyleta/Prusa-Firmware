@@ -328,5 +328,13 @@ mm=$(../mmu2/run.sh 2>&1) || fail=1
 echo "== MMU protocol"; echo "$mm"
 echo "" >> "$sum"; echo "MMU protocol: $(echo "$mm" | tail -1)" >> "$sum"
 
+# 17. binary G-code converter (Firmware/bgcode.cpp, bgcode_asm.cpp): 300 random .bgcode files with every kind of
+#     packed byte, comment, command and reference the converter has a path for: the C++ decoders on the PC and
+#     the hand-written AVR loops in simavr give what libbgcode's rules give; the same files with a few bytes
+#     changed end with a result, no access outside the RAM (prototype/bgcode/test.sh).
+bg=$(../bgcode/test.sh 300 1 2>&1) || fail=1
+echo "== binary G-code converter"; echo "$bg"
+echo "" >> "$sum"; echo "Binary G-code converter: $(echo "$bg" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
