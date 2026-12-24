@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reads the output of test.c. Integers and texts must be the same as from avr-libc. %f may differ by one unit
-of the last printed decimal (a tie decided the other way), or behind the 7th significant digit, where the
+of the last printed decimal (the value lies at or just below the middle between two steps), or behind the 7th significant digit, where the
 library prints zeros and printf_small goes on with the digits of the float."""
 import re, sys
 from decimal import Decimal
