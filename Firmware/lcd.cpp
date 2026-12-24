@@ -83,7 +83,7 @@ struct CustomCharacter {
 };
 
 static uint8_t lcd_custom_characters[8] = {0};
-static const CustomCharacter Font[] PROGMEM = {
+static const CustomCharacter Font[] XD_ATTR = { // read with xd_read()
 #include "FontTable.h"
 };
 
@@ -297,18 +297,24 @@ void lcd_createChar_P(uint8_t location, const CustomCharacter *char_p)
 	//
 	// The bits marked as ** in the unpacked data are don't care and they will contain garbage.
 
+	// char_p: in the flash, or with the font in the external flash (XD_BASE) a copy in RAM
+#ifdef XD_BASE
+#define FONT_LD "ld"
+#else
+#define FONT_LD "lpm"
+#endif
 	uint8_t temp;
 	uint8_t colByte;
 	__asm__ __volatile__ (
 		// load colByte
-		"lpm %1, Z+" "\n\t"
+		FONT_LD " %1, Z+" "\n\t"
 
 		// begin for loop
 		"ldi %0, 8" "\n\t"
 		"mov __zero_reg__, %0" "\n\t"		// use zero_reg as loop counter
 		"forBegin_%=: " "\n\t"
 			"sbrs __zero_reg__, 0" "\n\t"	// test LSB of counter. Fetch new data if counter is even
-			"lpm __tmp_reg__, Z+" "\n\t"	// load next data byte from progmem, increment
+			FONT_LD " __tmp_reg__, Z+" "\n\t"	// load next data byte, increment
 			"swap __tmp_reg__" "\n\t"		// swap the nibbles
 			"mov %0, __tmp_reg__" "\n\t"	// copy row data to temp
 
@@ -666,7 +672,17 @@ void lcd_buttons_update(void)
 // #define DEBUG_CUSTOM_CHARACTERS
 
 static void lcd_print_custom(uint8_t c) {
+#ifdef XD_BASE
+	CustomCharacter ch; // the font is in the external flash
+	if (!xd_read(&ch, &Font[c - 0x80], sizeof(ch))) { // no data there: no texts either
+		lcd_send('?', HIGH);
+		lcd_ddram_address++;
+		return;
+	}
+	uint8_t charToSend = ch.alternate; // in case no empty slot is found, use the alternate character.
+#else
 	uint8_t charToSend = pgm_read_byte(&Font[c - 0x80].alternate); // in case no empty slot is found, use the alternate character.
+#endif
 	int8_t slotToUse = -1;
 
 	for (uint8_t i = 0; i < 8; i++) {
@@ -703,7 +719,11 @@ static void lcd_print_custom(uint8_t c) {
 
 createChar:
 	charToSend = slotToUse;
+#ifdef XD_BASE
+	lcd_createChar_P(slotToUse, &ch);
+#else
 	lcd_createChar_P(slotToUse, &Font[c - 0x80]);
+#endif
 #ifdef DEBUG_CUSTOM_CHARACTERS
 	printf_P(PSTR("created char %02x at slot %u\n"), c, slotToUse);
 #endif // DEBUG_CUSTOM_CHARACTERS

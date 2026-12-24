@@ -410,7 +410,7 @@ static void serial_text(const char *s) {
 }
 
 void serialprintPGM(const char *str) {
-    while(uint8_t ch = pgm_read_byte(str)) {
+    while(uint8_t ch = flash_rd(str)) { // also a text of XSTR()
         MYSERIAL.write((char)ch);
         ++str;
     }
@@ -2008,7 +2008,7 @@ static void gcode_M957() {
         } while (r == RES_ERR_SENSOR &&
                  lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_SENSOR_NOT_FOUND), false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE);
         if (r != RES_OK) {
-            printf_P(PSTR("Resonance sweep failed: %u/%u\n"), r, detail);
+            printf_P(XSTR("Resonance sweep failed: %u/%u\n"), r, detail);
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
             lcd_update_enable(true);
             return;
@@ -2017,14 +2017,14 @@ static void gcode_M957() {
         res_fit(amp, RES_POINTS, &fit);
         f[axis] = fit.freq10 * 0.1f;
         odd |= fit.freq10 < 350 || fit.freq10 > 700;
-        printf_P(PSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit.vibr);
+        printf_P(XSTR("MZV %c %.1f Hz (%u %% left)\n"), axis_codes[axis], (double)f[axis], fit.vibr);
     }
     lcd_clear();
     if (w) {
         // f1^2 (M + w) = f0^2 M, f0 the stored (empty bed) Y frequency
         const float f0 = fts_shaper_freq[Y_AXIS], fy = f[Y_AXIS], d = f0 * f0 - fy * fy;
         const float m = d > 0 ? w * fy * fy / d : 0;
-        printf_P(PSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
+        printf_P(XSTR("MZV Y %.1f Hz with %u g, %.1f Hz empty: carriage %.0f g\n"), (double)fy, w, (double)f0, (double)m);
         if (m < FTS_CARRIAGE_G_MIN || m > FTS_CARRIAGE_G_MAX) {
             lcd_show_fullscreen_message_and_wait_P(_TX(MSG_RES_FAILED));
         } else {
@@ -2233,7 +2233,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
         if (!sh) {
             // the table is 32 steps: one electrical period at 8 microsteps, half of one at 16
             SERIAL_ERROR_START;
-            printf_P(PSTR("M594 needs 8 or 16 microsteps on %c\n"), axis_codes[axis]);
+            printf_P(XSTR("M594 needs 8 or 16 microsteps on %c\n"), axis_codes[axis]);
         } else {
             const int16_t *par = fts_hc_par[axis];
             // at 16 microsteps: 32 steps are half a period, so no 1st harmonic, and A, C are
@@ -2241,14 +2241,14 @@ static void fts_hc_apply_axis(uint8_t axis) {
             const bool half = sh == 4;
             if (half && par[0]) {
                 SERIAL_ERROR_START;
-                printf_P(PSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
+                printf_P(XSTR("M594 A needs 8 microsteps on %c\n"), axis_codes[axis]);
             }
             float c = par[2];
             if (half) {
                 // a shift of 0.48 step at most, as the table holds up to 127/256 step: C up to 240
                 if (c > 240 || c < -240) {
                     SERIAL_ERROR_START;
-                    printf_P(PSTR("M594 C above 240 needs 8 microsteps on %c, 240 used\n"), axis_codes[axis]);
+                    printf_P(XSTR("M594 C above 240 needs 8 microsteps on %c, 240 used\n"), axis_codes[axis]);
                     c = constrain(c, -240, 240);
                 }
                 c *= 2;
@@ -2268,7 +2268,7 @@ static void fts_hc_apply_axis(uint8_t axis) {
     const uint16_t f = fts_hc_spd[axis][0] * mag_per_mm_s, s = fts_hc_spd[axis][1] * mag_per_mm_s, h = fts_hc_spd[axis][2] * mag_per_mm_s;
     if (!st_fts_set_harmonics(axis, d, f, s, h)) {
         SERIAL_ERROR_START;
-        SERIAL_ERRORLNPGM("Harmonic compensation too large");
+        SERIAL_XLNPGM("Harmonic compensation too large");
         // no table rather than the one before
         memset(d, 0, sizeof(d));
         st_fts_set_harmonics(axis, d, f, s, h);
@@ -2807,7 +2807,7 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 			uint16_t mscnt = tmc2130_rd_MSCNT(axis);
 			if (pstep) pstep[i] = mscnt >> 4;
-			printf_P(PSTR("%3d step=%2d mscnt=%4d pos=%ld\n"), i, mscnt >> 4, mscnt, (long)st_get_position(axis));
+			printf_P(XSTR("%3d step=%2d mscnt=%4d pos=%ld\n"), i, mscnt >> 4, mscnt, (long)st_get_position(axis));
 			if (!check) continue;
 			if (planner_aborted) break;
 			// The last touch was at 0. Without a stop within reach this one ends too far behind it: the last
@@ -2829,7 +2829,7 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 				tmc2130_home_set_origin(axis, ((uint16_t)(first + sum / same) & 1023) >> 4);
 				break;
 			}
-			if (i == HOMING_TOUCHES_MAX - 1) printf_P(PSTR("homing %c: touches differ\n"), axis_codes[axis]);
+			if (i == HOMING_TOUCHES_MAX - 1) printf_P(XSTR("homing %c: touches differ\n"), axis_codes[axis]);
 #endif //TMC2130
 		}
 		endstops_hit_on_purpose();
@@ -3507,12 +3507,12 @@ static void gcode_G80()
                 break;
             }
             if (MESH_HOME_Z_SEARCH - current_position[Z_AXIS] < 0.1f) {
-                puts_P(PSTR("Bed leveling failed. Sensor triggered too soon"));
+                SERIAL_XLNPGM("Bed leveling failed. Sensor triggered too soon");
                 break;
             }
         }
         if (has_z && fabs(z0 - current_position[Z_AXIS]) > Z_CALIBRATION_THRESHOLD) { //if we have data from z calibration, max. allowed difference is 1mm for each point
-            puts_P(PSTR("Bed leveling failed. Too much variation from eeprom mesh"));
+            SERIAL_XLNPGM("Bed leveling failed. Too much variation from eeprom mesh");
             break;
         }
 
@@ -4634,7 +4634,7 @@ void process_commands()
 			CRITICAL_SECTION_START;
 			const uint16_t isr_count = tmc2130_sg_measure_isr; // written by the stepper interrupt
 			CRITICAL_SECTION_END;
-			printf_P(PSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), avg, mn,
+			printf_P(XSTR("SG avg %u min %u tstep %u zero %u valid %u diag %u isr %u crashdet %d mode %d\n"), avg, mn,
 				tmc2130_sg_measure_min_tstep, tmc2130_sg_measure_zero, tmc2130_sg_measure_valid, tmc2130_sg_measure_diag,
 				isr_count, tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
@@ -4655,7 +4655,7 @@ void process_commands()
 			char* str_end = 0;
 			const long on = parse_long(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
 			if (str_end != CMDBUFFER_CURRENT_STRING + 13) tmc2130_sg_stop_on_crash = on != 0;
-			printf_P(PSTR("crashdet %d mode %d\n"), tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
+			printf_P(XSTR("crashdet %d mode %d\n"), tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
 
     // ### TMC_SET_CUR_<axis> run [hold]
@@ -4681,7 +4681,7 @@ void process_commands()
 					if (ihold >= 0) currents[axis].setiHold((uint8_t)ihold);
 					tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
 				}
-				printf_P(PSTR("%c run %u hold %u\n"), "XYZE"[axis], currents[axis].getOriginaliRun(), currents[axis].getOriginaliHold());
+				printf_P(XSTR("%c run %u hold %u\n"), "XYZE"[axis], currents[axis].getOriginaliRun(), currents[axis].getOriginaliHold());
 			}
 		}
 
@@ -5123,7 +5123,7 @@ void process_commands()
 
             find_bed_induction_sensor_point_z(-10.f, 3);
 
-			printf_P(_N("%s X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
+			printf_P(XSTR("%s X: %.5f Y: %.5f Z: %.5f\n"), _TR(MSG_BED), _x, _y, _z);
 
             clean_up_after_endstop_move(l_feedmultiply);
             homing_flag = false;
@@ -5169,7 +5169,7 @@ void process_commands()
 #ifdef PINDA_THERMISTOR
         if (!has_temperature_compensation())
         {
-            SERIAL_ECHOLNPGM("No PINDA thermistor");
+            SERIAL_XLNPGM("No PINDA thermistor");
             break;
         }
 
@@ -5222,14 +5222,14 @@ void process_commands()
         homing_flag = true; // keep homing on to avoid babystepping while the LCD is enabled
 
         lcd_update_enable(true);
-        SERIAL_ECHOLNPGM("PINDA probe calibration start");
+        SERIAL_XLNPGM("PINDA probe calibration start");
 
         float zero_z;
         int z_shift = 0; //unit: steps
         float start_temp = 5 * (int)(current_temperature_pinda / 5);
         if (start_temp < 35) start_temp = 35;
         if (start_temp < current_temperature_pinda) start_temp += 5;
-        printf_P(_N("start temperature: %.1f\n"), start_temp);
+        printf_P(XSTR("start temperature: %.1f\n"), start_temp);
 
         setTargetBed(70 + (start_temp - 30));
 
@@ -5268,12 +5268,12 @@ void process_commands()
         }
         zero_z = current_position[Z_AXIS];
 
-        printf_P(_N("\nZERO: %.3f\n"), current_position[Z_AXIS]);
+        printf_P(XSTR("\nZERO: %.3f\n"), current_position[Z_AXIS]);
 
         int i = -1; for (; i < 5; i++)
         {
             float temp = (40 + i * 5);
-            printf_P(_N("\nStep: %d/6 (skipped)\nPINDA temperature: %d Z shift (mm):0\n"), i + 2, (40 + i*5));
+            printf_P(XSTR("\nStep: %d/6 (skipped)\nPINDA temperature: %d Z shift (mm):0\n"), i + 2, (40 + i*5));
             if (i >= 0) {
                 eeprom_update_word_notify((uint16_t*)EEPROM_PROBE_TEMP_SHIFT + i, z_shift);
             }
@@ -5283,7 +5283,7 @@ void process_commands()
         for (i++; i < 5; i++)
         {
             float temp = (40 + i * 5);
-            printf_P(_N("\nStep: %d/6\n"), i + 2);
+            printf_P(XSTR("\nStep: %d/6\n"), i + 2);
             custom_message_state = i + 2;
             setTargetBed(50 + 10 * (temp - 30) / 5);
             current_position[Z_AXIS] = MESH_HOME_Z_SEARCH;
@@ -5312,7 +5312,7 @@ void process_commands()
             }
             z_shift = (int)((current_position[Z_AXIS] - zero_z)*cs.axis_steps_per_mm[Z_AXIS]);
 
-            printf_P(_N("\nPINDA temperature: %.1f Z shift (mm): %.3f"), current_temperature_pinda, current_position[Z_AXIS] - zero_z);
+            printf_P(XSTR("\nPINDA temperature: %.1f Z shift (mm): %.3f"), current_temperature_pinda, current_position[Z_AXIS] - zero_z);
 
             eeprom_update_word_notify((uint16_t*)EEPROM_PROBE_TEMP_SHIFT + i, z_shift);
         }
@@ -5334,7 +5334,7 @@ void process_commands()
 			enquecommand_front_P(G28W);
 			break;
 		}
-		puts_P(_N("PINDA probe calibration start"));
+		SERIAL_XLNPGM("PINDA probe calibration start");
 		custom_message_type = CustomMsg::TempCal;
 		custom_message_state = 1;
 		lcd_setstatuspgm(_T(MSG_PINDA_CALIBRATION));
@@ -5367,10 +5367,10 @@ void process_commands()
 		find_bed_induction_sensor_point_z(-1.f);
 		zero_z = current_position[Z_AXIS];
 
-		printf_P(_N("\nZERO: %.3f\n"), current_position[Z_AXIS]);
+		printf_P(XSTR("\nZERO: %.3f\n"), current_position[Z_AXIS]);
 
 		for (int i = 0; i<5; i++) {
-			printf_P(_N("\nStep: %d/6\n"), i + 2);
+			printf_P(XSTR("\nStep: %d/6\n"), i + 2);
 			custom_message_state = i + 2;
 			t_c = 60 + i * 10;
 
@@ -7617,7 +7617,7 @@ void process_commands()
          }
         }
         if (code_seen('T')) backlightTimer_period = constrain(code_value_short(), LCD_BACKLIGHT_TIMEOUT, LCD_BACKLIGHT_TIMEOUT*60);
-        printf_P(PSTR("M256 B%d D%d S%d T%u\n"), backlightLevel_HIGH, backlightLevel_LOW, backlightMode, backlightTimer_period);
+        printf_P(XSTR("M256 B%d D%d S%d T%u\n"), backlightLevel_HIGH, backlightLevel_LOW, backlightMode, backlightTimer_period);
         backlight_save();
       }
     }
@@ -8290,7 +8290,7 @@ void process_commands()
 
 		LCD_MESSAGERPGM(_T(MSG_PLEASE_WAIT));
 
-		SERIAL_PROTOCOLPGM("Wait for PINDA target temperature:");
+		SERIAL_XPGM("Wait for PINDA target temperature:");
 		SERIAL_PROTOCOLLN(set_target_pinda);
 
 		codenum = _millis();
@@ -8334,7 +8334,7 @@ void process_commands()
 	case 861: {
 		const char * const _header = PSTR("index, temp, ustep, um");
 		if (code_seen('?')) { // ? - Print out current EEPROM offset values
-			SERIAL_PROTOCOLPGM("PINDA cal status: ");
+			SERIAL_XPGM("PINDA cal status: ");
 			SERIAL_PROTOCOLLN(calibration_status_pinda());
 			SERIAL_PROTOCOLLNRPGM(_header);
 			gcode_M861_print_pinda_cal_eeprom();
@@ -8956,7 +8956,7 @@ void process_commands()
       for (uint8_t axis = 0; axis < NUM_AXIS; axis++) {
         if (code_seen(axis_codes[axis])) {
             tmc2130_sg_thr_home[axis] = code_value_uint8();
-            printf_P(_N("tmc2130_sg_thr_home[%c]=%d\n"), "XYZE"[axis], tmc2130_sg_thr_home[axis]);
+            printf_P(XSTR("tmc2130_sg_thr_home[%c]=%d\n"), "XYZE"[axis], tmc2130_sg_thr_home[axis]);
         }
       }
     }
@@ -8974,7 +8974,7 @@ void process_commands()
       for (uint8_t axis = 0; axis < NUM_AXIS-1; axis++) {
         if (code_seen(axis_codes[axis])) {
             homing_feedrate[axis] = code_value();
-            printf_P(_N("homing_feedrate[%c]=%d\n"), "XYZE"[axis], homing_feedrate[axis]);
+            printf_P(XSTR("homing_feedrate[%c]=%d\n"), "XYZE"[axis], homing_feedrate[axis]);
         }
       }
     }
@@ -10630,7 +10630,7 @@ void bed_check(float x_dimension, float y_dimension, int x_points_num, int y_poi
 		st_synchronize();
 	/*int l_feedmultiply = */setup_for_endstop_move(false);
 
-	SERIAL_PROTOCOLPGM("Num X,Y: ");
+	SERIAL_XPGM("Num X,Y: ");
 	SERIAL_PROTOCOL(x_points_num);
 	SERIAL_PROTOCOLPGM(",");
 	SERIAL_PROTOCOL(y_points_num);
@@ -10817,7 +10817,7 @@ void bed_analysis(float x_dimension, float y_dimension, int x_points_num, int y_
 
 	int l_feedmultiply = setup_for_endstop_move(false);
 
-	SERIAL_PROTOCOLPGM("Num X,Y: ");
+	SERIAL_XPGM("Num X,Y: ");
 	SERIAL_PROTOCOL(x_points_num);
 	SERIAL_PROTOCOLPGM(",");
 	SERIAL_PROTOCOL(y_points_num);

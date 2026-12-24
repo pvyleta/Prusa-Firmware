@@ -89,7 +89,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
     const uint16_t n2 = res_drop(2000, &lost);
     if (n2 < 600 || n2 > 1000) { *detail = n2 > 255 ? 255 : n2; adxl345_stop(); return RES_ERR_DATA; } // 800 expected
     const uint32_t q = (131072000UL + n2 / 2) / n2; // per sample, 2^32 / 65.536 per dph of a tick
-    if (echo) printf_P(PSTR("Resonance %c: %u samples in 2 s\n"), 'X' + axis, n2);
+    if (echo) printf_P(XSTR("Resonance %c: %u samples in 2 s\n"), 'X' + axis, n2);
     if (axis == X_AXIS) enable_x(); else enable_y();
     st_fts_set_shaper(0, 0, 0, 0); // the sine must reach the motor unfiltered
     // a = accel_per_hz * f = amp * (2 pi f)^2  ->  amp = ka / f (amp in 1/256 step)
@@ -127,7 +127,7 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
         float v = acc * k;
         if (v > 65535.f) v = 65535.f;
         if (out) out[f - RES_F_MIN] = (uint16_t)v;
-        if (echo) printf_P(PSTR("Resonance %c %u Hz: %u mm/s2, steps %u %%\n"), 'X' + axis, f,
+        if (echo) printf_P(XSTR("Resonance %c %u Hz: %u mm/s2, steps %u %%\n"), 'X' + axis, f,
                            (uint16_t)v, (uint16_t)(100 / k));
     }
     // ramp down; it ends by itself exactly where it started

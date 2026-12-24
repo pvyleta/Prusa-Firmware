@@ -1,5 +1,6 @@
 // vfprintf() for what the firmware prints, in place of avr-libc's float version (about 1.2 KB less flash).
 // All of printf_P(), sprintf_P(), vsnprintf_P(), fprintf_P()... of the library end up here.
+// A format in flash can also be a text in the external flash (XSTR() in language.h).
 //
 // Conversions: %d %i %u %x %X %c %s %S (text in flash) %f %%, with the flags - + 0 #, a width, a
 // precision for %s, %S (longest text) and %f (decimals, default 6, at most 9), and the sizes l, h, hh.
@@ -15,6 +16,9 @@
 
 #ifndef PRINTF_SMALL_NAME
 #define PRINTF_SMALL_NAME vfprintf // the test builds it under another name, next to the library's
+#include "language.h" // flash_rd(): a format in flash can be one of XSTR(), in the external flash
+#else
+#define flash_rd(p) ((char)pgm_read_byte(p))
 #endif
 
 #define FL_LEFT 0x01 // '-'
@@ -35,7 +39,7 @@ int PRINTF_SMALL_NAME(FILE* stream, const char* fmt, va_list ap)
     char buf[20]; // 10 digits, '.', 9 decimals: a number is written here lowest digit first
     stream->len = 0;
     for (;;) {
-#define NEXT() ((stream->flags & __SPGM) ? (char)pgm_read_byte(fmt++) : *fmt++)
+#define NEXT() ((stream->flags & __SPGM) ? flash_rd(fmt++) : *fmt++)
         char c = NEXT();
         if (!c) break;
         if (c != '%') { putc(c, stream); continue; }

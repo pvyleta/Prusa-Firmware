@@ -216,6 +216,11 @@ RUNS = {
     'dailylang_sdbgonly': ('dailylang', 'sd_bgmenu_only', []),
     'dailylang_en': ('dailylang', 'lang_en.txt', []),
     'dailylang_sd_many': ('dailylang', 'sd_many', []),
+    # diagnostic serial texts and the LCD font in the external flash (XFLASH_DATA): the same commands on the
+    # English build (texts built in) and on the release image, and with the data of another firmware
+    'daily_xtext': ('daily', 'xtext.txt', []),
+    'dailylang_xtext': ('dailylang', 'xtext.txt', []),
+    'dailylang_xtext_stale': ('dailylang', 'xtext_stale.txt', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
     # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
@@ -260,7 +265,7 @@ JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
 ARC_MAX = 1.36
 # dailylang runs: the hex, None as released, else a kind of lang_hex.py
-LANG_HEX = {'dailylang_en': None, 'dailylang_sdbgmenu': None, 'dailylang_sdbgonly': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
+LANG_HEX = {'dailylang_xtext': None, 'dailylang_xtext_stale': 'stale', 'dailylang_en': None, 'dailylang_sdbgmenu': None, 'dailylang_sdbgonly': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
@@ -676,7 +681,7 @@ def main():
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         # daily_calib ends inside M957's prompt, stock_pidhot inside M303: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot') or n in LANG_HEX)
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX)
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -1607,6 +1612,23 @@ def main():
             t = log(n)
             check('lang', what, 'Script FINISHED' in t and 'TIMED OUT' not in t,
                   'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # Serial texts and the LCD font from the external flash (build option XFLASH_DATA)
+    def xtext(n):
+        t = log(n)
+        m = re.search(r'xtext begin(.*)xtext end', t, re.S)
+        return 'Script FINISHED' in t and 'TIMED OUT' not in t, [l for l in (m.group(1) if m else '').splitlines() if 'ScriptHost' not in l]
+    if 'daily_xtext' in runs and 'dailylang_xtext' in runs:
+        (ok_en, en), (ok_ml, ml) = xtext('daily_xtext'), xtext('dailylang_xtext')
+        has = all(any(k in l for l in ml) for k in ('M92 X', 'M205 S', 'M310 P', 'M256 B'))
+        check('xtext', 'M503, M310, G81, M256 from the external flash: same lines as built in; thermometer symbol on the LCD',
+              ok_en and ok_ml and has and en == ml,
+              '%d lines, %s' % (len(ml), 'same' if en == ml else 'differ' if ok_en and ok_ml else 'script did not finish'))
+    if 'dailylang_xtext_stale' in runs:
+        ok, st = xtext('dailylang_xtext_stale')
+        bad = [l for l in st if any(k in l for k in ('M92', 'M203', 'M310', 'M256'))]
+        check('xtext', 'data of another firmware: these texts are left out, no symbol is made, every command still answers ok',
+              ok and not bad and sum(l.startswith('ok') for l in st) >= 4, '%d lines, %d of the moved ones' % (len(st), len(bad)))
 
     # --- stack ---
     for b in elfs:

@@ -278,13 +278,13 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
        ||(extruder < 0)
   #endif
        ){
-          SERIAL_ECHOLNPGM("PID Autotune failed. Bad extruder number.");
+          SERIAL_XLNPGM("PID Autotune failed. Bad extruder number.");
 		  pid_tuning_finished = true;
 		  pid_cycle = 0;
           return;
         }
 
-  SERIAL_ECHOLNPGM("PID Autotune start");
+  SERIAL_XLNPGM("PID Autotune start");
 
 #ifdef PID_AUTOTUNE_COOLDOWN
   if (extruder >= 0) {
@@ -296,7 +296,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
     if (current_temperature[extruder] >= cool_limit) {
       target_temperature[extruder] = 0;
       soft_pwm[extruder] = 0; // pid_tuning_finished is false: the PID no longer drives the heater
-      SERIAL_ECHOLNPGM("PID Autotune: cooling down");
+      SERIAL_XLNPGM("PID Autotune: cooling down");
       lcd_setstatuspgm(_T(MSG_COOLDOWN));
       cooldown(cool_limit);
       if (get_temp_error()) {
@@ -383,7 +383,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
               _Kp = 0.6*Ku;
               _Ki = 2*_Kp/Tu;
               _Kd = _Kp*Tu/8;
-              SERIAL_PROTOCOLLNPGM(" Classic PID ");
+              SERIAL_XLNPGM(" Classic PID ");
               SERIAL_PROTOCOLPGM(" Kp: "); SERIAL_PROTOCOLLN(_Kp);
               SERIAL_PROTOCOLPGM(" Ki: "); SERIAL_PROTOCOLLN(_Ki);
               SERIAL_PROTOCOLPGM(" Kd: "); SERIAL_PROTOCOLLN(_Kd);
@@ -469,7 +469,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
       return;
     }
     if(pid_cycle > ncycles) {
-      SERIAL_PROTOCOLLNPGM("PID Autotune finished! Put the last Kp, Ki and Kd constants from above into Configuration.h");
+      SERIAL_XLNPGM("PID Autotune finished! Put the last Kp, Ki and Kd constants from above into Configuration.h");
 	  pid_tuning_finished = true;
 	  pid_cycle = 0;
       return;
@@ -2385,10 +2385,10 @@ void thermal_model_set_resistance(uint8_t index, float R)
 void thermal_model_report_settings()
 {
     SERIAL_ECHO_START;
-    SERIAL_ECHOLNPGM("Thermal Model settings:");
+    SERIAL_XLNPGM("Thermal Model settings:");
     for(uint8_t i = 0; i != THERMAL_MODEL_R_SIZE; ++i)
-        printf_P(PSTR("%S  M310 I%u R%.2f\n"), echomagic, (unsigned)i, (double)thermal_model::data.R[i]);
-    printf_P(PSTR("%S  M310 P%.2f U%.4f V%.2f C%.2f D%.4f L%u S%u B%u E%.2f W%.2f T%.2f\n"),
+        printf_P(XSTR("%S  M310 I%u R%.2f\n"), echomagic, (unsigned)i, (double)thermal_model::data.R[i]);
+    printf_P(XSTR("%S  M310 P%.2f U%.4f V%.2f C%.2f D%.4f L%u S%u B%u E%.2f W%.2f T%.2f\n"),
         echomagic, (double)thermal_model::data.P, (double)thermal_model::data.U, (double)thermal_model::data.V,
         (double)thermal_model::data.C, (double)thermal_model::data.fS, (unsigned)thermal_model::data.L,
         (unsigned)thermal_model::enabled, (unsigned)thermal_model::warn_beep,
@@ -2600,7 +2600,7 @@ static float estimate(uint16_t samples,
         float x = points[!dir];
         e = (1-GOLDEN_RATIO) * fabsf((bounds[0]-bounds[1]) / x);
 
-        printf_P(PSTR("TM iter:%u v:%.2f e:%.3f\n"), it, x, e);
+        printf_P(XSTR("TM iter:%u v:%.2f e:%.3f\n"), it, x, e);
         if(e < thr) {
             if(x == min || x == max) {
                 // real value likely outside of the search boundaries

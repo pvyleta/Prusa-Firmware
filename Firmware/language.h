@@ -8,6 +8,8 @@
 #include "pins.h" // XFLASH
 #include "macros.h"
 #include <inttypes.h>
+#include <string.h>
+#include <avr/pgmspace.h>
 #ifdef DEBUG_SEC_LANG
     #include <stdio.h>
 #endif //DEBUG_SEC_LANG
@@ -184,6 +186,35 @@ extern uint8_t lang_is_loaded(void);
 /** @brief shown when there are no texts, for a full-screen text that is not available, and for a refused catalog */
 extern const char MSG_LANG_MISMATCH[];
 #endif
+
+/** @name Serial texts and tables in the external flash (build option XFLASH_DATA)
+ *  XSTR("text") is PSTR("text") with the text stored behind the language catalogs instead of in the
+ *  firmware image: only for the format of printf_P() and for serialprintPGM() / serialprintlnPGM()
+ *  (SERIAL_XPGM() and SERIAL_XLNPGM() in Marlin.h), which read it with flash_rd();
+ *  lang/lang-check-src.py refuses XSTR() as an argument of anything else.
+ *  A table declared with XD_ATTR (instead of PROGMEM) is read with xd_read().
+ *  Without matching data in the external flash a text is empty and xd_read() returns 0.
+ *  Not for interrupts and not for kill() and other fault paths. */
+///@{
+#if defined(XFLASH_DATA) && (LANG_MODE != 0) && defined(XFLASH)
+/** @brief Addresses of the .xdata section (cmake/lang_ext.ld) start here: above all data of the internal
+ *  flash (checked by lang/lang-map.py), below LANG_EXT_BASE. Same value in lang/lib/io.py. */
+#define XD_BASE 0x6000u
+#define XD_MAGIC 0x54414458 //!< "XDAT": header of the data behind the catalogs, same layout as a catalog's
+#define XD_ATTR __attribute__((section(".xdata")))
+#define XSTR(s) (__extension__({static const char __c[] XD_ATTR = s; &__c[0];}))
+/** @return the character at p, a pointer from XSTR() (or behind it); 0 without data */
+extern char xd_rd(const char* p);
+/** @brief copies n bytes of a table declared with XD_ATTR @return 1 = done, 0 = no data (d untouched) */
+extern uint8_t xd_read(void* d, const void* p, uint8_t n);
+static inline char flash_rd(const char* p) { return ((uint16_t)p >= XD_BASE) ? xd_rd(p) : (char)pgm_read_byte(p); }
+#else
+#define XD_ATTR PROGMEM
+#define XSTR(s) PSTR(s)
+#define xd_read(d, p, n) (memcpy_P(d, p, n), 1)
+#define flash_rd(p) ((char)pgm_read_byte(p))
+#endif
+///@}
 
 /** @name Reading display texts
  *  s is a text of _T() or any other text in PROGMEM. The translations of printers with external flash are

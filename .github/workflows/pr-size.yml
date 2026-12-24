@@ -56,7 +56,7 @@ jobs:
             local cmake=(cmake -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release)
             # Same options as the "daily" build in sim-tests.yml and the release build in build.yml, keep them in sync.
             "${cmake[@]}" -B "$1/daily" -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
-              -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON
+              -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON -DXFLASH_DATA=ON
             ninja -C "$1/daily" MK3S_MULTILANG
             "${cmake[@]}" -B "$1/stock"
             ninja -C "$1/stock" MK3S_MULTILANG

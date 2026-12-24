@@ -103,6 +103,7 @@ jobs:
             daily="-DFTS_STEPPER=ON,-DFTS_EVENT=ON,-DFTS_HARMONICS=ON,-DACCEL_ADXL345=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DFW_SIZE_OPT=1,-DFTS_EV_INLINE=ON,-DHOTEND_FAN_FF=ON"
             grep -q "option(BGCODE" CMakeLists.txt && daily="$daily,-DBGCODE=ON,-DSIM_ENGLISH_256K=ON"
             grep -q "option(PRINTF_SMALL" CMakeLists.txt && daily="$daily,-DPRINTF_SMALL=ON"
+            grep -q "option(XFLASH_DATA" CMakeLists.txt && daily="$daily,-DXFLASH_DATA=ON"
             builds="$builds daily:$daily"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"

@@ -132,7 +132,7 @@ void dcode_core(daddr_t addr_start, const daddr_t addr_end, const dcode_mem_t ty
                 uint8_t dcode, const char* type_desc)
 {
     KEEPALIVE_STATE(NOT_BUSY);
-    DBG(_N("D%d - Read/Write %S\n"), dcode, type_desc);
+    DBG(XSTR("D%d - Read/Write %S\n"), dcode, type_desc);
     daddr_t count = -1; // RW the entire space by default
     if (code_seen('A'))
         addr_start = (strchr_pointer[1] == 'x')?parse_long(strchr_pointer + 2, 0, 16):(int)code_value();
@@ -150,7 +150,7 @@ void dcode_core(daddr_t addr_start, const daddr_t addr_end, const dcode_mem_t ty
         count = parsed > 0 ? parsed : 0;
         write_mem(addr_start, count, data, type);
 #if DADDR_SIZE > 16
-        DBG(_N("%lu bytes written to %S at address 0x%04lx\n"), count, type_desc, addr_start);
+        DBG(XSTR("%lu bytes written to %S at address 0x%04lx\n"), count, type_desc, addr_start);
 #else
         DBG(_N("%u bytes written to %S at address 0x%08x\n"), count, type_desc, addr_start);
 #endif

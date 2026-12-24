@@ -6,7 +6,7 @@ import struct
 import sys
 import zlib
 
-from lib.io import warn, fatal, LANG_EXT_BASE, LANG_EXT_ALIGN, LANG_XVP_BASE
+from lib.io import warn, fatal, LANG_EXT_BASE, LANG_EXT_ALIGN, LANG_XVP_BASE, XD_BASE, XD_MAGIC
 
 
 def warn_sym(name, start, size, msg):
@@ -63,6 +63,30 @@ def get_lang_symbols(elf, symtab):
     return syms
 
 
+def get_xdata(elf):
+    # serial texts and tables for the external flash (XSTR(), XD_ATTR in Firmware/language.h)
+    sec = elf.get_section_by_name('.xdata')
+    if sec is None or sec['sh_size'] == 0:
+        return b''
+    if sec['sh_addr'] != XD_BASE:
+        fatal(f'section .xdata at 0x{sec["sh_addr"]:x} instead of 0x{XD_BASE:x}')
+    if XD_BASE + sec['sh_size'] > LANG_EXT_BASE:
+        fatal(f'section .xdata: {sec["sh_size"]} bytes, reaches LANG_EXT_BASE 0x{LANG_EXT_BASE:x}')
+    return sec.data()
+
+
+def write_xdata(path, data, signature):
+    # behind the catalogs, with a header like theirs (lang_table_header_t; xd_find() in Firmware/language.c)
+    out = b''
+    if data:
+        size = 16 + len(data) + (len(data) & 1)
+        body = struct.pack("<IHHHHI", XD_MAGIC, size, 0, 0, 0x7864, signature) + data + b'\0' * (len(data) & 1)
+        cksum = sum(c << (0 if i % 2 else 8) for i, c in enumerate(body)) & 0xffff
+        out = body[:8] + struct.pack("<H", cksum) + body[10:]
+    with open(path, 'wb') as fd:
+        fd.write(out)
+
+
 def fw_signature(syms, elf=None):
     # Printers with internal flash only: any id which is stable when the translatable string do not change
     # would do, so build it out of the firmware translation symbol table itself.
@@ -71,6 +95,7 @@ def fw_signature(syms, elf=None):
     data = b''
     if elf is not None:
         data = elf.get_section_by_name('.text').data() + elf.get_section_by_name('.data').data()
+        data += get_xdata(elf)
     for sym in syms:
         data += struct.pack("<HHH", sym['start'], sym['size'], sym['id'])
         data += sym['name'].encode('ascii') + b'\0'
@@ -123,6 +148,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('elf', help='Firmware ELF file')
     ap.add_argument('bin', nargs='?', help='Firmware BIN file')
+    ap.add_argument('--xdata', help='output: the .xdata section for the external flash, to follow the catalogs')
     args = ap.parse_args()
 
     # extract translatable symbols
@@ -136,7 +162,12 @@ def main():
     ctors = symtab.get_symbol_by_name('__ctors_start')
     if xflash and ctors[0].entry.st_value >= LANG_EXT_BASE:
         fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches LANG_EXT_BASE 0x{LANG_EXT_BASE:x}')
+    xdata = get_xdata(elf)
+    if xdata and ctors[0].entry.st_value >= XD_BASE:
+        fatal(f'__ctors_start 0x{ctors[0].entry.st_value:x}: data reaches XD_BASE 0x{XD_BASE:x}')
     pri_sym = get_sig_sym(symtab, syms, elf if xflash else None)
+    if args.xdata:
+        write_xdata(args.xdata, xdata, pri_sym['data'])
 
     # do one additional pass to check for symbols containing the same data
     check_duplicate_data(syms)

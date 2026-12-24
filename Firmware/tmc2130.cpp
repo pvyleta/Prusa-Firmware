@@ -617,7 +617,7 @@ void tmc2130_home_enter(uint8_t axes_mask)
 
 void tmc2130_home_exit()
 {
-	printf_P(PSTR("tmc2130_home_exit tmc2130_sg_homing_axes_mask=0x%02x\n"), tmc2130_sg_homing_axes_mask);
+	printf_P(XSTR("tmc2130_home_exit tmc2130_sg_homing_axes_mask=0x%02x\n"), tmc2130_sg_homing_axes_mask);
 #ifdef TMC2130_SG_HOMING
 	if (tmc2130_sg_homing_axes_mask & (X_AXIS_MASK | Y_AXIS_MASK))
 		tmc2130_wait_standstill_xy(1000);
@@ -772,7 +772,7 @@ void tmc2130_setup_chopper(uint8_t axis, uint8_t mres, const MotorCurrents *curr
 
 void tmc2130_print_currents()
 {
-	printf_P(_n("tmc2130_print_currents()\n\tH\tR\nX\t%d\t%d\nY\t%d\t%d\nZ\t%d\t%d\nE\t%d\t%d\n"),
+	printf_P(XSTR("tmc2130_print_currents()\n\tH\tR\nX\t%d\t%d\nY\t%d\t%d\nZ\t%d\t%d\nE\t%d\t%d\n"),
 		currents[0].getOriginaliHold(), currents[0].getOriginaliRun(),
 		currents[1].getOriginaliHold(), currents[1].getOriginaliRun(),
 		currents[2].getOriginaliHold(), currents[2].getOriginaliRun(),
@@ -1362,13 +1362,13 @@ bool tmc2130_home_calibrate(uint8_t axis)
 	uint8_t val[16];
 	homeaxis(axis, 16, step);
 	bubblesort_uint8(step, 16, 0);
-	puts_P(PSTR("sorted samples:"));
+	SERIAL_XLNPGM("sorted samples:");
 	for (uint8_t i = 0; i < 16; i++)
-		printf_P(PSTR(" i=%2d step=%2d\n"), i, step[i]);
+		printf_P(XSTR(" i=%2d step=%2d\n"), i, step[i]);
 	uint8_t cl = clusterize_uint8(step, 16, cnt, val, 1);
 	puts_P(PSTR("clusters:"));
 	for (uint8_t i = 0; i < cl; i++)
-		printf_P(PSTR(" i=%2d cnt=%2d val=%2d\n"), i, cnt[i], val[i]);
+		printf_P(XSTR(" i=%2d cnt=%2d val=%2d\n"), i, cnt[i], val[i]);
 	bubblesort_uint8(cnt, cl, val);
 	tmc2130_home_set_origin(axis, val[cl-1]);
 	return true;
