@@ -75,8 +75,8 @@ extern "C" {
 #endif
     extern double strtod_noE(const char* nptr, char** endptr);
     /** @brief strtol() for base 10 or 16 without the overflow check (the library's takes about 440 B more flash).
-     *  Leading white space, a sign and with base 16 a "0x" are accepted as there; a value that does not fit
-     *  a long wraps around instead of stopping at LONG_MAX. */
+     *  Value and end of the number as there, also without any digit (endptr = nptr then); only a value that
+     *  does not fit a long wraps around instead of stopping at LONG_MAX. */
     extern long parse_long(const char* nptr, char** endptr, uint8_t base);
 #if defined(__cplusplus)
 }

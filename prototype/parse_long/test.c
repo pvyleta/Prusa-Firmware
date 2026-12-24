@@ -16,10 +16,6 @@ static void check(const char* s, uint8_t base)
     const long long ref = strtoll(s, &e1, base);
     if (ref > INT32_MAX || ref < INT32_MIN) return; // out of range: not defined here
     const int32_t got = (int32_t)parse_long(s, &e2, base);
-    // "0x" without a digit: the library steps back to the "0", the firmware never needs that
-    if (base == 16 && e1 != e2 && e2 > s && (e2[-1] | 0x20) == 'x') return;
-    // no digit at all: the library returns the start, ours the place behind space and sign
-    if (ref == 0 && e1 == s && got == 0) return;
     ++n;
     if (got != (int32_t)ref || e1 != e2) {
         if (bad++ < 10) printf("FAIL \"%s\" base %d: %ld, end %d (strtol %lld, end %d)\n", s, base, (long)got, (int)(e2 - s), ref, (int)(e1 - s));
@@ -30,7 +26,7 @@ int main(void)
 {
     static const char* const fixed[] = {
         "0", "1", "-1", "+7", "  42", "\t-13 X5", "2147483647", "-2147483648", "123abc", "12.5", "7*33",
-        "0x1F", "0X7f", "ff", "FFFF", "-10", "1f Y2", "12 34", "", "-", "x", "G1", "000123", "9g", "0x", "zz",
+        "0x1F", "0X7f", "ff", "FFFF", "-10", "1f Y2", "12 34", "", "-", "x", "G1", "000123", "9g", "0x", "zz", " ", "  ;q", " -", "+ 5", "0xg", "-0x", " 0x1", "TMC 5 ",
     };
     for (unsigned i = 0; i < sizeof(fixed) / sizeof(fixed[0]); ++i) { check(fixed[i], 10); check(fixed[i], 16); }
     // random texts from the characters a G-code line can hold
