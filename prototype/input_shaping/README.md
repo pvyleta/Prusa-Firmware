@@ -438,9 +438,22 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   alone from rest needs none, and with the delay `G80` 7x7 took 55.5 s in MK404 instead of 37.6 s (every Z
   move started a delay late and was waited for 72 ms after its last tick). Such a move now runs undelayed,
   a block that moves another axis then waits for Z to arrive (a stop anyway: Z jerk), and `fts_busy()` looks
-  at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s. What is left: every Z
-  move starts about 5 ms later (producer, the tick planned 1 ms ahead, the first step after a whole step of
-  distance) and follows the exact ramp, which the stock interrupt runs ahead of by a few ms.
+  at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s.
+- **Shorter waits around each move** (`G80` 7x7: 38.5 s in MK404, the same mesh and steps):
+  - A start from rest: the first tick is planned as soon as it is produced and starts 0.3 ms later
+    (`EV_START`), not at the next tick boundary and then 1 ms ahead, and a homing or probing move is taken
+    when it is planned, not at the next tick (`fts_ev_kick()`): about 2 ms per move, 7 moves per point.
+  - The end of a shaped move is waited for up to the longest tap of the shaper (`tap_len`: 35 ms at MZV
+    57 / 40.4 Hz, and the pressure advance window while E is advanced), not for the whole delay line of 64 ms:
+    33 ms per point. This holds for every wait for the motors (`M400`, the end of a travel). What a tap has read may
+    stay in the lines, so a change of the shaper clears them (`make drain_test`).
+  - What is left against the 37.6 s: the 0.2 mm lifts follow the exact ramp, which the stock interrupt runs ahead of
+    (55 instead of 47 ms), and the first step comes after half a step of distance.
+  - Time: at a start from rest the temperature manager and the soft PWM are held off only while the tick is
+    planned (`ev_plan_tick()`), as at every tick boundary. A producer tick with a shaper change pending takes at most 108.5 us
+    (101.4 us without one), the start from rest that makes the change 229.9 us, once per change (simavr,
+    `make bench_exch`); interrupts stay on meanwhile.
+  - Cost: about 0.6 KB flash, 1 B RAM.
 - **Homing and probing moves unshaped** (`BLOCK_FLAG_FTS_DIRECT`, `fts_z_direct(3)`): a block planned while
   homing or probing (`st_fts_block_direct()`: the blocks the stock interrupt ran) moves every axis undelayed and
   unshaped. Shaped, each of the five moves of an X or Y home started about 10 ms late and three of them were
@@ -448,6 +461,10 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   `hc_home.gcode` in MK404, now 0.13 s. The planner stops the motors between such a block and a shaped one
   (as it did for the hand-over to the stock interrupt), and the block waits for the pipeline to be empty.
   The travel of `G80` between probe points stays shaped. +120 B flash, no RAM.
+  `homeaxis()` marks its own moves as well (`st_fts_set_homing()`): the homing calibration of the selftest calls it
+  outside `G28`, and its moves away from the stop were still shaped there (on the printer Y counted one motor
+  period short in 7 of 16 touches of that calibration, in none of 40 homes by `G28`). +26 B flash. Not covered
+  by a simulator test: only the selftest reaches it.
 - **Power panic:** the retract, the Z lift and the X park of the handler stay on this path, with every axis
   undelayed and unshaped (`fts_direct_all()`, until the reset that ends the handler). With the shaper delay
   the handler took 230 ms in MK404 instead of the 151 ms of the stock interrupt; undelayed it takes 168 ms
@@ -480,8 +497,13 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
   handler at most 25 ms slower), the 300 mm/s passes as on the daily build, and three `G28` with the daily
   build's steps in at most 0.3 s more. MK404's motor stalls at
-  once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
-  were not run: their homing and Z moves take this path too and are not covered by a test.
+  once at a stop, so this says nothing about how StallGuard behaves on the printer. Since the review of
+  issue 254 these run as well, each on both builds with the same result: a power panic 1.8 s into a mid-print
+  `G28 X Y` and 7.7 s into a mid-print `G80` (the print recovers and ends where it should), the belt test of
+  the menu (the selftest's axis length measurement), `G28 C` (the home phase calibration the selftest runs), a
+  `G80` on a printer without its sheet (it fails, runs Z to the top, homes and levels again once the sheet is
+  back), a Z stall while Z homes (Z stops within a step, the printer halts) and `M45` (four points found,
+  same skew). The whole selftest is not run: MK404's filament sensor does not pass its sensor check.
 
 ## Continuous integration
 

@@ -40,6 +40,10 @@ bool st_fts_block_allowed(bool xy);
 // ... and without delay and shaper on any axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock
 // interrupt ran before: planned while homing, probing or with an end stop checked.
 bool st_fts_block_direct();
+// homeaxis() is running (returns the previous state): its blocks are direct whoever called it.
+bool st_fts_set_homing(bool on);
+// A block has been planned: if the motors stand still, it is taken now and not at the next 1 ms tick.
+void st_fts_kick();
 #else
 bool st_fts_block_allowed();
 #endif

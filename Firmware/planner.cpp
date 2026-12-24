@@ -1657,6 +1657,10 @@ Having the real displacement of the head, we can calculate the total movement le
   // the stepper interrupt ticks at 1kHz to wake up and pick a block
   // from the planner queue if available.
   ENABLE_STEPPER_DRIVER_INTERRUPT();
+#ifdef FTS_HOMING
+  // Homing and probing wait for each of their moves: one that finds the motors at rest starts now.
+  if (block->flag & BLOCK_FLAG_FTS_DIRECT) st_fts_kick();
+#endif
 }
 
 // E is set here: a G92 E0 still waiting for the next move must not set it back to 0

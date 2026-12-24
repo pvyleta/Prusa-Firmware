@@ -2903,6 +2903,15 @@ void homeaxis(uint8_t axis, uint8_t cnt, uint8_t* pstep)
 void homeaxis(uint8_t axis, uint8_t cnt)
 #endif //TMC2130
 {
+#ifdef FTS_HOMING
+	// Every move of a home runs unshaped, also the ones away from the stop (end stops off) and also
+	// when the caller is not G28 (selftest, homing calibration, crash recovery): see st_fts_block_direct().
+	struct HomingMoves {
+		bool was;
+		HomingMoves() : was(st_fts_set_homing(true)) {}
+		~HomingMoves() { st_fts_set_homing(was); }
+	} homing_moves;
+#endif
 	bool endstops_enabled  = enable_endstops(true); //RP: endstops should be allways enabled durring homing
 #define HOMEAXIS_DO(LETTER) \
 ((LETTER##_MIN_PIN > -1 && LETTER##_HOME_DIR==-1) || (LETTER##_MAX_PIN > -1 && LETTER##_HOME_DIR==1))

@@ -349,6 +349,9 @@ static volatile uint8_t hist_busy; // ticks until the delay lines are known to b
 // Z without its delay (fts_z_direct()): a move of Z alone from rest, as homing and probing make them
 // one after the other, would otherwise start a delay late and be waited for much longer still.
 static uint8_t z_direct;
+// Ticks after which motion entered now has left every delay line: the longest delay of the taps in
+// use, plus one (tap_len_set()). The end of a move is waited for that long, not for the whole line.
+static uint8_t tap_len;
 #endif
 BG_LEND static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
@@ -684,6 +687,18 @@ static void exc_tick(void)
 }
 #endif
 
+#ifdef FTS_HOMING
+static __attribute__((noinline)) void tap_len_set(void)
+{
+    uint8_t m = 0;
+    for (uint8_t a = 0; a < 2; ++a) {
+        for (uint8_t i = 0; i < taps[a].ntaps; ++i) if (taps[a].tap[i].delay > m) m = taps[a].tap[i].delay;
+        for (uint8_t i = 0; i < 2; ++i) if (taps_ze[a][i].delay > m) m = taps_ze[a][i].delay;
+    }
+    tap_len = m + 1;
+}
+#endif
+
 #ifdef FTS_EXCITE
 // A pending change (fts_set_taps_live), once per tick before the motion is entered
 static __attribute__((noinline)) void swap_poll(void)
@@ -694,6 +709,9 @@ static __attribute__((noinline)) void swap_poll(void)
         if (quiet[a] >= swap_end[a]) { // nothing either tap set reads: a plain swap
             taps[a] = taps_new[a];
             swap_pend[a] = 0;
+#ifdef FTS_HOMING
+            tap_len_set();
+#endif
         } else any = 1;
     }
     swap_any = any;
@@ -713,7 +731,17 @@ uint8_t fts_produce(void)
 #endif
 
 #ifdef FTS_EXCITE
-    if (swap_any) swap_poll();
+    if (swap_any) {
+#ifdef FTS_HOMING
+        if (!hist_busy) {
+            // From rest: every tap has read all there was. What still lies further back in the lines
+            // (they do not run on to their end, tap_len) must not come out through a longer tap.
+            memset(hist_xy, 0, sizeof(hist_xy));
+            quiet[0] = quiet[1] = 255;
+        }
+#endif
+        swap_poll();
+    }
 #endif
     gen_d[0] = gen_d[1] = gen_d[2] = gen_d[3] = 0;
     pa_tick = 1;
@@ -751,13 +779,20 @@ uint8_t fts_produce(void)
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
 #ifdef FTS_HOMING
-    // (the segment queue is looked at by fts_busy() itself.) Z alone has left its line after its delay,
+    // (the segment queue is looked at by fts_busy() itself. A line counts up to its longest tap; while a
+    // change of the taps waits, in full, so that the pause it waits for is long enough.) Z alone has left its line after its delay,
     // which is none when it runs undelayed.
     if (any) {
-        const uint8_t need = z_direct > 1 ? 1 : (gen_d[0] || gen_d[1] || gen_d[3]) ? FTS_HIST
+#ifdef FTS_EXCITE
+        const uint8_t line = swap_any ? FTS_HIST : tap_len;
+#else
+        const uint8_t line = tap_len;
+#endif
+        const uint8_t need = z_direct > 1 ? 1 : (gen_d[0] || gen_d[1] || gen_d[3]) ? line
             : z_direct ? 1 : (uint8_t)((taps_ze[0][0].delay > taps_ze[0][1].delay ? taps_ze[0][0].delay : taps_ze[0][1].delay) + 1);
         if (hist_busy <= need) hist_busy = need; else hist_busy = hist_busy - 1;
     } else if (hist_busy) hist_busy = hist_busy - 1;
+    if (hist_busy < pa_live) hist_busy = pa_live; // the window of the pressure advance reaches further back
 #else
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
 #endif
@@ -1346,6 +1381,14 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
             taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
         }
     }
+#ifdef FTS_HOMING
+    tap_len_set();
+    // The lines have not run on to their end: motion the old taps have read already may still lie where
+    // a longer new one would read it again.
+    memset(hist_xy, 0, sizeof(hist_xy));
+    memset(hist_z, 0, sizeof(hist_z));
+    memset(hist_e, 0, sizeof(hist_e));
+#endif
     pa_window(taps_ze[1][0].delay);
     return 1;
 }
@@ -1359,6 +1402,9 @@ void fts_flush(void)
     swap_pend[0] = swap_pend[1] = 0;
     swap_any = 0;
     quiet[0] = quiet[1] = 255; // the delay lines are cleared below
+#ifdef FTS_HOMING
+    tap_len_set();
+#endif
 #endif
     FTS_ATOMIC {
         seg_tail = seg_head;
@@ -1454,5 +1500,8 @@ void fts_init(void)
         taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
     }
     pa_window(FTS_PA_HALF);
+#ifdef FTS_HOMING
+    tap_len_set();
+#endif
 }
 #endif // FTS_STEPPER || FTS_STANDALONE
