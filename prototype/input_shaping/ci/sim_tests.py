@@ -697,7 +697,7 @@ def main():
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
     # --- size and static RAM ---
-    heap = {}
+    heap, flash_of = {}, {}
     for b, e in elfs.items():
         out = subprocess.run([tool('size'), '-A', e], capture_output=True, text=True).stdout
         sec = {l.split()[0]: int(l.split()[1]) for l in out.splitlines() if l.startswith('.') and len(l.split()) >= 2}
@@ -715,6 +715,13 @@ def main():
         limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b == 'dhome' else FLASH_LIMIT
         check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
               'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
+        if b == 'dhome':
+            # FTS_HOMING: every block runs on the time-sliced path and the stock interrupt is not built
+            check('size', 'dhome: the stock stepper interrupt is not built',
+                  not re.search(r' __vector_fts_stock$', nm, re.M) and flash < flash_of.get('daily', flash + 1),
+                  'flash %d B, daily %s B' % (flash, flash_of.get('daily', '?')))
+            continue
+        flash_of[b] = flash
         sym, saves = isr_saves(e)
         check('size', '%s: stock stepper interrupt saves <= %d registers' % (b, ISR_SAVES_MAX), saves <= ISR_SAVES_MAX,
               '%s pushes %d' % (sym, saves))

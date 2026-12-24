@@ -203,7 +203,12 @@ static void st_fts_tick_hook();
 #endif
 #define FTS_EVENT_AFTER_PRODUCE() st_fts_ev_after_produce()
 #define FTS_EVENT_IDLE_TICK() do {} while (0)
+#ifndef FTS_HOMING
 #define FTS_EVENT_SHARED_COMPA
+#else
+// Every block runs on the time-sliced path: the stock interrupt is not built.
+#define FTS_NO_STOCK
+#endif
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
 #endif
@@ -233,6 +238,7 @@ block_t *current_block;  // A pointer to the block currently being traced
 //static makes it inpossible to be called from outside of this file by extern.!
 
 // Variables used by The Stepper Driver Interrupt
+#ifndef FTS_NO_STOCK
 static unsigned char out_bits;         // The next stepping-bits to be output
 BG_LEND static dda_isteps_t counter[NUM_AXIS]; // Counter variables for the bresenham line tracer
 volatile dda_usteps_t step_events_completed; // The number of step events executed in the current block
@@ -241,6 +247,7 @@ static uint16_t acc_step_rate; // needed for deccelaration start point
 static uint8_t  step_loops;
 static uint16_t OCR1A_nominal;
 static uint8_t  step_loops_nominal;
+#endif
 
 #ifdef VERBOSE_CHECK_HIT_ENDSTOPS
 volatile long endstops_trigsteps[3]={0,0,0};
@@ -256,8 +263,10 @@ bool abort_on_endstop_hit = false;
   int motor_current_setting_loud[3] = DEFAULT_PWM_MOTOR_CURRENT_LOUD;
 #endif
 
+#ifndef FTS_NO_STOCK
 static uint8_t endstop = 0;
 static uint8_t old_endstop = 0;
+#endif
 
 static bool check_endstops = true;
 
@@ -275,8 +284,10 @@ extern "C" { __attribute__((used, externally_visible)) volatile uint8_t fts_mode
 static volatile uint8_t fts_mode;      // Timer1 is run by the time-sliced path
 #endif
 static volatile uint8_t fts_producing; // the producer is running (it is not reentrant)
+#ifndef FTS_NO_STOCK
 static volatile uint8_t fts_to_stock;  // the next block wants the stock interrupt
 static bool fts_on = true;             // use the time-sliced path for print moves (off only in the power panic handler)
+#endif
 BG_LEND static fts_block_t fts_blk;    // the block the generator is working on
 static void st_fts_takeover();
 
@@ -503,6 +514,7 @@ void invert_z_endstop(bool endstop_invert)
 //  step_events_completed reaches block->decelerate_after after which it decelerates until the trapezoid generator is reset.
 //  The slope of acceleration is calculated using v = u + at where t is the accumulated timer values of the steps so far.
 
+#ifndef FTS_NO_STOCK
 // "The Stepper Driver Interrupt" - This timer interrupt is the workhorse.
 // It pops blocks from the block_buffer and executes them by pulsing the stepper pins appropriately.
 #if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
@@ -1219,6 +1231,7 @@ FORCE_INLINE void isr() {
 
   //WRITE_NC(LOGIC_ANALYZER_CH0, false);
 }
+#endif //!FTS_NO_STOCK
 
 #ifdef LA_STOCK
 // Timer interrupt for E. e_steps is set in the main routine.
@@ -1488,6 +1501,11 @@ void st_init()
   OCR1B = 20;
   fts_init();
   fts_mode = 0;
+#ifdef FTS_NO_STOCK
+  CRITICAL_SECTION_START;
+  st_fts_takeover(); // Timer1 is this path's from the start
+  CRITICAL_SECTION_END;
+#endif
 #endif
 
 #ifdef LA_STOCK
@@ -1674,7 +1692,9 @@ void quickStop()
   }
 #endif
   fts_flush();
+#ifndef FTS_NO_STOCK
   fts_to_stock = 0;
+#endif
 #endif
 #ifdef LA_STOCK
   nextAdvanceISR = ADV_NEVER;
@@ -1741,12 +1761,13 @@ void st_isr_enable()
 static bool fts_mbl_travel; // G80 is planning a travel move between two probe points
 
 #ifdef FTS_HOMING
-bool st_fts_block_allowed(bool xy)
+bool st_fts_block_allowed(bool)
 {
-  // Homing, probing and the moves of a power panic run on this path too. Left to the stock interrupt:
-  // a move of X or Y that has to stop on the PINDA, which the X and Y step interrupts do not look at.
-  // (Nothing on the MK3S plans one: its XYZ calibration steps the motors by itself, xyzcal.cpp.)
-  return fts_on && !(check_z_endstop && xy);
+  // Every block: homing, probing and the moves of a power panic run on this path too, and the stock
+  // interrupt is not built. A move of X or Y with the Z end stop checked "no matter what"
+  // (enable_z_endstop()) does not stop on the PINDA here: the X and Y step interrupts do not look at
+  // it. Nothing on the MK3S plans one (its XYZ calibration steps the motors by itself, xyzcal.cpp).
+  return true;
 }
 #else
 bool st_fts_block_allowed()
@@ -1886,7 +1907,9 @@ uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, flo
 static void st_fts_takeover()
 {
   fts_mode = 1;
+#ifndef FTS_NO_STOCK
   fts_to_stock = 0;
+#endif
   // The stock path leaves the direction pins in any state: bring them in line.
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
@@ -1934,14 +1957,18 @@ void st_fts_ev_report()
 static void st_fts_ev_after_produce()
 {
   st_fts_retire();
+#ifndef FTS_NO_STOCK
   if (!fts_to_stock || fts_busy() || !fts_ev_idle()) return;
+#ifndef FTS_NO_STOCK
   fts_to_stock = 0;
+#endif
   fts_mode = 0;
   ev_compb_on = 0; // the frame of compare B leaves it masked
   TIMSK1 &= ~(_BV(OCIE1B) | _BV(OCIE1C));
   TCCR1B |= _BV(WGM12); // back to CTC for the stock interrupt
   TIMSK1 |= _BV(OCIE1A);
   st_reset_timer();
+#endif
 }
 #endif
 
@@ -1952,11 +1979,13 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   if (ev_stop) return NULL; // stopped at an end stop: no new block before the old move has been dropped
 #endif
   block_t *b = &block_buffer[block_buffer_tail];
+#ifndef FTS_NO_STOCK
   if (!(b->flag & BLOCK_FLAG_FTS)) {
     // Not ours. The stock interrupt takes over once the pipeline has run empty.
     fts_to_stock = 1;
     return NULL;
   }
+#endif
 #ifdef FTS_HOMING
   {
     // A move of Z alone from rest runs without Z's delay (fts_z_direct()). A block that moves another
@@ -1966,7 +1995,9 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     else if (fts_z_is_direct() && !z_only) return NULL;
   }
 #endif
+#ifndef FTS_NO_STOCK
   fts_to_stock = 0;
+#endif
   b->busy = true;
   current_block = b;
 
@@ -2270,7 +2301,9 @@ ISR(TIMER1_COMPB_vect)
   if (fts_to_stock && !fts_dda.sub && !fts_busy()) {
 #endif
     // The next block is for the stock interrupt and everything has left the pipeline.
-    fts_to_stock = 0;
+  #ifndef FTS_NO_STOCK
+  fts_to_stock = 0;
+#endif
     fts_mode = 0;
 #ifdef FTS_FINE
     // (fts_fine_idle(): the timed steps have all been made)
