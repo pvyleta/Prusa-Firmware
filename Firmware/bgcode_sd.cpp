@@ -83,19 +83,7 @@ static State bgs;
 #define BG_DIAG 0 // 1: timing and RAM details over serial (prototype/bgcode, printer timing test)
 #endif
 #if BG_DIAG
-static uint32_t s_t[5]; // POC profile: ms in input reads, write stops, write starts, erase, output
-// card write experiments (M1100 W<n>): bit 0 multi-block writes (CMD25) in runs between the input reads, bit 1
-// erase the output's blocks first, bit 2 announce 8 blocks per run instead of all that are left
-static uint8_t s_wmode;
-static bool s_wopen;
-static bool run_stop() {
-    if (!s_wopen) return true;
-    s_wopen = false;
-    const uint32_t t = _millis();
-    const bool ok = bgs.card->writeStop();
-    s_t[1] += _millis() - t;
-    return ok;
-}
+static uint32_t s_t[5]; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
 // GPIOR0 tags the code running for MK404's cycle profile (prototype/bgcode/mk404-prof.patch):
 // 1 decoder, 2 input reads, 3 temp writes, 4 back-reference reads, 6 output, 7 keepalive.
 // Only in builds without FTS_EVENT, whose interrupts use GPIOR0 as a save slot.
@@ -155,17 +143,11 @@ bool io_in_read_crc(uint32_t block, uint8_t *dst, uint32_t *crc) {
         return true;
     }
     if (!keepalive()) return false;
-#if BG_DIAG
-    if (!run_stop()) return false;
-#endif
     Tm tm(0);
     return bgs.card->readRawCrc(bgs.in_bgn + block, dst, crc);
 }
 bool io_in_read(uint32_t block, uint8_t *dst) {
     if (!keepalive()) return false;
-#if BG_DIAG
-    if (!run_stop()) return false;
-#endif
     Tm tm(0);
     if (bgs.in_raw) return bgs.card->readRaw(bgs.in_bgn + block, dst);
     uint32_t pos = block << 9;
@@ -186,22 +168,6 @@ bool io_out_write(const uint8_t *src, uint16_t n) {
     if (!keepalive()) return false;
     Tm tm(4);
     if (bgs.out_raw) { // src is the whole 512 B buffer; only the last write is shorter
-#if BG_DIAG
-        if (s_wmode & 1) {
-            if (bgs.out_blk >= bgs.out_end) return false;
-            if (!s_wopen) {
-                const uint32_t t = _millis();
-                const uint32_t left = bgs.out_end - bgs.out_blk;
-                if (!bgs.card->writeDone() || !bgs.card->writeStart(bgs.out_blk, (s_wmode & 4) && left > 8 ? 8 : left)) return false;
-                s_t[2] += _millis() - t;
-                s_wopen = true;
-            }
-            if (!bgs.card->writeData(src)) return false;
-            ++bgs.out_blk;
-            bgs.out_bytes += n;
-            return true;
-        }
-#endif
         if (bgs.out_blk >= bgs.out_end || !bgs.card->writeBlockNoWait(bgs.out_blk, src)) return false;
         ++bgs.out_blk;
         bgs.out_bytes += n;
@@ -539,13 +505,6 @@ void CardReader::bgcode_info(const char *name, BgInfo &info) {
 }
 uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     while (*name == ' ') ++name;
-#if BG_DIAG
-    if (name[0] == 'W' && name[1] >= '0' && name[1] <= '7' && !name[2]) {
-        s_wmode = name[1] - '0';
-        printf_P(PSTR("bgcode: write mode %u\n"), s_wmode);
-        return 0;
-    }
-#endif
     st_synchronize(); // the planner and the shaper's delay lines empty
     char oname[13], tname[10], wname[10];
     bgcode_out_name(name, oname);
@@ -663,19 +622,12 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     uint32_t t0 = bgs.t0 = _millis();
 #if BG_DIAG
     memset(s_t, 0, sizeof(s_t));
-    s_wopen = false;
-    if (bgs.out_raw && (s_wmode & 2)) {
-        const uint32_t t = _millis();
-        const bool ok = bgs.card->erase(bgs.out_blk, bgs.out_end - 1);
-        s_t[3] = _millis() - t;
-        printf_P(PSTR("bgcode: erase %lu blocks %d, %lu ms\n"), bgs.out_end - bgs.out_blk, ok, s_t[3]);
-        t0 = bgs.t0 = _millis();
-    }
+    GPIOR0 = 1;
 #endif
     // the RAM could not be saved: nothing in it has been touched yet, so just stop
     bgcode::Result r = saved ? bgcode::convert(ram, in.fileSize(), TMP_BLOCKS, &st) : bgcode::ERR_WRITE;
 #if BG_DIAG
-    if (!run_stop() && r == bgcode::OK) r = bgcode::ERR_WRITE;
+    GPIOR0 = 0;
 #endif
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
@@ -713,7 +665,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
 #if BG_DIAG
     printf_P(PSTR("bgcode: result %d %s, %lu ms, blocks %lu, in %lu, tmp w %lu, miss %lu, text %lu B\n"), r,
              oname, t1 - t0, st.gcode_blocks, st.in_reads, st.tmp_writes, st.miss_reads, st.out_bytes);
-    printf_P(PSTR("bgcode: mode %u ms in %lu stop %lu start %lu out %lu\n"), s_wmode, s_t[0], s_t[1], s_t[2], s_t[4]);
+    printf_P(PSTR("bgcode: ms in %lu tmpw %lu miss %lu out %lu\n"), s_t[0], s_t[1], s_t[2], s_t[4]);
 #else
     printf_P(PSTR("bgcode: result %d %s, %lu ms\n"), r, oname, t1 - t0);
 #endif
