@@ -53,6 +53,9 @@ enum BlockFlag {
     // The block's trapezoid has been computed: calculate_trapezoid_for_block() may skip the
     // computation when the rates come out the same as stored (optimization only).
     BLOCK_FLAG_TRAPEZOID_SET = 64,
+    // FTS_HOMING: the block runs with no axis delayed or shaped (planned while homing or probing, the
+    // moves the stock interrupt made before).
+    BLOCK_FLAG_FTS_DIRECT = 128,
 };
 
 union dda_isteps_t

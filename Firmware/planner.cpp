@@ -101,7 +101,12 @@ BG_LEND static float previous_speed[NUM_AXIS]; // Speed of previous path line se
 static float previous_nominal_speed; // Nominal speed of previous path line segment
 static float previous_safe_speed; // Exit speed limited by a jerk to full halt of a previous last segment.
 #ifdef FTS_STEPPER
-static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS of the previous segment
+static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS (and _DIRECT) of the previous segment
+#ifdef FTS_HOMING
+#define FTS_PATH_FLAGS (BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT)
+#else
+#define FTS_PATH_FLAGS BLOCK_FLAG_FTS
+#endif
 #endif
 #ifdef JUNCTION_DEVIATION
 float planner_junction_deviation = JUNCTION_DEVIATION_MM;
@@ -1414,7 +1419,9 @@ Having the real displacement of the head, we can calculate the total movement le
   block->flag = 0;
 #ifdef FTS_STEPPER
 #ifdef FTS_HOMING
-  if (st_fts_block_allowed(block->steps[X_AXIS].wide || block->steps[Y_AXIS].wide))
+  if (st_fts_block_direct())
+      block->flag = BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT;
+  else if (st_fts_block_allowed(block->steps[X_AXIS].wide || block->steps[Y_AXIS].wide))
 #else
   if (st_fts_block_allowed())
 #endif
@@ -1504,9 +1511,10 @@ Having the real displacement of the head, we can calculate the total movement le
           vmax_junction = safe_speed;
       }
 #ifdef FTS_STEPPER
-      if ((block->flag ^ previous_fts_flag) & BLOCK_FLAG_FTS) {
+      if ((block->flag ^ previous_fts_flag) & FTS_PATH_FLAGS) {
           // The stock interrupt and the time-sliced path hand over only with the motors at rest:
-          // each side of the junction stops or starts within its jerk limit.
+          // each side of the junction stops or starts within its jerk limit. (FTS_HOMING: the
+          // same between a shaped block and an unshaped one, which waits for the pipeline to be empty.)
           block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
           vmax_junction = min(safe_speed, previous_safe_speed);
       }
@@ -1516,7 +1524,7 @@ Having the real displacement of the head, we can calculate the total movement le
       vmax_junction = safe_speed;
   }
 #ifdef FTS_STEPPER
-  previous_fts_flag = block->flag & BLOCK_FLAG_FTS;
+  previous_fts_flag = block->flag & FTS_PATH_FLAGS;
 #endif
 
   // Max entry speed of this block equals the max exit speed of the previous block.

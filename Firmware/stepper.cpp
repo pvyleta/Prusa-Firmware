@@ -1771,6 +1771,13 @@ bool st_fts_block_allowed(bool)
   // it. Nothing on the MK3S plans one (its XYZ calibration steps the motors by itself, xyzcal.cpp).
   return true;
 }
+
+bool st_fts_block_direct()
+{
+  // Homing and probing moves need no shaping, and shaped each of them starts late and its end is
+  // waited for a delay line (64 ms) longer. The travel of G80 between two probe points stays shaped.
+  return check_endstops || check_z_endstop || homing_flag || (mesh_bed_leveling_flag && !fts_mbl_travel);
+}
 #else
 bool st_fts_block_allowed()
 {
@@ -1993,8 +2000,14 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     // A move of Z alone from rest runs without Z's delay (fts_z_direct()). A block that moves another
     // axis then starts once Z has arrived: such a junction is a stop anyway (Z jerk).
     const bool z_only = !(b->steps[X_AXIS].wide | b->steps[Y_AXIS].wide | b->steps[E_AXIS].wide);
-    if (!fts_busy()) fts_z_direct(z_only);
-    else if (fts_z_is_direct() && !z_only) return NULL;
+    // A homing or probing move of another axis (BLOCK_FLAG_FTS_DIRECT) runs with no axis delayed or
+    // shaped (mode 3), as on the stock interrupt; the planner stops the motors between it and a
+    // shaped block. A move of Z alone goes on in whatever mode is on.
+    const uint8_t want = z_only ? 1 : (b->flag & BLOCK_FLAG_FTS_DIRECT) ? 3 : 0;
+    // (After fts_direct_all(), mode 2, nothing is delayed and no block waits: power panic.)
+    const uint8_t mode = fts_z_is_direct();
+    if (!fts_busy()) fts_z_direct(want);
+    else if (!z_only && mode != want && mode != 2) return NULL;
   }
 #endif
 #ifndef FTS_NO_STOCK

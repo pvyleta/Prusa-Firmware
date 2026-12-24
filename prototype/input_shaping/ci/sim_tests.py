@@ -82,7 +82,8 @@ and checks what can be checked without a printer:
   - homing and probing on the new stepper (issue 201, --dhome: the daily build with FTS_HOMING): X and Y homing
     stop at an end stop with the motor at the very phase and counted position it has with the stock stepper
     interrupt, in every case of the checked homing; G80 7x7 gives the same mesh from the same X, Y and Z steps and
-    takes at most MBL_HOME_EXTRA seconds longer; the stock profile print (G28 W, G80), the Z passes of M594 Z with
+    takes at most MBL_HOME_EXTRA seconds longer; three G28 (hc_home.gcode) make the daily build's steps in at
+    most G28_HOME_EXTRA seconds more (homing moves run unshaped); the stock profile print (G28 W, G80), the Z passes of M594 Z with
     G28 Z, a crash (which homes X and Y again), a power panic (which homes on recovery) and the 300 mm/s passes
     pass as on the daily build;
   - PINDA temperature calibration: G75 prints the same Z shifts as before with the factory table (M861 !), and
@@ -136,6 +137,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 # runs ahead of by a few ms. (55.5 s before Z alone ran without its delay, fts_z_direct().)
 MBL_HOME_EXTRA = 5.0
 PP_HOME_EXTRA = 25    # ms
+G28_HOME_EXTRA = 0.3  # s, over the three G28 of hc_home.gcode
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
@@ -324,6 +326,9 @@ for b in ('harm', 'fineharm', 'eventharm'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
     RUNS[b + '_hc16'] = (b, 'hc_16.gcode', [])
     RUNS[b + '_hcmenu'] = (b, 'hc_menu16.txt', [])
+# X/Y homing on the new stepper takes the time it takes on the stock interrupt (issue 201)
+for b in ('daily', 'dhome'):
+    RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
 for b in ('harm', 'eventharm'):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
 # Z at its exact step times and M594 Z (issue 69): event stepping builds, stock for the positions
@@ -1290,6 +1295,14 @@ def main():
         th, td = (r['Z'][0].max() - r['Z'][0].min() for r in (rh, rd))
         check('mbl', 'FTS_HOMING: G80 7x7 takes at most %g s longer' % MBL_HOME_EXTRA, th - td <= MBL_HOME_EXTRA,
               'daily %.1f s, FTS_HOMING %.1f s' % (td, th))
+
+    # Homing moves run unshaped and undelayed, as the stock interrupt made them (shaped: 1.6 s longer here)
+    if 'dhome_hchome' in done and 'daily_hchome' in done:
+        rh, rd = vcd('dhome_hchome'), vcd('daily_hchome')
+        th, td = (max(r[ax][0].max() for ax in 'XYZ') - min(r[ax][0].min() for ax in 'XYZ') for r in (rh, rd))
+        same = all(len(rh[ax][0]) == len(rd[ax][0]) and rh[ax][1].sum() == rd[ax][1].sum() for ax in 'XYZ')
+        check('homing', 'FTS_HOMING: G28 W, G28 X Y, G28 X make the steps of the daily build, at most %g s longer' % G28_HOME_EXTRA,
+              same and th - td <= G28_HOME_EXTRA, 'daily %.2f s, FTS_HOMING %.2f s%s' % (td, th, '' if same else ', step counts differ'))
 
     # --- crash detection ---
     for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash', 'dhome_crash') if n in runs]:

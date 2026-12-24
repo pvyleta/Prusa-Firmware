@@ -99,8 +99,9 @@
 #define TMC2130_SG_THRS_E_0_9 3
 
 // Homing. Too high: the motor slips electrical periods (0.32 mm) at the end stop before the stall is reported and home
-// is up to 1.3 mm off. Too low: it stops short. Measured on the same printer on 2026-12-24, cold, 50 mm/s, currents
-// below (X 10, Y 12), see issue 239. X, sheet edge found with the PINDA, homes off by 0.3 mm or more: 4: 12 of 16,
+// is up to 1.3 mm off. Too low: it stops short. Measured on the same printer on 2026-12-24, cold, at 41.7 mm/s (what the
+// OMC 0.9 degree motors home at; Moons home at 40), currents below (X 10, Y 12), see issue 239. X, sheet edge found
+// with the PINDA, homes off by 0.3 mm or more: 4: 12 of 16,
 // 3: 3 of 12, 2: 0 of 16, 1: 1 of 12, 0 to -2: 0 of 26, -3: 1 of 8, -4: 4 of 8, -6: 8 of 8, -8 stalls in mid-axis.
 // Y slips in every home at 4 to 1 and in some at 0 to -2, not at -3 and -4; stops short from -6, mid-axis stall at -8.
 #define TMC2130_SG_THRS_HOME_0_9 {(-1 & 0x7F), (-3 & 0x7F), TMC2130_SG_THRS_Z, TMC2130_SG_THRS_E}
