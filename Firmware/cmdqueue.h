@@ -74,6 +74,10 @@ extern uint16_t cmdqueue_calc_sd_length();
 extern "C" {
 #endif
     extern double strtod_noE(const char* nptr, char** endptr);
+    /** @brief strtol() for base 10 or 16 without the overflow check (the library's takes about 440 B more flash).
+     *  Leading white space, a sign and with base 16 a "0x" are accepted as there; a value that does not fit
+     *  a long wraps around instead of stopping at LONG_MAX. */
+    extern long parse_long(const char* nptr, char** endptr, uint8_t base);
 #if defined(__cplusplus)
 }
 #endif
@@ -82,8 +86,8 @@ extern "C" {
 static inline bool    code_seen(char code) { return (strchr_pointer = strchr(CMDBUFFER_CURRENT_STRING, code)) != NULL; }
 static inline bool    code_seen_P(const char *code_PROGMEM) { return (strchr_pointer = strstr_P(CMDBUFFER_CURRENT_STRING, code_PROGMEM)) != NULL; }
 static inline float   code_value()      { return strtod_noE(strchr_pointer+1, NULL);}
-static inline long    code_value_long()    { return strtol(strchr_pointer+1, NULL, 10); }
-static inline int16_t code_value_short()   { return int16_t(strtol(strchr_pointer+1, NULL, 10)); };
-static inline uint8_t code_value_uint8()   { return uint8_t(strtol(strchr_pointer+1, NULL, 10)); };
+static inline long    code_value_long()    { return parse_long(strchr_pointer+1, NULL, 10); }
+static inline int16_t code_value_short()   { return int16_t(parse_long(strchr_pointer+1, NULL, 10)); };
+static inline uint8_t code_value_uint8()   { return uint8_t(parse_long(strchr_pointer+1, NULL, 10)); };
 
 #endif //CMDQUEUE_H

@@ -4602,7 +4602,7 @@ void process_commands()
 			axis = (axis == 'E')?3:(axis - 'X');
 			if (axis < 4)
 			{
-				uint8_t fac = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
+				uint8_t fac = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
 				tmc2130_set_wave(axis, 247, fac);
 			}
 		}
@@ -4613,7 +4613,7 @@ void process_commands()
     // --------------------
 		else if (strncmp_P(CMDBUFFER_CURRENT_STRING + 4, PSTR("SET_WALG"), 8) == 0)
 		{
-			const uint8_t alg = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 12, NULL, 10);
+			const uint8_t alg = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 12, NULL, 10);
 			tmc2130_wave_algorithm_override = alg ? alg : TMC2130_WAVE_ALGORITHM_DEFAULT;
 		}
 
@@ -4642,7 +4642,7 @@ void process_commands()
 		{
 			uint8_t axis = *(CMDBUFFER_CURRENT_STRING + 12);
 			axis = axis - 'X';
-			if (axis < 3) tmc2130_set_sg_thr(axis, (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 13, NULL, 10));
+			if (axis < 3) tmc2130_set_sg_thr(axis, (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 13, NULL, 10));
 		}
 
     // ### TMC_SET_CRASH 0|1
@@ -4653,7 +4653,7 @@ void process_commands()
 		{
 			// without a number it only reports
 			char* str_end = 0;
-			const long on = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
+			const long on = parse_long(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
 			if (str_end != CMDBUFFER_CURRENT_STRING + 13) tmc2130_sg_stop_on_crash = on != 0;
 			printf_P(PSTR("crashdet %d mode %d\n"), tmc2130_sg_stop_on_crash ? 1 : 0, tmc2130_mode);
 		}
@@ -4670,9 +4670,9 @@ void process_commands()
 			{
 				// A value counts only where digits were read: a trailing space or word leaves hold as it is.
 				char* str_end = 0;
-				const long irun = strtol(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
+				const long irun = parse_long(CMDBUFFER_CURRENT_STRING + 13, &str_end, 10);
 				char* const hold_str = str_end;
-				long ihold = strtol(hold_str, &str_end, 10);
+				long ihold = parse_long(hold_str, &str_end, 10);
 				if (str_end == hold_str) ihold = -1; // no hold value given
 				else if (ihold < 0) ihold = 99;      // refused below
 				if (irun >= 1 && irun <= 31 && ihold <= 31)
@@ -4693,7 +4693,7 @@ void process_commands()
 			axis = (axis == 'E')?3:(axis - 'X');
 			if (axis < 4)
 			{
-				uint8_t step = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
+				uint8_t step = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 14, NULL, 10);
 				uint16_t res = tmc2130_get_res(axis);
 				tmc2130_goto_step(axis, step & (4*res - 1), 2, 1000, res);
 			}
@@ -4715,19 +4715,19 @@ void process_commands()
 				char* str_end = 0;
 				if (CMDBUFFER_CURRENT_STRING[14])
 				{
-					chop0 = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 14, &str_end, 10) & 15;
+					chop0 = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 14, &str_end, 10) & 15;
 					if (str_end && *str_end)
 					{
-						chop1 = (uint8_t)strtol(str_end, &str_end, 10) & 7;
+						chop1 = (uint8_t)parse_long(str_end, &str_end, 10) & 7;
 						if (str_end && *str_end)
 						{
-							chop2 = (uint8_t)strtol(str_end, &str_end, 10) & 15;
+							chop2 = (uint8_t)parse_long(str_end, &str_end, 10) & 15;
 							if (str_end && *str_end)
 							{
-								chop3 = (uint8_t)strtol(str_end, &str_end, 10) & 3;
+								chop3 = (uint8_t)parse_long(str_end, &str_end, 10) & 3;
 								// optional fifth value: PWM sync (ChopSync2), 0-7
 								if (str_end && *str_end)
-									chop4 = (uint8_t)strtol(str_end, &str_end, 10) & 7;
+									chop4 = (uint8_t)parse_long(str_end, &str_end, 10) & 7;
 							}
 						}
 					}
@@ -4745,7 +4745,7 @@ void process_commands()
 #ifdef BACKLASH_X
 	else if (strncmp_P(CMDBUFFER_CURRENT_STRING, PSTR("BACKLASH_X"), 10) == 0)
 	{
-		uint8_t bl = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 10, NULL, 10);
+		uint8_t bl = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 10, NULL, 10);
 		st_backlash_x = bl;
 		printf_P(_N("st_backlash_x = %d\n"), st_backlash_x);
 	}
@@ -4753,7 +4753,7 @@ void process_commands()
 #ifdef BACKLASH_Y
 	else if (strncmp_P(CMDBUFFER_CURRENT_STRING, PSTR("BACKLASH_Y"), 10) == 0)
 	{
-		uint8_t bl = (uint8_t)strtol(CMDBUFFER_CURRENT_STRING + 10, NULL, 10);
+		uint8_t bl = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 10, NULL, 10);
 		st_backlash_y = bl;
 		printf_P(_N("st_backlash_y = %d\n"), st_backlash_y);
 	}
@@ -9229,7 +9229,7 @@ void process_commands()
     case 707: {
         if ( MMU2::mmu2.Enabled() ) {
             if( code_seen('A') ) {
-                MMU2::mmu2.ReadRegister(uint8_t(strtol(strchr_pointer+1, NULL, 16)));
+                MMU2::mmu2.ReadRegister(uint8_t(parse_long(strchr_pointer+1, NULL, 16)));
             }
         }
     } break;
@@ -9253,7 +9253,7 @@ void process_commands()
         if ( MMU2::mmu2.Enabled() ){
             uint8_t addr = 0;
             if( code_seen('A') ) {
-                addr = uint8_t(strtol(strchr_pointer+1, NULL, 16));
+                addr = uint8_t(parse_long(strchr_pointer+1, NULL, 16));
             }
             uint16_t data = 0;
             if( code_seen('X') ) {
@@ -9845,6 +9845,11 @@ void update_currents() {
 }
 #endif //MOTHERBOARD == BOARD_RAMBO_MINI_1_0 || MOTHERBOARD == BOARD_RAMBO_MINI_1_3
 
+float hypot_xy(float x, float y)
+{
+    return sqrtf(x * x + y * y);
+}
+
 void get_coordinates() {
   for (uint8_t i = X_AXIS, mask = X_AXIS_MASK; i < NUM_AXIS; i++, mask <<= 1) {
     if(code_seen(axis_codes[i]))
@@ -9964,7 +9969,7 @@ void prepare_move(uint16_t start_segment_idx)
 }
 
 void prepare_arc_move(bool isclockwise, uint16_t start_segment_idx) {
-    float r = hypot(offset[X_AXIS], offset[Y_AXIS]); // Compute arc radius for mc_arc
+    float r = hypot_xy(offset[X_AXIS], offset[Y_AXIS]); // Compute arc radius for mc_arc
     // Trace the arc
     mc_arc(current_position, destination, offset, (feedrate * feedmultiply) * (1.f / 6000.f), r, isclockwise, start_segment_idx);
     // As far as the parser is concerned, the position is now == target. In reality the
@@ -11064,7 +11069,8 @@ float temp_comp_interpolation(float inp_temperature) {
 				b = s[i] / 2;
 				c = (f[i + 1] - f[i]) / h[i] - (2 * h[i] * s[i] + s[i + 1] * h[i]) / 6;
 				d = f[i];
-				sum = a*pow((inp_temperature - x[i]), 3) + b*pow((inp_temperature - x[i]), 2) + c*(inp_temperature - x[i]) + d;
+				const float t = inp_temperature - x[i];
+				sum = ((a*t + b)*t + c)*t + d;
 			}
 
 		return sum;

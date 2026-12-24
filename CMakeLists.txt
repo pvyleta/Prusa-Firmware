@@ -328,6 +328,7 @@ set(FW_SOURCES
     SpoolJoin.cpp
     stepper.cpp
     stopwatch.cpp
+    parse_long.c
     strtod.c
     swi2c.c
     Tcodes.cpp
