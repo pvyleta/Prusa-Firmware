@@ -2004,8 +2004,10 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     // shaped (mode 3), as on the stock interrupt; the planner stops the motors between it and a
     // shaped block. A move of Z alone goes on in whatever mode is on.
     const uint8_t want = z_only ? 1 : (b->flag & BLOCK_FLAG_FTS_DIRECT) ? 3 : 0;
+    // (After fts_direct_all(), mode 2, nothing is delayed and no block waits: power panic.)
+    const uint8_t mode = fts_z_is_direct();
     if (!fts_busy()) fts_z_direct(want);
-    else if (!z_only && fts_z_is_direct() != want) return NULL;
+    else if (!z_only && mode != want && mode != 2) return NULL;
   }
 #endif
 #ifndef FTS_NO_STOCK

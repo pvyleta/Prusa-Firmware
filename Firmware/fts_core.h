@@ -214,7 +214,7 @@ void    fts_freeze(uint8_t on);
 // must wait for fts_busy() to be 0 (fts_hook_next_block() returns NULL until then).
 // on = 3: X, Y and E undelayed and unshaped as well, for homing and probing moves
 // (BLOCK_FLAG_FTS_DIRECT). The stock interrupt ran them unshaped too; shaped, each starts late and its
-// end is waited for 64 ms longer. The same rule for switching; fts_z_is_direct() returns 0, 1 or 3.
+// end is waited for 64 ms longer. The same rule for switching; fts_z_is_direct() returns the mode (2 after fts_direct_all()).
 void    fts_z_direct(uint8_t on);
 uint8_t fts_z_is_direct(void);
 // Every axis without delay, shaper and pressure advance, until fts_init(): for the last moves of a

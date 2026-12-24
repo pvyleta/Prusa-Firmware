@@ -1259,7 +1259,7 @@ uint8_t fts_busy(void)
 }
 
 #ifdef FTS_HOMING
-uint8_t fts_z_is_direct(void) { return z_direct == 2 ? 0 : z_direct; }
+uint8_t fts_z_is_direct(void) { return z_direct; }
 
 void fts_z_direct(uint8_t on)
 {
