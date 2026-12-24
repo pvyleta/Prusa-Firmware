@@ -30,7 +30,6 @@ extern "C" {
 
 #define FTS_TICK_HZ    1000u  // time slice rate
 #define FTS_TICK_COUNTS 2000u // Timer1 counts (2 MHz) per tick, for the AVR code
-#define FTS_SUB        16u    // DDA events per tick (16 kHz step ISR while moving)
 #define FTS_HIST       64u    // delay line length of X and Y in ticks (power of 2)
 #define FTS_HIST_ZE    32u    // Z and E are only delayed (to the centre of the X/Y shapers): their delay stays
                               // below this. Z's line is this long; E's stays FTS_HIST, because the pressure
@@ -97,11 +96,6 @@ typedef struct {
 const fts_block_t *fts_hook_next_block(void);  // NULL when the planner queue is empty
 void fts_hook_block_done(void);                // the block returned last is finished
 void fts_hook_set_dir(uint8_t axis, uint8_t negative);
-// One step pulse on an axis. With double edge stepping (TMC2130 dedge) this is a pin toggle.
-#ifndef FTS_STEP
-void fts_hook_step(uint8_t axis);
-#define FTS_STEP(axis) fts_hook_step(axis)
-#endif
 
 // ---- API ---------------------------------------------------------------------------------
 void    fts_init(void);
@@ -118,9 +112,6 @@ uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS]);
 // Producer: computes one tick and queues it. Returns 0 if the queue is full or there is
 // nothing to do. Runs with interrupts enabled, below the step ISR.
 uint8_t fts_produce(void);
-// Tick boundary: loads the next time slice into the DDA. Call with interrupts disabled when
-// fts_dda_event() returned 1. Returns 1 if the next tick is idle (no motion for 1 ms).
-uint8_t fts_tick_boundary(void);
 // Event-driven stepping (experimental, build option FTS_EVENT): no fixed-rate DDA. Once per
 // tick, for each axis, the steps of that tick: n steps, the first t1 after the tick start, then
 // every dt. Times in 1/256 of a timer count (0.5 us / 256). The speed is constant inside a tick,
@@ -222,32 +213,12 @@ uint8_t fts_ticks_stepped(void);
 
 // ---- step ISR fast path ------------------------------------------------------------------
 typedef struct {
-    uint8_t  sub;                   // events left in the current tick
     uint8_t  dir;                   // current direction bits
     uint16_t mag[FTS_NUM_AXIS];     // speed, 1/4096 step per event
     uint16_t cnt[FTS_NUM_AXIS];     // sub-step phase, always < 4096 (X and Y: plus FTS_HC_BIAS)
-    uint8_t  done[FTS_NUM_AXIS];    // steps made in this tick
 } fts_dda_t;
 extern fts_dda_t fts_dda;
 
-// Pause between two steps of one axis inside one DDA event (only above 16 kHz step rate).
-#ifndef FTS_STEP_GAP
-#define FTS_STEP_GAP()
-#endif
-
-#define FTS_DDA_AXIS(a) do { \
-        uint16_t m_ = fts_dda.mag[a]; \
-        if (m_) { \
-            uint16_t c_ = fts_dda.cnt[a] + m_; \
-            uint8_t n_ = (uint8_t)(c_ >> 8) >> 4; \
-            if (n_) { \
-                c_ &= 0x0FFF; \
-                fts_dda.done[a] += n_; \
-                for (;;) { FTS_STEP(a); if (!--n_) break; FTS_STEP_GAP(); } \
-            } \
-            fts_dda.cnt[a] = c_; \
-        } \
-    } while (0)
 
 #ifdef FTS_HARMONICS
 // Harmonic compensation for X and Y (build option FTS_HARMONICS, M594): the position at which
@@ -285,48 +256,9 @@ void fts_hc_rest(void);
 void fts_hc_move_idx(uint8_t a, int8_t d);
 #define FTS_HC_STEP(a, j) ((int16_t)fts_hc_dd[a][j] * (int16_t)fts_hc_gain[a]) // one 8 x 8 bit multiply
 
-#define FTS_DDA_AXIS_HC(a) do { \
-        uint16_t m_ = fts_dda.mag[a]; \
-        if (m_) { \
-            uint16_t c_ = fts_dda.cnt[a] + m_; \
-            if (c_ >= FTS_HC_TOP) { \
-                uint8_t i_ = fts_hc_idx[a]; \
-                for (;;) { \
-                    FTS_STEP(a); \
-                    ++fts_dda.done[a]; \
-                    if (fts_dda.dir & (1 << (a))) { i_ = (i_ - 1) & 31; c_ += FTS_HC_STEP(a, (i_ - 1) & 31); } \
-                    else { c_ += FTS_HC_STEP(a, i_); i_ = (i_ + 1) & 31; } \
-                    c_ -= 4096; \
-                    if (c_ < FTS_HC_TOP) break; \
-                    FTS_STEP_GAP(); \
-                } \
-                fts_hc_idx[a] = i_; \
-            } \
-            fts_dda.cnt[a] = c_; \
-        } \
-    } while (0)
 #endif //FTS_HARMONICS
 
 
-// The body of the step ISR: one DDA event. Call FTS_SUB times per tick (16 kHz). Returns 1
-// when the tick is used up (or nothing is loaded): then call fts_tick_boundary().
-// With FTS_FINE it is fts_dda_event_fine(fo), fo->mask and fo->dmask cleared by the caller.
-static inline __attribute__((always_inline)) uint8_t fts_dda_event(void)
-{
-    uint8_t s = fts_dda.sub;
-    if (!s) return 1;
-#if   defined(FTS_HARMONICS)
-    FTS_DDA_AXIS_HC(FTS_X);
-    FTS_DDA_AXIS_HC(FTS_Y);
-#else
-    FTS_DDA_AXIS(FTS_X);
-    FTS_DDA_AXIS(FTS_Y);
-#endif
-    FTS_DDA_AXIS(FTS_Z);
-    FTS_DDA_AXIS(FTS_E);
-    fts_dda.sub = --s;
-    return !s;
-}
 
 #ifdef __cplusplus
 }

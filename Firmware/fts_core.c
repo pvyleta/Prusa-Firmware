@@ -859,56 +859,6 @@ void fts_hc_set(uint8_t a, const int8_t *d)
 }
 #endif //FTS_HARMONICS
 
-static void dda_fold_position(void)
-{
-    for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
-        uint8_t n = fts_dda.done[a];
-        if (!n) continue;
-        fts_dda.done[a] = 0;
-        if (fts_dda.dir & (1 << a)) fts_position[a] -= n; else fts_position[a] += n;
-    }
-}
-
-uint8_t fts_tick_boundary(void)
-{
-    dda_fold_position();
-    uint8_t tail = seg_tail;
-    if (tail == seg_head) return 1; // nothing queued: idle for a tick, no steps are lost
-    const fts_seg_t *s = &segq[tail];
-    uint8_t act = 0;
-    uint8_t ndir = s->dir;
-    for (uint8_t a = 0; a < FTS_NUM_AXIS; ++a) {
-        uint16_t m = s->mag[a];
-        fts_dda.mag[a] = m;
-        if (m) {
-            act = 1;
-            uint8_t bit = (uint8_t)(1 << a);
-            if ((ndir ^ fts_dda.dir) & bit) {
-                fts_dda.dir ^= bit;
-                // mirror the sub-step phase: exact reversal
-#ifdef FTS_HARMONICS
-                if (a < FTS_HC_AXES)
-                    fts_dda.cnt[a] = (4095 + 2 * FTS_HC_BIAS) - fts_dda.cnt[a]
-                                     + FTS_HC_STEP(a, (fts_hc_idx[a] - 1) & 31);
-                else
-#endif
-                    fts_dda.cnt[a] = 4095 - fts_dda.cnt[a];
-                fts_hook_set_dir(a, ndir & bit);
-            }
-        }
-    }
-#ifdef FTS_HARMONICS
-    {
-        // one axis per tick: at most one multiplication here. Written out per axis, so the
-        // compiler addresses the tables directly.
-        if (tail & 1) hc_gain_apply(1, s->hc[1]); else hc_gain_apply(0, s->hc[0]);
-    }
-#endif
-    seg_tail = (tail + 1) & (FTS_SEG_Q - 1);
-    if (!act) return 1;
-    fts_dda.sub = FTS_SUB;
-    return 0;
-}
 
 #ifdef __AVR__
 typedef __uint24 ev_u24;            // shifts of a 24 bit value: 3 bytes, not 4
@@ -1325,8 +1275,6 @@ void fts_flush(void)
     FTS_ATOMIC {
         seg_tail = seg_head;
         memset(fts_dda.mag, 0, sizeof(fts_dda.mag));
-        fts_dda.sub = 0;
-        dda_fold_position();
         // The motor stands ahead by the pressure advance of the speed it was stopped at: no part of
         // where the print is in E (fts_pa_steps()), and it builds up anew after the stop.
         fts_position[FTS_E] -= fts_pa_steps();

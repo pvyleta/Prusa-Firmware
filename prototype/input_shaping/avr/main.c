@@ -11,12 +11,6 @@
 // toggle = one step with double edge stepping
 #define FTS_STEP(axis) (PINC = (uint8_t)(1 << (axis)))
 #include "fts_core.h"
-#ifdef FTS_FINE
-// Exact step times for X and Y, the same code as in the firmware (Firmware/fts_fine_avr.h)
-#define FTS_FINE_DIR_XOR 0 // direction pin high = negative
-#define FTS_FINE_IMPLEMENTATION
-#include "fts_fine_avr.h"
-#endif
 
 #define TEST_PROGMEM PROGMEM
 #include BLOCKS_H
@@ -49,22 +43,10 @@ const fts_block_t *fts_hook_next_block(void)
 void fts_hook_block_done(void) { ++blk_idx; }
 void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 {
-#ifdef FTS_EVENT
     (void)axis; (void)negative; return; // set with each step, see TIMER1_COMPA
-#endif
-#ifdef FTS_FINE
-    if (axis < 2) return; // set with the step itself, see TIMER1_COMPA
-    // the timed steps write PORTL from an interrupt, and the boundary runs with interrupts on
-    const uint8_t sreg = SREG;
-    cli();
-    if (negative) PORTL |= (uint8_t)(1 << axis); else PORTL &= (uint8_t)~(1 << axis);
-    SREG = sreg;
-    return;
-#endif
     if (negative) PORTL |= (uint8_t)(1 << axis); else PORTL &= (uint8_t)~(1 << axis);
 }
 
-#if defined(FTS_EVENT)
 // Event-driven stepping: the firmware's own code (Firmware/fts_event_avr.h). Here the pins are
 // bit k of port C (step) and port L (direction) for axis k, negative = high (as the harness's other builds).
 #define EV_STEP_Z 2
@@ -87,64 +69,6 @@ volatile uint8_t ev_idle_moving; // empty ticks while blocks were left (must sta
 // left, ticks held back, time line shifts, X / Y steps over 20 us late (2 bytes)
 volatile uint8_t ev_report[6];
 
-#elif !defined(FTS_FINE)
-// Step ISR: only the DDA fast path. Short, so nothing else needs to be polled from here.
-ISR(TIMER1_COMPA_vect)
-{
-    latch_stall();
-    if (fts_dda_event()) {
-        // tick used up: run the boundary handler next. As in the firmware, its compare match
-        // is put just ahead of the timer, so it does not depend on how long this ISR took.
-        OCR1B = TCNT1 + 8;
-        TIMSK1 |= _BV(OCIE1B);
-    }
-}
-
-// Tick boundary + producer. The boundary part runs with interrupts off (a few microseconds),
-// the producer with interrupts on so the step ISR preempts it.
-ISR(TIMER1_COMPB_vect)
-{
-    TIMSK1 &= (uint8_t)~_BV(OCIE1B);
-    OCR1A = fts_tick_boundary() ? 1999 : 124;
-    if (TCNT1 >= OCR1A) TCNT1 = OCR1A - 1; // late: do not let the timer run past the new TOP
-    if (producing) return;
-    producing = 1;
-    sei();
-    while (fts_produce()) {}
-    cli();
-    producing = 0;
-}
-
-#else //FTS_FINE
-FTS_FINE_COMPA_ISR()
-
-// DDA event, one slot ahead of the steps it schedules. Interrupts stay on, so that the timed
-// steps are not held up by it.
-ISR(TIMER1_COMPC_vect)
-{
-    fts_fine_event_begin();
-    sei();
-    latch_stall();
-    fts_fine_event_end(fts_fine_event());
-}
-
-// Tick boundary, then the producer. The DDA event is masked meanwhile, the timed steps are not.
-ISR(TIMER1_COMPB_vect)
-{
-    TIMSK1 &= (uint8_t)~_BV(OCIE1B);
-    sei();
-    const uint8_t idle = fts_tick_boundary();
-    cli();
-    fts_fine_event_next(idle);
-    if (producing) return;
-    producing = 1;
-    sei();
-    while (fts_produce()) {}
-    cli();
-    fts_fine_take_due_step();
-    producing = 0;
-}
-#endif //FTS_FINE
 
 int main(void)
 {
@@ -159,19 +83,9 @@ int main(void)
     hc_gate_setup();
 #endif
     TCCR1A = 0;
-#if defined(FTS_EVENT)
     TCCR1B = _BV(CS11); // free running, 2 MHz
     fts_ev_start();
     TIMSK1 = _BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C);
-#elif defined(FTS_FINE)
-    TCCR1B = _BV(CS11); // free running, 2 MHz
-    fts_fine_slot = 2000; OCR1C = fts_fine_slot;
-    TIMSK1 = _BV(OCIE1C);
-#else
-    TCCR1B = _BV(WGM12) | _BV(CS11); // CTC, 2 MHz
-    OCR1A = 1999; OCR1B = 20;
-    TIMSK1 = _BV(OCIE1A);
-#endif
     PORTB |= 1; // started
     sei();
     for (;;) {
@@ -190,10 +104,8 @@ int main(void)
             }
         }
 #endif
-#ifdef FTS_EVENT
         ev_report[0] = ev_idle_moving; ev_report[1] = fts_ev_stat[0]; ev_report[2] = fts_ev_stat[1];
         ev_report[3] = fts_ev_stat[2]; ev_report[4] = (uint8_t)fts_ev_late_steps; ev_report[5] = (uint8_t)(fts_ev_late_steps >> 8);
-#endif
         if (blk_idx >= TEST_NBLOCKS && !fts_busy()) PORTB |= 2; // all done
     }
 }

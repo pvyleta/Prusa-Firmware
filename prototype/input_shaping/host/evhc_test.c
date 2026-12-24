@@ -16,7 +16,6 @@
 const fts_block_t *fts_hook_next_block(void) { return 0; }
 void fts_hook_block_done(void) {}
 void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
-void fts_hook_step(uint8_t axis) { (void)axis; }
 
 static int8_t tab[32];
 static long base, pos, bs; // bs: babysteps, the motor's lead over the plan

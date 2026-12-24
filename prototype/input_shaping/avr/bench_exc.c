@@ -11,7 +11,7 @@
 const fts_block_t *fts_hook_next_block(void) { return 0; }
 void fts_hook_block_done(void) {}
 void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
-void fts_hook_step(uint8_t axis) { (void)axis; }
+static void tick_boundary(void) { fts_ev_out_t o; fts_event_boundary(&o); }
 
 // 0: sweep (no shaper, excitation), 1: MZV 50/40 with the excitation as motion, 2: the same
 // with a change to 35 Hz pending; max and mean cycles of one fts_produce() that made a tick
@@ -27,7 +27,7 @@ static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
         const uint8_t r = fts_produce();
         const uint16_t c = TCNT1;
         if (r) { if (c > mx) mx = c; sum += c; ++n; }
-        fts_tick_boundary();
+        tick_boundary();
     }
     bench[slot * 2] = mx; bench[slot * 2 + 1] = n ? (uint16_t)(sum / n) : 0;
 }
@@ -39,7 +39,7 @@ int main(void)
     // sweep at 50 Hz with Klipper's 75 mm/s^2 per Hz, no shaper
     fts_set_taps(taps0);
     fts_excite(1, 50 * 65.536 + 24, 972);
-    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); fts_tick_boundary(); } // ramp
+    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); tick_boundary(); } // ramp
     measure(0, 300, 0xFFFF);
     for (uint16_t i = 0; i < 300; ++i) { // exc_tick() alone
         TCNT1 = 0; exc_tick(); const uint16_t c = TCNT1;
@@ -49,14 +49,13 @@ int main(void)
     // the excitation as motion through MZV 50/40, then a live change to 35 Hz
     fts_set_taps(taps40);
     fts_excite(1, 30 * 65.536 + 24, 2000);
-    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); fts_tick_boundary(); }
+    for (uint8_t i = 0; i < 100; ++i) { fts_produce(); tick_boundary(); }
     measure(1, 300, 0xFFFF);
     measure(2, 300, 0);
     // Y stops: the change is made once Y has stood still for the longer shaper
     fts_excite(1, 30 * 65.536 + 24, 0);
-    for (uint16_t i = 1; i < 1000 && swap_any; ++i) { fts_produce(); fts_tick_boundary(); bench[7] = i; }
+    for (uint16_t i = 1; i < 1000 && swap_any; ++i) { fts_produce(); tick_boundary(); bench[7] = i; }
     if (swap_any || memcmp(&taps[1], &taps35[1], sizeof(taps[1]))) bench[7] = 0;
-#ifdef FTS_HOMING
     for (uint8_t k = 0; k < 2; ++k) {
         fts_flush();
         fts_set_taps(taps40);
@@ -65,6 +64,5 @@ int main(void)
         TCNT1 = 0; fts_produce(); bench[9 + k] = TCNT1;
         if (swap_any) bench[9] = 0xFFFF; // not made at the start from rest
     }
-#endif
     cli(); sleep_cpu();
 }

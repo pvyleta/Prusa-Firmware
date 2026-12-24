@@ -101,8 +101,7 @@ BG_LEND static float previous_speed[NUM_AXIS]; // Speed of previous path line se
 static float previous_nominal_speed; // Nominal speed of previous path line segment
 static float previous_safe_speed; // Exit speed limited by a jerk to full halt of a previous last segment.
 #ifdef FTS_STEPPER
-static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS (and _DIRECT) of the previous segment
-#define FTS_PATH_FLAGS (BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT)
+static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS_DIRECT of the previous segment
 #endif
 #ifdef JUNCTION_DEVIATION
 float planner_junction_deviation = JUNCTION_DEVIATION_MM;
@@ -410,7 +409,7 @@ static __attribute__((noinline)) trapezoid_t trapezoid_steps(const block_t *bloc
 // reads no linear advance fields (pressure advance runs in its generator).
 static inline bool trapezoid_lazy(const block_t *block)
 {
-  return (block->flag & BLOCK_FLAG_FTS) && block->nominal_rate <= UINT16_MAX;
+  return block->nominal_rate <= UINT16_MAX;
 }
 
 static uint32_t block_rate(const block_t *block, float pv);
@@ -1415,9 +1414,7 @@ Having the real displacement of the head, we can calculate the total movement le
   block->flag = 0;
 #ifdef FTS_STEPPER
   if (st_fts_block_direct())
-      block->flag = BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT;
-  else if (st_fts_block_allowed(block->steps[X_AXIS].wide || block->steps[Y_AXIS].wide))
-      block->flag = BLOCK_FLAG_FTS;
+      block->flag = BLOCK_FLAG_FTS_DIRECT;
 #endif
 
   if (plan_reset_next_e_sched)
@@ -1503,10 +1500,10 @@ Having the real displacement of the head, we can calculate the total movement le
           vmax_junction = safe_speed;
       }
 #ifdef FTS_STEPPER
-      if ((block->flag ^ previous_fts_flag) & FTS_PATH_FLAGS) {
-          // The stock interrupt and the time-sliced path hand over only with the motors at rest:
-          // each side of the junction stops or starts within its jerk limit. (FTS_HOMING: the
-          // same between a shaped block and an unshaped one, which waits for the pipeline to be empty.)
+      if ((block->flag ^ previous_fts_flag) & BLOCK_FLAG_FTS_DIRECT) {
+          // A shaped block and an unshaped one (homing, probing) join only with the motors at rest, as the
+          // second waits for the pipeline to be empty: each side of the junction stops or starts within
+          // its jerk limit.
           block->flag |= BLOCK_FLAG_START_FROM_FULL_HALT;
           vmax_junction = min(safe_speed, previous_safe_speed);
       }
@@ -1516,7 +1513,7 @@ Having the real displacement of the head, we can calculate the total movement le
       vmax_junction = safe_speed;
   }
 #ifdef FTS_STEPPER
-  previous_fts_flag = block->flag & FTS_PATH_FLAGS;
+  previous_fts_flag = block->flag & BLOCK_FLAG_FTS_DIRECT;
 #endif
 
   // Max entry speed of this block equals the max exit speed of the previous block.

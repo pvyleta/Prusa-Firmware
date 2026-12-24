@@ -97,16 +97,6 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_PAT9125)
 #error "FTS_STEPPER does not feed the PAT9125 filament sensor with E steps yet"
 #endif
-// One step on an axis, for the DDA in fts_core.h. With double edge stepping this is one toggle.
-#define FTS_STEP_0 do { STEP_NC_HI(X_AXIS); STEPPER_MINIMUM_DELAY; STEP_NC_LO(X_AXIS); } while (0)
-#define FTS_STEP_1 do { STEP_NC_HI(Y_AXIS); STEPPER_MINIMUM_DELAY; STEP_NC_LO(Y_AXIS); } while (0)
-#define FTS_STEP_2 do { STEP_NC_HI(Z_AXIS); STEPPER_MINIMUM_DELAY; STEP_NC_LO(Z_AXIS); } while (0)
-#define FTS_STEP_3 do { STEP_NC_HI(E_AXIS); STEPPER_MINIMUM_DELAY; STEP_NC_LO(E_AXIS); } while (0)
-// Above 16 kHz an axis makes two or more steps per interrupt. Keep them 1 us apart; the
-// TMC2130 wants at least about 100 ns between edges.
-#define FTS_STEP_GAP() __builtin_avr_delay_cycles(16)
-#define FTS_STEP_I(a) FTS_STEP_##a
-#define FTS_STEP(a) FTS_STEP_I(a)
 #include "fts_core.h"
 #include "fts_shapers.h"
 #endif //FTS_STEPPER
@@ -184,17 +174,6 @@ static void st_fts_tick_hook();
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
 #endif
-#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
-// The stock interrupt keeps the electrical index of the harmonic compensation in step.
-#define FTS_HC_TRACK(axis) fts_hc_idx[axis] = (fts_hc_idx[axis] + count_direction[axis]) & 31
-#else
-#define FTS_HC_TRACK(axis)
-#endif
-#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
-#define FTS_HC_TRACK_Z() FTS_HC_TRACK(Z_AXIS)
-#else
-#define FTS_HC_TRACK_Z()
-#endif
 
 //===========================================================================
 //=============================public variables  ============================
@@ -246,11 +225,9 @@ BG_LEND volatile long count_position[NUM_AXIS];
 volatile signed char count_direction[NUM_AXIS] = { 1, 1, 1, 1};
 
 #ifdef FTS_STEPPER
-// read by the shared TIMER1_COMPA vector (assembler)
-extern "C" { __attribute__((used, externally_visible)) volatile uint8_t fts_mode; }
 static volatile uint8_t fts_producing; // the producer is running (it is not reentrant)
 BG_LEND static fts_block_t fts_blk;    // the block the generator is working on
-static void st_fts_takeover();
+static void st_fts_start();
 
 // A print that is stopped and saved (pause, crash, filament runout, power panic) has to resume
 // from the first block that the motors have not finished, as stock resumes from the block it
@@ -865,7 +842,6 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].lo -= current_block->step_event_count.lo;
       count_position[X_AXIS]+=count_direction[X_AXIS];
-      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -880,7 +856,6 @@ FORCE_INLINE void stepper_tick_lowres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].lo -= current_block->step_event_count.lo;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
-      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -892,7 +867,6 @@ FORCE_INLINE void stepper_tick_lowres()
       STEP_NC_HI(Z_AXIS);
       counter[Z_AXIS].lo -= current_block->step_event_count.lo;
       count_position[Z_AXIS]+=count_direction[Z_AXIS];
-      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     // Step in E axis
@@ -930,7 +904,6 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_XSTEP_DUP_PIN
       counter[X_AXIS].wide -= current_block->step_event_count.wide;
       count_position[X_AXIS]+=count_direction[X_AXIS];
-      FTS_HC_TRACK(X_AXIS);
       STEP_NC_LO(X_AXIS);
 #ifdef DEBUG_XSTEP_DUP_PIN
       STEP_NC_LO(X_DUP_AXIS);
@@ -945,7 +918,6 @@ FORCE_INLINE void stepper_tick_highres()
 #endif //DEBUG_YSTEP_DUP_PIN
       counter[Y_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Y_AXIS]+=count_direction[Y_AXIS];
-      FTS_HC_TRACK(Y_AXIS);
       STEP_NC_LO(Y_AXIS);
 #ifdef DEBUG_YSTEP_DUP_PIN
       STEP_NC_LO(Y_DUP_AXIS);
@@ -957,7 +929,6 @@ FORCE_INLINE void stepper_tick_highres()
       STEP_NC_HI(Z_AXIS);
       counter[Z_AXIS].wide -= current_block->step_event_count.wide;
       count_position[Z_AXIS]+=count_direction[Z_AXIS];
-      FTS_HC_TRACK_Z();
       STEP_NC_LO(Z_AXIS);
     }
     // Step in E axis
@@ -1448,9 +1419,8 @@ void st_init()
   OCR1C = 0;
   OCR1B = 20;
   fts_init();
-  fts_mode = 0;
   CRITICAL_SECTION_START;
-  st_fts_takeover(); // Timer1 is this path's from the start
+  st_fts_start();
   CRITICAL_SECTION_END;
 #endif
 
@@ -1479,14 +1449,11 @@ void st_init()
 void st_reset_timer()
 {
 #ifdef FTS_STEPPER
-  if (fts_mode) {
-    // The timer runs free: whatever is overdue moves later as a whole (no burst).
-    CRITICAL_SECTION_START;
-    fts_ev_resync();
-    CRITICAL_SECTION_END;
-    return;
-  }
-#endif
+  // The timer runs free: whatever is overdue moves later as a whole (no burst).
+  CRITICAL_SECTION_START;
+  fts_ev_resync();
+  CRITICAL_SECTION_END;
+#else
   // Clear a possible pending interrupt on OCR1A overflow.
   TIFR1 |= 1 << OCF1A;
   // Reset the counter.
@@ -1499,6 +1466,7 @@ void st_reset_timer()
   if(nextAdvanceISR && nextAdvanceISR != ADV_NEVER)
       nextAdvanceISR = 0;
 #endif
+#endif //FTS_STEPPER
 }
 
 
@@ -1546,7 +1514,7 @@ void st_set_e_position(const long &e)
 {
   CRITICAL_SECTION_START;
 #ifdef FTS_STEPPER
-  if (fts_mode && fts_busy()) {
+  if (fts_busy()) {
     // E steps are still on their way to the motor: the new value is for the position the
     // motor will have once they arrived.
     count_position[E_AXIS] += e - fts_gen_position[E_AXIS];
@@ -1564,11 +1532,8 @@ static inline long st_fts_unfolded(uint8_t axis)
   // E without the pressure advance: the planner takes its position from here when a print is
   // stopped at once (planner_abort_hard(): pause, crash, power panic) and saved
   const long pa = (axis == E_AXIS) ? -(long)fts_pa_steps() : 0;
-  if (!fts_mode) return pa;
   // a tick is counted when it is planned, 1-2 ms before its steps: take off what is still ahead
   return pa - (long)fts_ev_pending(axis);
-  const uint8_t n = fts_dda.done[axis];
-  return pa + ((fts_dda.dir & _BV(axis)) ? -(long)n : (long)n);
 }
 #endif
 
@@ -1630,14 +1595,11 @@ void quickStop()
 #ifdef FTS_STEPPER
 //===========================================================================
 //================== time-sliced stepper with input shaping =================
-static inline void st_fts_latch_stall() {}
-
 //===========================================================================
 // See fts_core.h for the pipeline. This part connects it to the planner and to Timer1:
-//   TIMER1_COMPC  step interrupt, 16 kHz while moving and 1 kHz while idle
-//   TIMER1_COMPB  tick boundary once per millisecond, then the producer with interrupts on
-// TIMER1_COMPA stays the stock stepper interrupt. Only one of the two paths is enabled at a
-// time (fts_mode), and they change over only while the motors stand still.
+//   TIMER1_COMPA  one interrupt per X step, TIMER1_COMPC per Y step, each at its exact time
+//   TIMER1_COMPB  tick boundary once per millisecond (Z and E steps), then the producer with interrupts on
+// The stock stepper interrupt is not built: every move runs on this path, homing and probing included.
 
 void st_isr_disable()
 {
@@ -1646,17 +1608,12 @@ void st_isr_disable()
 
 void st_isr_enable()
 {
-  // Compare B is switched on by the step interrupt whenever a tick is used up.
-  // Interrupts off: the step interrupt may change fts_mode between the test and the write.
   CRITICAL_SECTION_START;
-  if (fts_mode) {
-    // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
-    // to the frame, which lets it in again at its return. A stop from the crash hook (after that
-    // part) switches it on here, so a nested compare B may run under the crash handler.
-    TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
-    fts_ev_resync();
-  }
-  else TIMSK1 |= _BV(OCIE1A);
+  // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
+  // to the frame, which lets it in again at its return. A stop from the crash hook (after that
+  // part) switches it on here, so a nested compare B may run under the crash handler.
+  TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
+  fts_ev_resync();
   CRITICAL_SECTION_END;
 }
 
@@ -1664,14 +1621,10 @@ static bool fts_mbl_travel; // G80 is planning a travel move between two probe p
 
 static bool fts_in_homeaxis; // homeaxis() is running
 
-bool st_fts_block_allowed(bool)
-{
-  // Every block: homing, probing and the moves of a power panic run on this path too, and the stock
-  // interrupt is not built. A move of X or Y with the Z end stop checked "no matter what"
-  // (enable_z_endstop()) does not stop on the PINDA here: the X and Y step interrupts do not look at
-  // it. Nothing on the MK3S plans one (its XYZ calibration steps the motors by itself, xyzcal.cpp).
-  return true;
-}
+// Every block runs on this path: homing, probing and the moves of a power panic too. A move of X or Y
+// with the Z end stop checked "no matter what" (enable_z_endstop()) does not stop on the PINDA: the X
+// and Y step interrupts do not look at it. Nothing on the MK3S plans one (its XYZ calibration steps the
+// motors by itself, xyzcal.cpp).
 
 bool st_fts_block_direct()
 {
@@ -1712,14 +1665,11 @@ void st_bg_lend(bg_lend_fn f)
 #endif
 bool st_fts_busy()
 {
-  if (fts_mode) {
-    CRITICAL_SECTION_START;
-    // (a stop at an end stop is over once the rest of its move has been dropped)
-    const bool b = fts_busy() || !fts_ev_idle() || ev_stop;
-    CRITICAL_SECTION_END;
-    return b;
-  }
-  return false;
+  CRITICAL_SECTION_START;
+  // (a stop at an end stop is over once the rest of its move has been dropped)
+  const bool b = fts_busy() || !fts_ev_idle() || ev_stop;
+  CRITICAL_SECTION_END;
+  return b;
 }
 
 #ifdef FTS_HARMONICS
@@ -1760,9 +1710,6 @@ bool st_fts_excite(uint8_t axis, uint16_t dphase, uint16_t amp)
   CRITICAL_SECTION_START;
   if (blocks_queued()) ok = false; // a move came in meanwhile: no test on top of it
   else {
-    // The motors stand still with an empty planner: Timer1 can go over to the time-sliced
-    // path here as it does in the stock interrupt.
-    if (!fts_mode) st_fts_takeover();
     fts_excite(axis, dphase, amp);
   }
   CRITICAL_SECTION_END;
@@ -1791,22 +1738,15 @@ uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, flo
 }
 #endif
 
-// Called by the stock interrupt when it meets a block for the time-sliced path, or from st_init()
-// when the stock interrupt is not built (FTS_NO_STOCK).
-static void st_fts_takeover()
+// From st_init(), interrupts off: Timer1 is this path's.
+static void st_fts_start()
 {
-  fts_mode = 1;
-  // The stock path leaves the direction pins in any state: bring them in line.
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
 #ifdef FTS_HARMONICS
-  // The stock path moved the electrical index of X and Y, but not the sub-step phase.
   fts_hc_rest();
 #endif //FTS_HARMONICS
-#ifdef LA_STOCK
-  current_adv_steps = 0;
-#endif
-  // The timer runs free; compare A (shared: X steps now), B and C are this path's.
+  // The timer runs free; compare A (X steps), B (tick boundary) and C (Y steps) are this path's.
   TCCR1B &= ~(_BV(WGM13) | _BV(WGM12));
   fts_ev_start();
   TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C);

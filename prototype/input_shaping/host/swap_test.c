@@ -16,17 +16,21 @@
 #include "fts_shapers.h"
 
 static long pos[4];
-static int8_t dirs[4] = {1, 1, 1, 1};
 const fts_block_t *fts_hook_next_block(void) { return 0; }
 void fts_hook_block_done(void) {}
-void fts_hook_set_dir(uint8_t axis, uint8_t negative) { dirs[axis] = negative ? -1 : 1; }
-void fts_hook_step(uint8_t axis) { pos[axis] += dirs[axis]; }
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
+// One tick of the motors: the steps the tick boundary plans (fts_event_boundary) are counted at once.
+static void ev_tick_steps(void)
+{
+    fts_ev_out_t o;
+    if (fts_event_boundary(&o)) return;
+    for (uint8_t a = 0; a < 4; ++a) pos[a] += ((o.dir >> a) & 1) ? -(long)o.n[a] : (long)o.n[a];
+}
 
 static void tick(void)
 {
     while (fts_produce()) {}
-    fts_tick_boundary();
-    while (!fts_dda_event()) {}
+    ev_tick_steps();
 }
 
 // the motion: 27.3 Hz, 0.5 mm (86 mm/s), with or without the pause
@@ -44,7 +48,6 @@ static long run(float f0, float f1, int change, long *trace, int *swapped_at)
 {
     fts_init();
     memset(pos, 0, sizeof(pos));
-    for (int a = 0; a < 4; ++a) dirs[a] = 1; // fts_init() starts all directions positive
     fts_taps_t t[FTS_NUM_AXIS], t2[FTS_NUM_AXIS];
     fts_compute_taps(2, 50, 2, f0, 0.1f, t);
     fts_set_taps(t);
