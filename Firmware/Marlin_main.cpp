@@ -3019,7 +3019,10 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 				if (repeats) {
 					same = 0;
 					reach = HOMING_REACH;
-					if (i == HOMING_TOUCHES_MAX - 1) printf_P(XSTR("homing %c: touches differ\n"), axis_codes[axis]);
+					if (i == HOMING_TOUCHES_MAX - 1) {
+						homing_off_phase[axis] = 0;
+						printf_P(XSTR("homing %c: touches differ\n"), axis_codes[axis]);
+					}
 					continue;
 				}
 			}
