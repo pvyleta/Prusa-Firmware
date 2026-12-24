@@ -2813,7 +2813,10 @@ static int8_t homing_tune(uint8_t axis, int8_t dir, float feedrate_mm_s) {
 		for (uint8_t i = 0; i <= HOMING_TUNE_TOUCHES; i++) {
 			const bool seat = !run && !i; // the last threshold was bad: the axis can be anywhere
 			const long past = homing_touch(axis, dir, seat ? 1.1f * max_length(axis) : HOMING_REACH, feedrate_mm_s);
-			if (planner_aborted) return HOMING_SGT_NONE;
+			if (planner_aborted) {
+				lcd_setstatus(status);
+				return HOMING_SGT_NONE;
+			}
 			printf_P(XSTR("homing %c: sgt=%d pos=%ld\n"), axis_codes[axis], sgt, past);
 			if (seat) {
 				at = 0;
@@ -2874,7 +2877,8 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef HOMING_AUTOTUNE
 		const bool fixed = homing_fixed & (X_AXIS_MASK << axis);
 		// not while a print is saved (crash) or recovered: that home must be quick and end where the print was homed
-		bool can_tune = !fixed && !saved_printing && !printer_recovering();
+		// nor for the phase calibration (cnt 16): the home that tunes must not store a phase
+		bool can_tune = cnt == 1 && !fixed && !saved_printing && !printer_recovering();
 		int8_t sgt = fixed ? HOMING_SGT_NONE : homing_sgt_load(axis);
 		const float tuned_mm_s = (cs.stepper_type[axis] != STEPPER_DEFAULT ? HOMING_TUNED_FEEDRATE_0_9 : HOMING_TUNED_FEEDRATE) / 60.f;
 		uint8_t slips = 0;
@@ -2931,7 +2935,11 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 			const bool ok = sgt != HOMING_SGT_NONE;
 			if (!ok) {
 				// as in a build without the tuning
-				if (!planner_aborted) homing_fixed |= X_AXIS_MASK << axis;
+				if (!planner_aborted) {
+					homing_fixed |= X_AXIS_MASK << axis;
+					// a value that slipped must not come back after the restart
+					eeprom_update_byte_notify(homing_sgt_eeprom(axis), 0xff);
+				}
 				plan_travel_accel_override = 0;
 			}
 			tmc2130_home_set_sgt(axis, ok ? sgt : (int8_t)tmc2130_sg_thr_home[axis]);

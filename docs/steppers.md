@@ -69,8 +69,10 @@ MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGu
   the end stop shows in the comparison with the higher ones.
 - The axis is tuned again when the motor type changes, or when three touches of one home slip. Never while a print is
   recovered after a crash or a power panic: an axis without a stored value then homes the old way.
-- The home that tunes never changes the stored motor phase; a later one still can, as described above.
-- If fewer than two thresholds in a row work, homing stays as in a build without the option until the next restart.
+- The home that tunes never changes the stored motor phase; a later one still can, as described above. The phase
+  calibration (`G28 X C`, selftest) never tunes.
+- If fewer than two thresholds in a row work, homing stays as in a build without the option until the next restart, and
+  a stored value is forgotten.
 - `M924` prints the tuned values (127: none), `M924 T` forgets them, `M924 X<n> Y<n>` sets fixed ones until the restart.
 
 The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the

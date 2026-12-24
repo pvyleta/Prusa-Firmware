@@ -511,22 +511,25 @@ def home_check_script(ax, fine):
 # period at the stop, [threshold, 1/256 full steps before the stop where it and those below report the stall], tuned value
 # afterwards (None: tuning failed), thresholds tried in this home. Every home must end at the place of the first.
 # 600 = 0.59 period: every touch at such a threshold agrees with the last one, but home would end a period off
-# (measured: X at -6). The last entry's stop is at another motor phase, which the home that tunes must not store.
+# (measured: X at -6). The last but one entry's stop is at another motor phase, which the home that tunes must not store.
+# The last one is G28 X C, which stores the phase and so must not tune.
 HOMETUNE = [('first home tunes', '', 0, [(-5, 600), (-8, 60000)], -2, True),
             ('second home does not', '', 0, [(-5, 600), (-8, 60000)], -2, False),
             ('the tuned value slips: tunes again', '', -4, [(-7, 60000)], -5, True),
+            ('it slips and no value works: forgotten', '', -9, [], None, True),
             ('forgotten, only high values work', 'M924 T', 4, [(1, 60000)], 3, True),
             ('forgotten, no value works', 'M924 T', -9, [], None, True),
             ('failed before: homes the old way', '', 9, [], None, False),
-            ('forgotten, other motor phase', 'M924 T', 0, [(-5, 600), (-8, 60000)], -2, True)]
+            ('forgotten, other motor phase', 'M924 T', 0, [(-5, 600), (-8, 60000)], -2, True),
+            ('forgotten, phase calibration', 'M924 T', 9, [], None, False)]
 
 def home_tune_script(ax, fine):
     out, gcode = home_prep(ax, fine)
     for k, (_, before, slip, early, _, _) in enumerate(HOMETUNE):
         gcode(*[g for g in [before] if g], 'G1 %s150 F6000' % ax, 'M400', ax + '::ClearStops()',
               '%s::SetRebound(%d,1)' % (ax, slip), *['%s::AddEarly(%d,%d)' % ((ax,) + e) for e in early])
-        gcode(ax + '::AddStop(%d)' % (400 * (k == len(HOMETUNE) - 1)), *['TelHost::StartTrace()'] * (k == 1))
-        gcode('G28 ' + ax, *['TelHost::StopTrace()'] * (k == 1))
+        gcode(ax + '::AddStop(%d)' % (400 * (k == len(HOMETUNE) - 2)), *['TelHost::StartTrace()'] * (k == 1))
+        gcode('G28 ' + ax + ' C' * (k == len(HOMETUNE) - 1), *['TelHost::StopTrace()'] * (k == 1))
         gcode(ax + '::PrintPos()', 'M924')
     return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
@@ -1562,7 +1565,7 @@ def main():
             if ('sgt=' in g[0]) != tunes: bad.append('%s: %s' % (what, 'did not tune' if tunes else 'tuned'))
             if what.endswith('phase'):
                 if 'result value' in g[0] or 'touches differ' not in g[0]: bad.append(what + ': stored')
-            elif what != 'forgotten, no value works' and g[1] != got[0][1]:  # there every touch slips
+            elif 'no value works' not in what and g[1] != got[0][1]:  # there every touch slips
                 bad.append('%s: %+d/256 full steps off' % (what, int(g[1]) - int(got[0][1])))
         t = np.asarray(vcd(n)[ax][0])
         # mm/s, 100 steps/mm, most steps in any 100 ms: 62 on 0.9 degree motors, 70 on 1.8
