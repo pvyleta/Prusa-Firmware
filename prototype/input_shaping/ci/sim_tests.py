@@ -433,8 +433,14 @@ def sd_bgmenu_script(d, mk404, only=False):
     """A .bgcode picked in the SD menu: the time estimate and three choices. Cancel leads back to the list and keeps
     the file; Convert and print converts it (percentage), removes the .bgcode and starts the print of the G-code.
     only: with the filament sensor on and no filament, Convert and print asks first (Cancel: back to the list); then
-    Convert only, which prints nothing, cancelled once with the knob. The G-code BGONLY_N times, to have time for it."""
-    sd_image(d, {}, mk404)
+    Convert only, which prints nothing, cancelled once with the knob. The converted file gets the directory entry
+    of a deleted one, whose long name is still there and must not show up. The G-code BGONLY_N times, to have time for it."""
+    sd_image(d, {'stale_name_%d.gcode' % i: ('M117\n', 1700000000) for i in range(3)} if only else {}, mk404)
+    if only:
+        with open(os.path.join(d, 'Prusa_MK3S_SDcard.bin'), 'r+b') as f:
+            img = f.read()
+            for i in range(3):  # deleted as the printer does it: only the 8.3 entry
+                f.seek(img.index(b'STALE_~%dGCO' % (i + 1))); f.write(b'\xe5')
     data = open(os.path.join(MK, 'tests', 'sd_bgmenu.bgcode'), 'rb').read()
     if only:  # without the file's and the printer's metadata; the first G-code block starts where the thumbnails end
         i = data.index(b'\x01\0\3\0', 1774)
@@ -460,7 +466,8 @@ def sd_bgmenu_script(d, mk404, only=False):
          ['Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'Serial0::WaitForLineContains(bgcode: result 6)',
           'Board::WaitMs(1500)'] + menu + ask + pick_only if only else []) + \
         conv + ['Serial0::WaitForLineContains(bgcode: result 0)',
-         *(['LCD::WaitForText(Conversion finished,3)', 'Board::WaitMs(3000)'] if only else
+         *(['LCD::WaitForText(Conversion finished,3)', 'Board::WaitMs(3000)',
+            'Serial0::SendGCode(M20 L)', 'Serial0::WaitForLineContains(End file list)'] if only else
            ['Serial0::WaitForLineContains(bgmenu start)']),
          'Serial0::SendGCode(M118 E1 printing)', 'Serial0::WaitForLineContains(printing)',
          'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
@@ -1131,6 +1138,10 @@ def main():
         check('sd', '%s: G-code = libbgcode, .bgcode removed' % n,
               ('sha256 ' + BGMENU_SHA + '\n') in sd and 'BGC' not in sd.upper().replace('BGMENU~1.GCO', ''),
               ' '.join(sd.split()) or 'no card listing')
+
+        if only:
+            ls = re.findall(r'BGMENU~1\.GCO \d.*', L)
+            check('sd', '%s: listed without the long name of a deleted file' % n, len(ls) == 1 and 'stale' not in ls[0], '; '.join(ls) or 'no M20 list')
 
     # --- pause, stop and filament change in mid-print; G80 on the daily build ---
     def last_count(n):

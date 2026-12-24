@@ -1113,6 +1113,7 @@ int16_t SdBaseFile::read(void* buf, uint16_t nbyte) {
  */
 int8_t SdBaseFile::readDir(dir_t* dir, char* longFilename) {
   int16_t n;
+  uint8_t checksum = 0; // of the short name the long one belongs to
   // if not a directory file or miss-positioned return an error
   if (!isDir() || (0X1F & curPosition_)) return -1;
 
@@ -1137,7 +1138,7 @@ int8_t SdBaseFile::readDir(dir_t* dir, char* longFilename) {
 		//Sanity check the VFAT entry. The first cluster is always set to zero. And th esequence number should be higher then 0
     	if (VFAT->firstClusterLow == 0 && (VFAT->sequenceNumber & 0x1F) > 0 && (VFAT->sequenceNumber & 0x1F) <= MAX_VFAT_ENTRIES)
     	{
-			//TODO: Store the filename checksum to verify if a none-long filename aware system modified the file table.
+			checksum = VFAT->checksum;
     		n = ((VFAT->sequenceNumber & 0x1F) - 1) * 13;
 			longFilename[n+0] = VFAT->name1[0];
 			longFilename[n+1] = VFAT->name1[1];
@@ -1158,7 +1159,16 @@ int8_t SdBaseFile::readDir(dir_t* dir, char* longFilename) {
 		}
     }
     // return if normal file or subdirectory
-    if (DIR_IS_FILE_OR_SUBDIR(dir)) return n;
+    if (DIR_IS_FILE_OR_SUBDIR(dir)) {
+      // The long name of a file deleted by the printer stays on the card, and a new file may get the entry behind
+      // it: the long name only counts if it was made for this short name
+      if (longFilename != NULL && longFilename[0]) {
+        uint8_t c = 0;
+        for (uint8_t i = 0; i < sizeof(dir->name); ++i) c = ((c << 7) | (c >> 1)) + dir->name[i];
+        if (c != checksum) longFilename[0] = '\0';
+      }
+      return n;
+    }
   }
 }
 //------------------------------------------------------------------------------
