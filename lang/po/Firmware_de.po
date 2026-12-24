@@ -2763,30 +2763,45 @@ msgstr "Binärer G-Code wird nicht unterstützt. Im Slicer ausschalten."
 msgid "A G-code file with the same name exists. Replace it?"
 msgstr "Eine G-Code-Datei mit diesem Namen existiert. Ersetzen?"
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
-msgstr ""
-"Binärer G-Code muss\n"
-"umgewandelt werden:\n"
-"ca. %u Min. Starten?"
+msgid "Must convert: %u min"
+msgstr "Umwandeln: %u min"
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr "Umwandeln + drucken"
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr "Nur umwandeln"
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
+msgstr "Umwandlung fertig"
 
 #. MSG_BGCODE_FAILED c=20 r=4
 #: ../../Firmware/messages.cpp:432
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Umwandlung fehlgeschlagen. Der binäre G-Code bleibt erhalten."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Umwandlung\n"
-"Tipp: Binär-G-Code im Slicer aus, dann druckt es sofort."
+msgid "Converting"
+msgstr "Umwandlung"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Druck in:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Restzeit:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

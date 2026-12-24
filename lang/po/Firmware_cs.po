@@ -2733,30 +2733,45 @@ msgstr "Binární G-code není podporován. Vypněte ho ve sliceru."
 msgid "A G-code file with the same name exists. Replace it?"
 msgstr "Soubor G-code se stejným názvem už existuje. Nahradit?"
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
-msgstr ""
-"Binární G-code je\n"
-"nutné převést:\n"
-"asi %u min. Spustit?"
+msgid "Must convert: %u min"
+msgstr "Nutný převod: %u min"
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr "Převést a tisknout"
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr "Jen převést"
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
+msgstr "Převod dokončen"
 
 #. MSG_BGCODE_FAILED c=20 r=4
 #: ../../Firmware/messages.cpp:432
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Převod selhal. Binární G-code zůstává."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Převádím\n"
-"Tip: vypněte binární G-code ve sliceru a tisk začne hned."
+msgid "Converting"
+msgstr "Převádím"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Tisk za:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Zbývá:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

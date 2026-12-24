@@ -2738,30 +2738,45 @@ msgstr "Binárny G-code nie je podporovaný. Vypnite ho v sliceri."
 msgid "A G-code file with the same name exists. Replace it?"
 msgstr "Súbor G-code s rovnakým názvom už existuje. Nahradiť?"
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
-msgstr ""
-"Binárny G-code sa\n"
-"musí najprv previesť\n"
-"asi %u min. Spustiť?"
+msgid "Must convert: %u min"
+msgstr "Nutný prevod: %u min"
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr "Previesť a tlačiť"
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr "Iba previesť"
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
+msgstr "Prevod dokončený"
 
 #. MSG_BGCODE_FAILED c=20 r=4
 #: ../../Firmware/messages.cpp:432
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Prevod zlyhal. Binárny G-code zostáva."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Prevádzam\n"
-"Tip: vypnite binárny G-code v sliceri a tlač začne hneď."
+msgid "Converting"
+msgstr "Prevádzam"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Tlač o:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Zostáva:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

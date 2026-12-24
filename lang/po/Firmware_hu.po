@@ -2758,30 +2758,45 @@ msgstr "A bináris G-kód nem támogatott. Kapcsolja ki a szeletelőben."
 msgid "A G-code file with the same name exists. Replace it?"
 msgstr "Már van ilyen nevű G-kód fájl. Lecseréli?"
 
-#. MSG_BGCODE_CONVERT_ASK c=20 r=3
+#. MSG_BGCODE_CONVERT_ASK c=20
 #: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
-msgid ""
-"Binary G-code must\n"
-"be converted first:\n"
-"about %u min. Start?"
-msgstr ""
-"A bináris G-kódot\n"
-"át kell alakítani:\n"
-"kb. %u perc. Indul?"
+msgid "Must convert: %u min"
+msgstr "Átalakítás: %u perc"
+
+#. MSG_BGCODE_CONVERT_PRINT c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert and print"
+msgstr "Átalakít és nyomtat"
+
+#. MSG_BGCODE_CONVERT_ONLY c=19
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Convert only"
+msgstr "Csak átalakítás"
+
+#. MSG_BGCODE_CONVERTED c=20
+#: ../../Firmware/messages.cpp:428 ../../Firmware/ultralcd.cpp:7389
+msgid "Conversion finished"
+msgstr "Átalakítás kész"
 
 #. MSG_BGCODE_FAILED c=20 r=4
 #: ../../Firmware/messages.cpp:432
 msgid "Conversion failed. The binary G-code is kept."
 msgstr "Az átalakítás sikertelen. A bináris G-kód megmarad."
 
-#. MSG_BGCODE_CONVERTING c=20 r=4
+#. MSG_BGCODE_CONVERTING c=15
 #: ../../Firmware/messages.cpp:430
-msgid ""
-"Converting\n"
-"Tip: turn off binary G-code in the slicer to print at once."
-msgstr ""
-"Átalakítás\n"
-"Tipp: kapcsolja ki a bináris G-kódot a szeletelőben."
+msgid "Converting"
+msgstr "Átalakítás"
+
+#. MSG_BGCODE_PRINT_IN c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Printing in:"
+msgstr "Nyomtatásig:"
+
+#. MSG_BGCODE_LEFT c=13
+#: ../../Firmware/messages.cpp:430
+msgid "Time left:"
+msgstr "Hátravan:"
 
 #. MSG_BGCODE_NO_SPACE c=20 r=4
 #: ../../Firmware/messages.cpp:431

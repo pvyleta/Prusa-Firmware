@@ -7369,25 +7369,57 @@ static bool check_file(const char* filename) {
 
 static void lcd_print_sdfile(const char *filename, bool check = true);
 #ifdef BGCODE
-// Binary G-code (.bgcode, 8.3 extension BGC): ask, then M1100 P converts it to NAME.GCO next to it (progress on
-// the display), removes the .bgcode and prints the G-code (lcd_bgcode_converted()).
-// Time estimate: BGCODE_MS_PER_MB per MB of .bgcode, rounded up to whole minutes.
-#ifndef BGCODE_MS_PER_MB
-#define BGCODE_MS_PER_MB 30000UL // printer, per MB: 30 s on a slow card (Benchy, 2 MB), 21 s on a fast one (10 MB)
-#endif
+// Binary G-code (.bgcode, 8.3 extension BGC): ask, then M1100 P or C converts it to NAME.GCO next to it (progress on
+// the display) and removes the .bgcode; P then prints the G-code (lcd_bgcode_converted()).
+// Time estimate in whole minutes, rounded up. Measured on the printer with a fast card, per MB: 11 s of unpacking and
+// 10 s for the card, whose share is taken to grow with the time of the BG_PROBE reads (66 ms there). 3 s to start.
+static uint8_t bgcode_minutes(const CardReader::BgInfo &info) {
+    const uint16_t s_mb = 11 + (info.read_ms ? info.read_ms * 3 / 20 : 19); // not measured: as on a slow card
+    const uint16_t min = (uint16_t)(((info.size >> 10) * s_mb / 1024 + 3 + 59) / 60);
+    return min > 99 ? 99 : min;
+}
+// the last three rows: convert and print (0), convert only (1), cancel (2); waits for the choice
+static uint8_t bgcode_choice() {
+    static const char *const item[] PROGMEM = {MSG_BGCODE_CONVERT_PRINT, MSG_BGCODE_CONVERT_ONLY, MSG_CANCEL};
+    for (uint8_t i = 0; i < 3; ++i) lcd_puts_at_P(1, i + 1, _T((const char *)pgm_read_ptr(&item[i])));
+    uint8_t sel = 0;
+    lcd_encoder = 0;
+    lcd_consume_click();
+    KEEPALIVE_STATE(PAUSED_FOR_USER);
+    do {
+        if (lcd_encoder) {
+            if (lcd_encoder > 0) { if (sel < 2) ++sel; }
+            else if (sel) --sel;
+            lcd_encoder = 0;
+        }
+        for (uint8_t i = 0; i < 3; ++i) lcd_putc_at(0, i + 1, i == sel ? '>' : ' ');
+        delay_keep_alive(50);
+    } while (!lcd_clicked());
+    KEEPALIVE_STATE(IN_HANDLER);
+    return sel;
+}
 static void lcd_bgcode_ask(const char *name) {
     char filename[13], gco[13];
     strncpy(filename, name, sizeof(filename) - 1); // name may be card.filename, which the lookups below change
     filename[sizeof(filename) - 1] = 0;
     bgcode_out_name(filename, gco);
-    const uint32_t size = card.bgcode_size(filename);
-    const uint16_t min = (uint16_t)((size / 1024 * (BGCODE_MS_PER_MB / 1024) + 59999UL) / 60000UL);
+    CardReader::BgInfo info;
+    card.bgcode_info(filename, info);
     const int16_t pos = lcd_encoder; // in the menu: the cursor, which the choice would read as a turn
-    lcd_encoder = 0;
     lcd_update_enable(false);
     lcd_clear();
-    lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), min ? min : 1);
-    bool go = lcd_show_yes_no_and_wait(false, LCD_LEFT_BUTTON_CHOICE) == LCD_LEFT_BUTTON_CHOICE;
+    lcd_printf_T(_T(MSG_BGCODE_CONVERT_ASK), bgcode_minutes(info));
+    const uint8_t choice = bgcode_choice();
+    bool go = choice < 2;
+    // Without filament: ask now and wait for the answer. M24 asks too, but minutes later, and goes on after 30 s.
+    if (choice == 0 && filament_missing()) {
+        if (oCheckFilament == ClCheckMode::_Strict) {
+            lcd_show_fullscreen_message_and_wait_P(_TX(MSG_MISSING_FILAMENT));
+            go = false;
+        } else
+            go = lcd_show_multiscreen_message_cont_cancel_and_wait_P(_TX(MSG_MISSING_FILAMENT), false, LCD_MIDDLE_BUTTON_CHOICE)
+                 == LCD_LEFT_BUTTON_CHOICE;
+    }
     // never overwrite a G-code silently
     if (go && card.FileExists(gco))
         go = lcd_show_multiscreen_message_yes_no_and_wait_P(_TX(MSG_BGCODE_REPLACE), false, LCD_MIDDLE_BUTTON_CHOICE)
@@ -7398,26 +7430,60 @@ static void lcd_bgcode_ask(const char *name) {
         lcd_draw_update = 2;
         return;
     }
-    enquecommandf_P(PSTR("M1100 P %s"), filename);
+    enquecommandf_P(PSTR("M1100 %c %s"), choice ? 'C' : 'P', filename);
     lcd_return_to_status();
 }
-void lcd_bgcode_start() {
+// Converting       45%
+// Printing in:   3 min   or: Time left:
+// PETG 240/85 C          if the file tells it
+// >Cancel                pressing the knob: the converter looks at the button itself
+void lcd_bgcode_start(const char *name, bool print) {
+    CardReader::BgInfo info;
+    card.bgcode_info(name, info);
     lcd_update_enable(false);
-    lcd_display_message_fullscreen_P(_TX(MSG_BGCODE_CONVERTING));
+    lcd_clear();
+    lcd_puts_P(_T(MSG_BGCODE_CONVERTING));
+    lcd_puts_at_P(0, 1, _T(print ? MSG_BGCODE_PRINT_IN : MSG_BGCODE_LEFT));
+    lcd_puts_at_P(16, 1, PSTR(" min"));
+    if (info.filament[0]) {
+        lcd_set_cursor(0, 2);
+        lcd_printf_P(PSTR("%s %u/%u" LCD_STR_DEGREE "C"), info.filament, info.nozzle, info.bed);
+    }
+    lcd_putc_at(0, 3, '>');
+    lcd_puts_P(_T(MSG_CANCEL));
+    lcd_bgcode_progress(0, bgcode_minutes(info));
 }
-void lcd_bgcode_progress(uint8_t pct) {
+// min: minutes left, 0: not known better than at the start
+void lcd_bgcode_progress(uint8_t pct, uint8_t min) {
+    if (min) {
+        lcd_set_cursor(14, 1);
+        lcd_putc(min >= 10 ? '0' + min / 10 : ' ');
+        lcd_putc('0' + min % 10);
+    }
     lcd_set_cursor(16, 0);
     lcd_putc(pct >= 100 ? '1' : ' ');
     lcd_putc(pct >= 10 ? '0' + pct / 10 % 10 : ' ');
     lcd_putc('0' + pct % 10);
     lcd_putc('%');
 }
-void lcd_bgcode_converted(uint8_t r, const char *gco) {
+void lcd_bgcode_converted(uint8_t r, const char *gco, bool print) {
     lcd_update_enable(true);
     if (r == bgcode::OK) {
+        if (!print) {
+            lcd_setstatuspgm(_T(MSG_BGCODE_CONVERTED));
+            lcd_return_to_status();
+            return;
+        }
         // as if the G-code had been picked; it is complete (and check_file() would reset the command queue
         // under the running M1100)
         lcd_print_sdfile(gco, false);
+        return;
+    }
+    if (r == bgcode::ERR_ABORT) { // cancelled: the button is still down, and must not open the menu now
+        while (!READ(BTN_ENC)) delay_keep_alive(10);
+        delay_keep_alive(100);
+        lcd_consume_click();
+        lcd_return_to_status();
         return;
     }
     lcd_show_fullscreen_message_and_wait_P(r == bgcode::ERR_UNSUPPORTED ? _TX(MSG_BGCODE_UNSUPPORTED)

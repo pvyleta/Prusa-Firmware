@@ -1,6 +1,6 @@
 // SD card glue for the binary G-code converter (bgcode.cpp), build option BGCODE.
 //
-// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it; the SD menu sends M1100 P.
+// M1100 <8.3 name>: converts NAME.BGC in the current folder to NAME.GCO next to it; the SD menu sends M1100 P or C.
 // Only while the printer is idle. Conversion mode: heaters and all interrupts but the millisecond timer off, and
 // the full 4 KB window plus a 512 B input buffer in one block of lent RAM below the stack: buffers tagged BG_LEND
 // (bglend.h) and free stack. What is in use there is spilled to the stack, rebuilt, or saved to the contiguous
@@ -54,6 +54,8 @@ struct __attribute__((may_alias)) State {
     bool lent;           // conversion mode: interrupts and heaters off, RAM lent out
     bool menu;           // M1100 P: percentage on the display
     uint8_t pct;
+    uint8_t btn;         // the knob: 0 not seen released yet, 1 released, 2 pressed at the last look, 3 cancel
+    uint32_t t0;
     uint32_t in_size;
     // conversion mode with contiguous files: raw block reads (no CRC16, the converter checks CRC32) and raw block
     // writes that return while the card still programs the block
@@ -109,6 +111,13 @@ static bool __attribute__((noinline)) stack_ok() {
 static bool __attribute__((noinline)) keepalive() {
     if (bgs.lent) {
         wdt_reset(); // nothing else runs in conversion mode
+        if (bgs.menu) { // pressed twice in a row, a few ms apart: cancel
+            if (READ(BTN_ENC)) bgs.btn = 1;
+            else if (bgs.btn && ++bgs.btn >= 3) {
+                bgs.btn = 3;
+                return false;
+            }
+        }
         return stack_ok();
     }
     if (_millis() - bgs.keepalive >= 100) {
@@ -165,7 +174,16 @@ bool io_out_write(const uint8_t *src, uint16_t n) {
 bool io_progress(uint32_t pos) {
     if (bgs.menu) {
         const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((bgs.in_size >> 8) + 1));
-        if (pct != bgs.pct) lcd_bgcode_progress(bgs.pct = pct);
+        if (pct != bgs.pct) {
+            bgs.pct = pct;
+            // the time left at the speed so far; before 10 % the estimate from the start stays
+            uint8_t min = 0;
+            if (pct >= 10) {
+                const uint32_t m = ((_millis() - bgs.t0) / pct * (100 - pct) + 59999) / 60000;
+                min = m > 99 ? 99 : m ? m : 1;
+            }
+            lcd_bgcode_progress(pct, min);
+        }
     }
     return keepalive();
 }
@@ -433,12 +451,53 @@ static void remove_stale(SdBaseFile *dir, const char *pname) {
     SdBaseFile f;
     if (f.open(dir, n, O_WRITE)) f.remove(); // left by a power cut or a pulled card
 }
-uint32_t CardReader::bgcode_size(const char *name) {
+enum { BG_PROBE = 64 };
+// Value of a line "key=" of the metadata, or nullptr. key: PROGMEM, "\nkey=".
+static const char *metadata(const char *text, const char *key) {
+    const char *p = strstr_P(text, key);
+    return p ? p + strlen_P(key) : nullptr;
+}
+// Filament type and temperatures from the start of the file: PrusaSlicer writes the printer metadata as plain text
+// right behind the short file metadata. Compressed, elsewhere or incomplete: left empty.
+static void read_metadata(char *d, CardReader::BgInfo &info) {
+    d[511] = 0;
+    uint16_t pos = 10; // file header; then blocks: type, compression, size (32 bit), encoding (16 bit), data, CRC-32
+    if (d[pos] == 0 && d[pos + 2] == 0 && d[pos + 5] == 0) // file metadata, uncompressed, below 256 B
+        pos += 8 + 2 + (uint8_t)d[pos + 4] + 4;
+    if (d[pos] != 3 || d[pos + 2] != 0) return; // printer metadata, uncompressed
+    const char *text = d + pos + 10;
+    const char *f = metadata(text, PSTR("\nfilament_type="));
+    const char *n = metadata(text, PSTR("\ntemperature="));
+    const char *b = metadata(text, PSTR("\nbed_temperature="));
+    if (!f || !n || !b) return;
+    info.nozzle = atoi(n);
+    info.bed = atoi(b);
+    if (info.nozzle < 100 || info.nozzle > 999 || info.bed > 999) return;
+    // several extruders: the first one
+    for (uint8_t i = 0; i < sizeof(info.filament) - 1 && (isalnum(f[i]) || f[i] == '-' || f[i] == '+'); ++i)
+        info.filament[i] = f[i];
+}
+// also times BG_PROBE single-block reads spread over the file, for the time estimate (not if it is in pieces)
+void CardReader::bgcode_info(const char *name, BgInfo &info) {
+    memset(&info, 0, sizeof(info));
     SdBaseFile f;
-    if (!f.open(curDir, name, O_READ)) return 0;
-    const uint32_t n = f.fileSize();
+    if (!f.open(curDir, name, O_READ)) return;
+    info.size = f.fileSize();
+    uint32_t b, e;
+    const bool raw = f.contiguousRange(&b, &e);
     f.close();
-    return n;
+    cache_t *c;
+    if (!raw || !(c = volume.cacheClear())) return; // the SD cache is the buffer: nothing in it afterwards
+    if (!card.readRaw(b, c->data)) return;
+    read_metadata((char *)c->data, info);
+    const uint32_t step = (info.size >> 9) / BG_PROBE;
+    const uint16_t t0 = _millis();
+    for (uint8_t i = 0; i < BG_PROBE; ++i, b += step)
+        if (!card.readRaw(b, c->data)) return;
+    info.read_ms = (uint16_t)_millis() - t0;
+#if BG_DIAG
+    printf_P(PSTR("bgcode: %u reads in %u ms\n"), BG_PROBE, info.read_ms);
+#endif
 }
 uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     while (*name == ' ') ++name;
@@ -546,6 +605,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     bgcode::Stats st;
     bgs.menu = menu;
     bgs.pct = 0xFF;
+    bgs.btn = 0;
     bgs.in_size = in.fileSize();
     uint16_t paint = 0; // the stack guard, and how deep the converter's stack goes, painted from the lent block up
     bgs.stack_bad = false;
@@ -553,7 +613,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
         paint = BG_DIAG ? SP - 16 : bgs.hi + STACK_GUARD; // below the stack pointer, nothing lives
         for (uint8_t *p = (uint8_t *)bgs.hi; p < (uint8_t *)paint; ++p) *p = GUARD_BYTE;
     }
-    uint32_t t0 = _millis();
+    uint32_t t0 = bgs.t0 = _millis();
 #if BG_DIAG
     memset(s_t, 0, sizeof(s_t));
     GPIOR0 = 1;
@@ -566,6 +626,7 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
     uint32_t t1 = _millis();
     if (full && !stack_ok()) r = bgcode::ERR_STACK; // the window may be damaged: the output is not trusted
 
+    if (menu && bgs.btn == 3) r = bgcode::ERR_ABORT;
     bgs.menu = false;
     in.close();
     if (bgs.out_raw && !bgs.card->writeStatus() && r == bgcode::OK) r = bgcode::ERR_WRITE; // blocks went out unconfirmed
