@@ -454,8 +454,8 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   by itself (`xyzcal.cpp`), and the callers in `mesh_bed_calibration.cpp` are compiled out by `NEW_XYZCAL`.
 - **Cost** on the daily build (avr-gcc 15, `FW_SIZE_OPT=1`, release image): the homing and probing code
   takes 832 B flash and 7 B RAM, the power panic part 114 B, and leaving the stock interrupt out gives back
-  4,644 B and 39 B RAM. Together 3,688 B flash less (250,236 B to 246,548 B, 7,404 B free) and 32 B RAM
-  less; deepest stack 749 B instead of 760 B (in the power panic test).
+  4,644 B. Together 3,688 B flash less (249,970 B to 246,282 B, 7,670 B free) and 64 B RAM less (7,029 B
+  to 6,965 B); deepest stack 749 B instead of 760 B (in the power panic test).
 - **Time in interrupts** (cycles counted in the disassembly, 16 per us; the flush measured with Timer1 in
   MK404 over the 202 stops of a `G80` 7x7 with `G28 W`):
   - every X / Y step: at most 4 cycles more (the stall output is read and kept), at most 12 on a stalled step;
