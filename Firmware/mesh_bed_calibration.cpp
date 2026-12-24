@@ -2208,7 +2208,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
 	while (iteration < 3) {
 #endif //NEW_XYZCAL
 
-		SERIAL_ECHOPGM("Iteration: ");
+		SERIAL_XPGM("Iteration: ");
 		MYSERIAL.println(int(iteration + 1));
 		#ifdef SUPPORT_VERBOSITY
 		if (verbosity_level >= 20) {
@@ -2400,7 +2400,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
         if (!retry)
             break;
     }
-        DBG(_n("All 4 calibration points found.\n"));
+        DBG(XSTR("All 4 calibration points found.\n"));
         delay_keep_alive(0); //manage_heater, reset watchdog, manage inactivity
 
 		#ifdef SUPPORT_VERBOSITY
@@ -2431,7 +2431,7 @@ BedSkewOffsetDetectionResultType find_bed_offset_and_skew(int8_t verbosity_level
 		delay_keep_alive(0); //manage_heater, reset watchdog, manage inactivity
 
 		if (result >= 0) {
-            DBG(_n("Calibration success.\n"));
+            DBG(XSTR("Calibration success.\n"));
 			world2machine_update(vec_x, vec_y, cntr);
 
 			// Fearlessly store the calibration values into the eeprom.

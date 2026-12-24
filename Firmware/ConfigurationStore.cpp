@@ -20,7 +20,7 @@ BG_LEND M500_conf cs;
 void Config_PrintSettings(uint8_t level)
 {  // Always have this function, even with EEPROM_SETTINGS disabled, the current values will be shown
 #ifdef TMC2130
-  printf_P(PSTR(
+  printf_P(XSTR(
     "%SSteps per unit:\n%S  M92 X%.2f Y%.2f Z%.2f E%.2f\n"
         "%SUStep resolution: \n%S M350 X%d Y%d Z%d E%d\n"
         "%SSteppers: \n%S X%d Y%d Z%d E%d\n"
@@ -43,7 +43,7 @@ void Config_PrintSettings(uint8_t level)
 		echomagic, echomagic, cs.minimumfeedrate, cs.mintravelfeedrate, cs.min_segment_time_us, cs.max_jerk[X_AXIS], cs.max_jerk[Y_AXIS], cs.max_jerk[Z_AXIS], cs.max_jerk[E_AXIS],
 		echomagic, echomagic, cs.add_homing[X_AXIS], cs.add_homing[Y_AXIS], cs.add_homing[Z_AXIS]
 #else //TMC2130
-	printf_P(PSTR(
+	printf_P(XSTR(
 		"%SSteps per unit:\n%S  M92 X%.2f Y%.2f Z%.2f E%.2f\n"
 		"%SMaximum feedrates (mm/s):\n%S  M203 X%.2f Y%.2f Z%.2f E%.2f\n"
 		"%SMaximum acceleration (mm/s2):\n%S  M201 X%lu Y%lu Z%lu E%lu\n"
@@ -60,18 +60,18 @@ void Config_PrintSettings(uint8_t level)
 #endif //TMC2130
   );
 #ifdef JUNCTION_DEVIATION
-  printf_P(PSTR("%SJunction deviation (mm), 0=jerk:\n%S  M205 J%.3f\n"), echomagic, echomagic, planner_junction_deviation);
+  printf_P(XSTR("%SJunction deviation (mm), 0=jerk:\n%S  M205 J%.3f\n"), echomagic, echomagic, planner_junction_deviation);
 #endif
 #ifdef PIDTEMP
-  printf_P(PSTR("%SPID settings:\n%S   M301 P%.2f I%.2f D%.2f\n"),
+  printf_P(XSTR("%SPID settings:\n%S   M301 P%.2f I%.2f D%.2f\n"),
     echomagic, echomagic, cs.Kp, unscalePID_i(cs.Ki), unscalePID_d(cs.Kd));
 #endif
 #ifdef PIDTEMPBED
-  printf_P(PSTR("%SPID heatbed settings:\n%S   M304 P%.2f I%.2f D%.2f\n"),
+  printf_P(XSTR("%SPID heatbed settings:\n%S   M304 P%.2f I%.2f D%.2f\n"),
     echomagic, echomagic, cs.bedKp, unscalePID_i(cs.bedKi), unscalePID_d(cs.bedKd));
 #endif
 #ifdef FWRETRACT
-  printf_P(PSTR(
+  printf_P(XSTR(
     "%SRetract: S=Length (mm) F:Speed (mm/m) Z: ZLift (mm)\n%S   M207 S%.2f F%.2f Z%.2f\n"
     "%SRecover: S=Extra length (mm) F:Speed (mm/m)\n%S   M208 S%.2f F%.2f\n"
     "%SAuto-Retract: S=0 to disable, 1 to interpret extrude-only moves as retracts or recoveries\n%S   M209 S%d\n"
@@ -81,38 +81,38 @@ void Config_PrintSettings(uint8_t level)
     echomagic, echomagic, (cs.autoretract_enabled ? 1 : 0)
   );
 #if EXTRUDERS > 1
-  printf_P(PSTR("%SMulti-extruder settings:\n%S   Swap retract length (mm):    %.2f\n%S   Swap rec. addl. length (mm): %.2f\n"),
+  printf_P(XSTR("%SMulti-extruder settings:\n%S   Swap retract length (mm):    %.2f\n%S   Swap rec. addl. length (mm): %.2f\n"),
     echomagic, echomagic, retract_length_swap, echomagic, retract_recover_length_swap);
 #endif
   if (cs.volumetric_enabled) {
-    printf_P(PSTR("%SFilament settings:\n%S   M200 D%.2f\n"),
+    printf_P(XSTR("%SFilament settings:\n%S   M200 D%.2f\n"),
       echomagic, echomagic, cs.filament_size[0]);
 #if EXTRUDERS > 1
-    printf_P(PSTR("%S   M200 T1 D%.2f\n"),
+    printf_P(XSTR("%S   M200 T1 D%.2f\n"),
       echomagic, echomagic, cs.filament_size[1]);
 #if EXTRUDERS > 2
-    printf_P(PSTR("%S   M200 T1 D%.2f\n"),
+    printf_P(XSTR("%S   M200 T1 D%.2f\n"),
       echomagic, echomagic, cs.filament_size[2]);
 #endif
 #endif
     } else {
-        printf_P(PSTR("%SFilament settings: Disabled\n"), echomagic);
+        printf_P(XSTR("%SFilament settings: Disabled\n"), echomagic);
     }
 #endif
   if (level >= 10) {
 #ifdef LIN_ADVANCE
-    printf_P(PSTR("%SLinear advance settings:%S   M900 K%.2f\n"),
+    printf_P(XSTR("%SLinear advance settings:%S   M900 K%.2f\n"),
                  echomagic, echomagic, extruder_advance_K);
 #endif //LIN_ADVANCE
   }
     // Arc Interpolation Settings
-    printf_P(PSTR(
+    printf_P(XSTR(
         "%SArc Settings: P:Max length(mm) S:Min length (mm) N:Corrections R:Min segments F:Segments/sec.\n%S  M214 P%.2f S%.2f N%d R%d F%d\n"),
         echomagic, echomagic, cs.mm_per_arc_segment, cs.min_mm_per_arc_segment, cs.n_arc_correction, cs.min_arc_segments, cs.arc_segments_per_sec);
 #ifdef THERMAL_MODEL
     thermal_model_report_settings();
 #endif
-		printf_P(PSTR(
+		printf_P(XSTR(
         "%SStatistics:\n%S  M78 S%lu T%lu\n"),
         echomagic, echomagic, eeprom_read_dword((uint32_t *)EEPROM_FILAMENTUSED), eeprom_read_dword((uint32_t *)EEPROM_TOTALTIME));
 }

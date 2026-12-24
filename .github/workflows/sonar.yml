@@ -48,7 +48,7 @@ jobs:
       run: |
         cmake -S . -B build_sonar -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
-          -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON
+          -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON -DXFLASH_DATA=ON
         # the release firmware's ELF (texts in the external flash): the English build with its texts in the flash
         # does not fit 248K with the .bgcode converter
         ninja -C build_sonar MK3S_lang_base

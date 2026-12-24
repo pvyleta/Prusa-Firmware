@@ -1952,7 +1952,7 @@ void st_fts_ev_report()
   fts_ev_late_steps = 0; fts_ev_late_max[0] = fts_ev_late_max[1] = 0;
   fts_ev_stat[0] = fts_ev_stat[1] = fts_ev_stat[2] = 0;
   CRITICAL_SECTION_END;
-  printf_P(PSTR("Event stepping: late steps %u, shifts %u (resync %u), held ticks %u, latest boundary %u us, resync %u us\n"),
+  printf_P(XSTR("Event stepping: late steps %u, shifts %u (resync %u), held ticks %u, latest boundary %u us, resync %u us\n"),
            late, shifts, rs, held, lb / 2, lr / 2);
 }
 

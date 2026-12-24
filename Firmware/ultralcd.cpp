@@ -6296,7 +6296,7 @@ void lcd_belttest()
 #if defined(FILAMENT_SENSOR) && (FILAMENT_SENSOR_TYPE == FSENSOR_IR_ANALOG)
 // called also from marlin_main.cpp
 void printf_IRSensorAnalogBoardChange(){
-    printf_P(PSTR("Filament sensor board change detected: revision%s\n"), txt_ram(fsensor.getIRVersionText()));
+    printf_P(XSTR("Filament sensor board change detected: revision%s\n"), txt_ram(fsensor.getIRVersionText()));
 }
 
 static bool lcd_selftest_IRsensor(bool bStandalone)
@@ -6307,7 +6307,7 @@ static bool lcd_selftest_IRsensor(bool bStandalone)
     uint16_t volt_IR_int = fsensor.getVoltRaw();
 
     newSensorRevision = (volt_IR_int < fsensor.IRsensor_Hopen_TRESHOLD) ? IR_sensor_analog::SensorRevision::_Rev04 : IR_sensor_analog::SensorRevision::_Old;
-    printf_P(PSTR("Measured filament sensor high level: %4.2fV\n"), Raw2Voltage(volt_IR_int) );
+    printf_P(XSTR("Measured filament sensor high level: %4.2fV\n"), Raw2Voltage(volt_IR_int) );
     if(volt_IR_int < fsensor.IRsensor_Hmin_TRESHOLD){
         if(!bStandalone)
             lcd_selftest_error(TestError::FsensorLevel,"HIGH","");
@@ -6315,7 +6315,7 @@ static bool lcd_selftest_IRsensor(bool bStandalone)
     }
     lcd_show_fullscreen_message_and_wait_P(_TX(MSG_INSERT_FIL));
     volt_IR_int = fsensor.getVoltRaw();
-    printf_P(PSTR("Measured filament sensor low level: %4.2fV\n"), Raw2Voltage(volt_IR_int));
+    printf_P(XSTR("Measured filament sensor low level: %4.2fV\n"), Raw2Voltage(volt_IR_int));
     if(volt_IR_int > (fsensor.IRsensor_Lmax_TRESHOLD)){
         if(!bStandalone)
             lcd_selftest_error(TestError::FsensorLevel,"LOW","");
@@ -6664,7 +6664,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 	st_synchronize();
 
 	uint16_t sg1 = tmc2130_sg_measure_stop();
-	printf_P(PSTR("%c AXIS SG1=%d\n"), 'X'+axis, sg1);
+	printf_P(XSTR("%c AXIS SG1=%d\n"), 'X'+axis, sg1);
 	eeprom_write_word_notify(((uint16_t*)((axis == X_AXIS)?EEPROM_BELTSTATUS_X:EEPROM_BELTSTATUS_Y)), sg1);
 
 	current_position_final = st_get_position_mm(axis);
@@ -6692,7 +6692,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 //end of second measurement, now check for possible errors:
 
 	for(uint_least8_t i = 0; i < 2; i++){ //check if measured axis length corresponds to expected length
-		printf_P(_N("Measured axis length:%.3f\n"), measured_axis_length[i]);
+		printf_P(XSTR("Measured axis length:%.3f\n"), measured_axis_length[i]);
 		if (fabs(measured_axis_length[i] - axis_length) > max_error_mm) {
 			enable_endstops(false);
 
@@ -6708,7 +6708,7 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 		}
 	}
 
-		printf_P(_N("Axis length difference:%.3f\n"), fabs(measured_axis_length[0] - measured_axis_length[1]));
+		printf_P(XSTR("Axis length difference:%.3f\n"), fabs(measured_axis_length[0] - measured_axis_length[1]));
 
 		if (fabs(measured_axis_length[0] - measured_axis_length[1]) > 1) { //check if difference between first and second measurement is low
 			//loose pulleys

@@ -152,8 +152,42 @@ static bool lang_find(uint16_t code)
 
 uint8_t lang_is_loaded(void) { return lang_count != 0; }
 
+#ifdef XFLASH_DATA
+// Serial texts and tables (XSTR(), XD_ATTR in language.h): the .xdata section of exactly this firmware behind
+// the last catalog, with a header like theirs (lang-map.py).
+static uint32_t xd_addr; // where XD_BASE lies in the external flash, 0 = no data
+
+static void xd_find(void)
+{
+	lang_table_header_t header;
+	uint32_t addr;
+	if (pgm_read_dword(_PRI_LANG_SIGNATURE) == 0xffffffff) return; // built without catalogs
+	lang_get_header(255, &header, &addr); // stops behind the last catalog of this firmware
+	if ((header.magic == XD_MAGIC) && (header.signature == pgm_read_dword(_PRI_LANG_SIGNATURE)) && lang_sum_ok(addr, header.size))
+		xd_addr = addr + sizeof(header) - XD_BASE;
+}
+
+uint8_t xd_read(void* d, const void* p, uint8_t n)
+{
+	if (!xd_addr) return 0;
+	XFLASH_SPI_ENTER();
+	xflash_rd_data(xd_addr + (uint16_t)p, (uint8_t*)d, n);
+	return 1;
+}
+
+char xd_rd(const char* p)
+{
+	char c = 0;
+	xd_read(&c, p, 1);
+	return c;
+}
+#endif //XFLASH_DATA
+
 uint8_t lang_init(void)
 {
+#ifdef XFLASH_DATA
+	xd_find();
+#endif
 	const uint8_t lang = eeprom_read_byte((unsigned char*)EEPROM_LANG);
 	if (lang == LANG_ID_PRI) return lang_find(LANG_CODE_EN);
 	if ((lang == LANG_ID_SEC) && lang_find(eeprom_read_word((uint16_t*)EEPROM_LANG_CODE))) return 1;
@@ -179,8 +213,8 @@ uint8_t lang_get_header(uint8_t lang, lang_table_header_t* header, uint32_t* off
 	while (1)
 	{
 		xflash_rd_data(addr, (uint8_t*)header, sizeof(lang_table_header_t));
-		if ((header->magic != LANG_MAGIC) || (header->signature != signature)) return 0; // end, or of another firmware
 		if (offset) *offset = addr;
+		if ((header->magic != LANG_MAGIC) || (header->signature != signature)) return 0; // end, or of another firmware
 		if (lang-- == 0) return 1;
 		addr += header->size;
 	}

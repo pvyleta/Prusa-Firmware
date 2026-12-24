@@ -43,6 +43,7 @@
 #endif
 
 #include "MarlinSerial.h"
+#include "language.h" // XSTR()
 
 #ifndef cbi
 #define cbi(sfr, bit) (_SFR_BYTE(sfr) &= ~_BV(bit))
@@ -70,6 +71,9 @@
 #define SERIAL_PROTOCOLLN(x) (MYSERIAL.println(x))
 #define SERIAL_PROTOCOLLNPGM(x) (serialprintlnPGM(PSTR(x)))
 #define SERIAL_PROTOCOLLNRPGM(x) (serialprintlnPGM((x)))
+// diagnostic texts, stored in the external flash with the build option XFLASH_DATA (XSTR() in language.h)
+#define SERIAL_XPGM(x) (serialprintPGM(XSTR(x)))
+#define SERIAL_XLNPGM(x) (serialprintlnPGM(XSTR(x)))
 
 
 extern const char errormagic[] PROGMEM;

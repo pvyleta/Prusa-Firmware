@@ -77,9 +77,17 @@ option(FTS_HOMING "Homing and probing on the time-sliced stepper too (needs FTS_
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
 # The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
-# avr-libc's float printf: about 1.2 KB less flash. %f can differ from the library in the last decimal.
+# avr-libc's float printf: about 1.3 KB less flash. %f can differ from the library in the last decimal.
 option(PRINTF_SMALL "Small vfprintf() of the firmware instead of avr-libc's float printf" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE FTS_HOMING ACCEL_ADXL345 HOTEND_FAN_FF BGCODE)
+# Diagnostic serial texts (M503, calibration logs...) and rarely read tables are stored in the external flash
+# behind the language catalogs instead of in the firmware image (XSTR(), XD_ATTR in Firmware/language.h).
+# Only in the multi-language builds of printers with external flash; needs PRINTF_SMALL for the formats.
+# Without matching data in the external flash these texts are not printed.
+option(XFLASH_DATA "Diagnostic serial texts and rarely read tables in the external flash" OFF)
+if(XFLASH_DATA AND NOT PRINTF_SMALL)
+  message(FATAL_ERROR "XFLASH_DATA needs PRINTF_SMALL=ON")
+endif()
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE FTS_HOMING ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
   if(${opt})
     add_compile_definitions(${opt})
   endif()
@@ -621,13 +629,15 @@ function(fw_add_variant variant_name)
   # Construct language map
   set(LANG_TMP_DIR lang)
   set(LANG_MAP ${LANG_TMP_DIR}/${variant_name}_lang.map)
+  # serial texts and tables for the external flash (XFLASH_DATA), empty without them: follows the catalogs
+  set(LANG_XDATA ${LANG_TMP_DIR}/${variant_name}_xdata.bin)
 
   add_custom_command(
     OUTPUT ${LANG_MAP}
     COMMAND ${CMAKE_OBJCOPY} -O binary -R .noinit ${FW_LANG_BASE} ${FW_LANG_PATCH}.bin
-    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-map.py ${FW_LANG_BASE} ${FW_LANG_PATCH}.bin > ${LANG_MAP}
+    COMMAND "${Python3_EXECUTABLE}" ${CMAKE_SOURCE_DIR}/lang/lang-map.py --xdata ${LANG_XDATA} ${FW_LANG_BASE} ${FW_LANG_PATCH}.bin > ${LANG_MAP}
     DEPENDS ${FW_LANG_BASE} ${CMAKE_SOURCE_DIR}/lang/lang-map.py
-    BYPRODUCTS ${FW_LANG_PATCH}.bin
+    BYPRODUCTS ${FW_LANG_PATCH}.bin ${LANG_XDATA}
     COMMENT "Generating ${variant_name} language map"
     )
 
@@ -718,8 +728,8 @@ function(fw_add_variant variant_name)
 
     add_custom_command(
       OUTPUT ${LANG_CATBIN}
-      COMMAND ${CMAKE_COMMAND} -E cat ${LANG_BINS} > ${LANG_CATBIN}
-      DEPENDS ${LANG_BINS}
+      COMMAND ${CMAKE_COMMAND} -E cat ${LANG_BINS} ${LANG_XDATA} > ${LANG_CATBIN}
+      DEPENDS ${LANG_BINS} ${LANG_MAP}
       COMMENT "Merging language catalogs"
       )
     #[[

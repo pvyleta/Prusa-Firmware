@@ -9,6 +9,11 @@ LANG_EXT_ALIGN = 16
 # pointers from here on are text in the selected catalog, same value as in Firmware/language.h
 LANG_XVP_BASE = 0xC000
 
+# serial texts and tables that the firmware reads from the external flash (section .xdata, XSTR() and XD_ATTR
+# in Firmware/language.h): address of the section and the magic number of its header behind the catalogs
+XD_BASE = 0x6000
+XD_MAGIC = 0x54414458
+
 def info(msg):
     print(os.path.basename(sys.argv[0]) + ": " + msg)
 
