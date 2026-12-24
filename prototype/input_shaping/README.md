@@ -397,8 +397,9 @@ motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 
 ## Homing and probing on this path (issue 201; first behind the option `FTS_HOMING`)
 
 Blocks planned while the end stops are checked run on the time-sliced path too:
-`G28`, `G80` and the selftest's axis moves. There is no hand-over to the stock interrupt, which is not built. Simulator-tested; on the printer (issue 201) homing, `G80`, a dry
-print, a crash and the selftest so far, not yet power panic or `M45`.
+`G28`, `G80` and the selftest's axis moves. There is no hand-over to the stock interrupt, which is not built. Simulator-tested. On the printer (issue 201) homing, `G80`, a dry
+print, a crash and the selftest passed with the build that still had the option `FTS_HOMING` and the hand-over code; the tree without them
+has not been on the printer yet, and power panic and `M45` have not been tried on either.
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
@@ -475,7 +476,7 @@ print, a crash and the selftest so far, not yet power panic or `M45`.
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
   handler at most 25 ms slower), the 300 mm/s passes, and three `G28` with the reference
-  build's steps in at most 0.3 s more. MK404's motor stalls at
+  build's steps in at most 0.5 s more (0.32 s measured against the stock firmware, 0.13 s against the same build while it could home on the stock interrupt). MK404's motor stalls at
   once at a stop, so this says nothing about how StallGuard behaves on the printer. Since the review of
   issue 254 these run as well, each on the daily build and on the stock firmware with the same result: a power panic 1.8 s into a mid-print
   `G28 X Y` and 7.7 s into a mid-print `G80` (the print recovers and ends where it should), the belt test of

@@ -21,7 +21,8 @@ room for a shaper. The new stepper works in three stages:
 1. A generator turns the planner's moves into the distance each axis covers in each millisecond.
 2. The shaper mixes delayed copies of those per-millisecond distances (3 to 9 taps per axis, depending on
    the shaper). Its cost does not depend on the step rate.
-3. The step interrupts make every step of that millisecond at its exact time.
+3. The step interrupts make every X and Y step of that millisecond at its exact time (Z too; fast E steps
+   a few at a time, up to 0.1 ms early).
 
 No step is gained or lost on the way. Every move uses the new stepper. Homing, probing and
 calibration moves run on it unshaped and undelayed, and stop at the step that sees the end stop.
@@ -32,8 +33,8 @@ With a shaper on both X and Y (and not in silent mode), `G80` moves between the 
 stepper, shaped, at 200 mm/s (capped by `M203`) and 3000 mm/s² (not capped by `M201` X / Y). The shaper
 is expected to leave the frame still when the probe goes down; the simulator does not model the frame,
 so this is not measured yet. On a Z-calibrated printer the `FTS_STEPPER` build also raises Z to the probe
-height during that move instead of before it. Going down to the bed and the measurement itself are the stock code on the
-stock stepper. In the MK404 simulator a 7x7 `G80` on a calibrated printer takes 37.6 s instead of 44.1 s,
+height during that move instead of before it. Going down to the bed and the measurement itself are the stock code; their moves run on the new
+stepper, unshaped. In the MK404 simulator a 7x7 `G80` on a calibrated printer takes 38.5 s instead of 43.9 s,
 with the same mesh and the same probe positions as stock.
 
 ## Acceleration limit
