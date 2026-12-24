@@ -6633,7 +6633,14 @@ static bool lcd_selfcheck_axis_sg(uint8_t axis) {
 
 
 	raise_z_above(MESH_HOME_Z_SEARCH);
+#ifdef TMC2130_SG_THRS_SELFTEST_0_9
+	const uint8_t sg_thr_home = tmc2130_sg_thr_home[axis];
+	if (axis <= Y_AXIS && cs.stepper_type[axis] != STEPPER_DEFAULT) tmc2130_sg_thr_home[axis] = TMC2130_SG_THRS_SELFTEST_0_9;
+#endif
 	tmc2130_home_enter(1 << axis);
+#ifdef TMC2130_SG_THRS_SELFTEST_0_9
+	tmc2130_sg_thr_home[axis] = sg_thr_home; // written to the driver above
+#endif
 
 // first axis length measurement begin
 

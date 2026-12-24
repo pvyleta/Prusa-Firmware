@@ -37,15 +37,23 @@ After a passed selftest (and a restart, the first time) the firmware knows the m
 0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
 is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
 of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier
-or 3 mm later; the motor slips up to about 1 mm at the stop before the driver notices). Otherwise it touches again, up
-to 8 slow touches. A good home takes as long as before. If 5 touches agree with each other but not with the stored
+or 3 mm later, 1.5 mm on 0.9° motors). Otherwise it touches again, up
+to 8 slow touches. A good home takes as long as before. If all 8 touches agree with each other but not with the stored
 phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
 `homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
 
 Measured on an MK3S with 0.9° motors, 21 cold homes per axis. Before, X stalled at three spots and Y at two, 0.08 mm (one
 full motor step) apart, and X was not lined up. With the check, every home ended at the stored phase: X took one slow
 touch each time, Y one in 16 homes, two in 4 and three in 1. The motor slipped two or three periods (0.64 or 0.96 mm) at
-the stop. The carriage position itself was not measured.
+the stop.
+
+That only showed the motor phase, not where the carriage was. On 2026-12-24 the edge of the steel sheet was found with
+the PINDA after each X home (this repeats within 0.04 mm): X landed up to 1.3 mm apart. The 0.9° homing threshold
+reported the stall late; the motor slipped a varying number of periods, which the phase cannot show. The threshold is now
+in the middle of the range where home repeats: -1 on X and -3 on Y (4 before; MK3S variant only). The selftest keeps the
+old one, so its belt status numbers stay comparable. Y's place cannot be measured this way: there the counted position
+of the touches shows the slips. With the new values 40 of 40 X homes landed within 0.03 mm, and all 40 Y homes took one
+touch without the steady two-period slip of before (cold printer). 1.8° motors are unchanged and were not measured.
 
 Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
 

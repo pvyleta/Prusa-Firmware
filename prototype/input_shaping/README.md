@@ -506,7 +506,8 @@ call scripts in `ci/`, which also run locally:
     and by time, on both builds. The list is identical, screen by screen, to the one of the
     firmware before the sort speed-ups (#35, #36);
   - checked X/Y homing (`stock_hchk*`, `daily_hchk*`, issue 206): stalls at different points of the electrical period, one
-    period off and in mid-axis all end at the same home, a changed motor phase is learned;
+    period off and in mid-axis all end at the same home, a changed motor phase is learned; on 0.9 degree motors the homing
+    threshold must be low enough that the motor doesn't end whole periods away from the stop (issue 239);
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);
