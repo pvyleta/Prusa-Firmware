@@ -15,8 +15,9 @@ from one microphone position and compare only within a row. How to measure: [pri
   mirrored direction is taken into account, which suggests they follow the motor type (two motors only).
 - Linearity correction acts on the 4x tone only. Best value 20 with the stock algorithm, 25 with the constant-torque
   variant, same sound; 60 and above is louder than none.
-- Chopper candidates all sounded within 1 to 2 dB. stealthChop on X/Y is quieter at some speeds, louder at others,
-  and switches crash detection off.
+- Chopper candidates all sounded within 1 to 2 dB. stealthChop on X/Y, rescored as heard on 2026-12-24, is quieter
+  on 6 of 7 moves, but it switches crash detection off, so normal mode stays. The rescoring changed no setting.
+- Y at 150 mm/s has a sharp 1875 Hz peak (the 4x motor tone, out of reach of tone cancelling); issue 67.
 - Z: no lost steps and no clicking up to 28 mm/s (cold, empty bed). 12 mm/s was the loudest speed; at 16 the Z
   homing from 100 mm is 10 dB quieter and 1 s shorter. Mesh at Z 12 against 16: same within the repeat error.
 

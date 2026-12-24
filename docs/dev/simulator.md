@@ -56,6 +56,8 @@ here was learned the hard way; add to it when a simulator fools you.
   directory depth after boot. Time stamps in the trace jump at the reset.
 - SD card: a FAT image named `Prusa_MK3S_SDcard.bin` in the run directory (mtools). Writing needs
   `ci/mk404-sd-write.patch`.
+- The run directory keeps `Prusa_MK3S_eeprom.bin`: delete it between manual runs. `G4` sets the status line and
+  restarts menu scrolling.
 - A language switch needs `--bootloader-file stk500boot_v2_mega2560.hex`.
 - A picture of the LCD: run without `-g none` under `xvfb-run -s '-screen 0 1280x1024x24'` and call
   `GLHelper::Snapshot(name)`. `mk404/lcd_shots.py` retakes the menu pictures of the user docs.
