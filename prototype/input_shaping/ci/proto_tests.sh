@@ -291,19 +291,24 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 #     of Klipper's own fit (computed in double), and a sensor that stops sampling ends the sweep
 #     with the axis at rest (prototype/adxl345/host/res_run.sh); a Y shaper
 #     change while printing (M74) waits for Y to pause, with no pause as long as it takes, and has
-#     no effect on the motion, where a plain tap swap loses steps (host/swap_test.c); on the AVR
+#     no effect on the motion, where a plain tap swap loses steps (host/swap_test.c);
+#     the end of a move with FTS_HOMING is waited for up to the longest tap only, and nothing left in the
+#     delay lines comes out with a later, longer shaper (host/drain_test.c); on the AVR
 #     (simavr) a pending change costs the producer at most 10 us a tick more and exc_tick() at most
-#     25 us (avr/bench_exc.c).
+#     25 us, with FTS_HOMING too, where making the change at a start from rest adds at most 150 us (avr/bench_exc.c).
 ex=$(make -s exc_test 2>&1) || fail=1
 ex=$(echo "$ex" | tail -1)
 sw=$(make -s swap_test 2>&1) || fail=1
 sw=$(echo "$sw" | grep -E "^(change|plain|quick|live|FAIL)")
+dr=$(make -s drain_test 2>&1) || fail=1
 bx=$(make -s bench_exc 2>&1) || fail=1
+bh=$(make -s bench_exch 2>&1) || fail=1
+bx=$(echo "$bx"; echo "with FTS_HOMING:"; echo "$bh")
 bx=$(echo "$bx" | grep -v Loaded)
 rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1
 rs=$(echo "$rs" | grep -E '^(sweep|sensor stops|resonance sweep|shaper choice|FAIL)')
-echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"; echo "$bx"
-echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Producer with FTS_EXCITE: $(echo "$bx" | tr '\n' ' ')" >> "$sum"
+echo "== resonance test"; echo "$ex"; echo "$rs"; echo "$sw"; echo "$dr"; echo "$bx"
+echo "" >> "$sum"; echo "Resonance excitation: $ex" >> "$sum"; echo "" >> "$sum"; echo "Resonance sweep: $(echo "$rs" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "Live shaper change: $(echo "$sw" | tr '\n' ' ')" >> "$sum"; echo "" >> "$sum"; echo "End of a move with FTS_HOMING: $(echo "$dr" | tail -1)" >> "$sum"; echo "" >> "$sum"; echo "Producer with FTS_EXCITE: $(echo "$bx" | tr '\n' ' ')" >> "$sum"
 
 # 14. planner square root (Firmware/fast_sqrt.c): host model = correctly rounded sqrtf() for every
 #    mantissa and exponent parity; the AVR code in simavr = avr-libc's sqrt(), bit for bit.

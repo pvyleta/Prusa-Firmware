@@ -132,10 +132,11 @@ ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
         enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
 MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
 # s, G80 7x7 may take this much longer with the probing on the new stepper (FTS_HOMING) than with it on the stock
-# interrupt. MK404: 40.7 s against 37.6 s: every Z move starts about 5 ms later (the producer, the tick planned
-# 1 ms ahead, a first step after a whole step of distance) and follows the exact ramp, which the stock interrupt
-# runs ahead of by a few ms. (55.5 s before Z alone ran without its delay, fts_z_direct().)
-MBL_HOME_EXTRA = 5.0
+# interrupt. MK404: 38.5 s against 37.6 s. The 0.2 mm lifts follow the exact ramp, which the stock interrupt runs
+# ahead of (8 ms each), and every Z move starts about 3 ms later (its first step comes after half a step of distance);
+# the travel gives 33 ms a point back (its end is waited for up to the longest tap of the shaper, not for the whole
+# delay line). Without that and the start from rest at once (ev_produce(), fts_ev_kick()): 40.7 s.
+MBL_HOME_EXTRA = 1.5
 PP_HOME_EXTRA = 25    # ms
 G28_HOME_EXTRA = 0.3  # s, over the three G28 of hc_home.gcode
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dailylang')
@@ -1100,10 +1101,16 @@ def main():
     def z_passes(r):
         # constant speed Z passes of 16000 steps (40 mm at 12 mm/s), in order
         ts, sg = np.asarray(r['Z'][0]), np.asarray(r['Z'][1])
-        # (20 ms: with FTS_HOMING Z alone runs without its delay, and the pass after the combined move
-        # follows it 39 ms later; a first step from rest comes within 5 ms)
+        # (20 ms: a first step from rest comes within 5 ms)
         cut = np.where((np.diff(ts) > 0.02) | (np.diff(sg) != 0))[0]
-        return [ts[x:y] for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))]
+        ps = [ts[x:y] for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))]
+        # With FTS_HOMING the pass after the combined move (7940 steps, the same way) follows it closely (5 ms
+        # between the steps): two moves, split at the longest pause between them.
+        out = []
+        for p in ps:
+            k = int(np.argmax(np.diff(p))) + 1 if len(p) == 7940 + 16000 else 0
+            out += [p[:k], p[k:]] if k else [p]
+        return out
     def z_resid(t, m0):
         # step times against an even spacing plus a 2nd harmonic (16 microsteps): residual rms and
         # max in us, steps more than 20 us off, amplitude of the harmonic in M594's unit for C
@@ -1132,7 +1139,9 @@ def main():
         mix = z_resid(first[0], m0)
         # before issue 69 Z steps went out with the 1 ms tick when close to it: 34 us rms, up to 190 us
         check('harm', '%s: Z steps at their own time' % b,
-              all(o[0] < 3 and o[2] <= 2 for o in off + on) and mix[0] < 4,
+              # (a step can meet the start of a temperature interrupt, every 0.27 s: up to 28 us late, at most
+              # once per interrupt, about 9 in the 11200 steps looked at; how many do depends on the phase)
+              all(o[0] < 3 and o[1] < 40 and o[2] <= 9 for o in off + on) and mix[0] < 4,
               'Z alone %.1f / %.1f us rms (max %.0f / %.0f), with M594 %.1f / %.1f, Z with X and Y at the start %.1f us rms'
               % (off[0][0], off[1][0], off[0][1], off[1][1], on[0][0], on[1][0], mix[0]))
         check('harm', '%s: M594 Z C100 shifts Z steps as asked' % b,

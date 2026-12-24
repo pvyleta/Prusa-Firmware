@@ -438,9 +438,22 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   alone from rest needs none, and with the delay `G80` 7x7 took 55.5 s in MK404 instead of 37.6 s (every Z
   move started a delay late and was waited for 72 ms after its last tick). Such a move now runs undelayed,
   a block that moves another axis then waits for Z to arrive (a stop anyway: Z jerk), and `fts_busy()` looks
-  at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s. What is left: every Z
-  move starts about 5 ms later (producer, the tick planned 1 ms ahead, the first step after a whole step of
-  distance) and follows the exact ramp, which the stock interrupt runs ahead of by a few ms.
+  at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s.
+- **Shorter waits around each move** (`G80` 7x7: 38.5 s in MK404, the same mesh and steps):
+  - A start from rest: the first tick is planned as soon as it is produced and starts 0.3 ms later
+    (`EV_START`), not at the next tick boundary and then 1 ms ahead, and a homing or probing move is taken
+    when it is planned, not at the next tick (`fts_ev_kick()`): about 2 ms per move, 7 moves per point.
+  - The end of a shaped move is waited for up to the longest tap of the shaper (`tap_len`: 35 ms at MZV
+    57 / 40.4 Hz, and the pressure advance window while E is advanced), not for the whole delay line of 64 ms:
+    33 ms per point. This holds for every wait for the motors (`M400`, the end of a travel). What a tap has read may
+    stay in the lines, so a change of the shaper clears them (`make drain_test`).
+  - What is left against the 37.6 s: the 0.2 mm lifts follow the exact ramp, which the stock interrupt runs ahead of
+    (55 instead of 47 ms), and the first step comes after half a step of distance.
+  - Time: at a start from rest the temperature manager and the soft PWM are held off only while the tick is
+    planned (`ev_plan_tick()`), as at every tick boundary. A producer tick with a shaper change pending takes at most 108.5 us
+    (101.4 us without one), the start from rest that makes the change 229.9 us, once per change (simavr,
+    `make bench_exch`); interrupts stay on meanwhile.
+  - Cost: about 0.6 KB flash, 1 B RAM.
 - **Homing and probing moves unshaped** (`BLOCK_FLAG_FTS_DIRECT`, `fts_z_direct(3)`): a block planned while
   homing or probing (`st_fts_block_direct()`: the blocks the stock interrupt ran) moves every axis undelayed and
   unshaped. Shaped, each of the five moves of an X or Y home started about 10 ms late and three of them were

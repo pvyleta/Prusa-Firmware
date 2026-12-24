@@ -1782,6 +1782,8 @@ bool st_fts_block_direct()
 }
 
 bool st_fts_set_homing(bool on) { const bool was = fts_in_homeaxis; fts_in_homeaxis = on; return was; }
+
+void st_fts_kick() { fts_ev_kick(); }
 #else
 bool st_fts_block_allowed()
 {

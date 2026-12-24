@@ -13,6 +13,8 @@ int main(int argc, char **argv)
     avr_init(avr); avr->frequency = 16000000; avr_load_firmware(avr, &f);
     int st = cpu_Running;
     while (st != cpu_Done && st != cpu_Crashed && avr->cycle < 16000000ull * 20) { st = avr_run(avr); if (avr->state == cpu_Sleeping && !avr->sreg[S_I]) break; }
+    // (the last results are written right before the sleep; simavr is done at a sleep with interrupts off)
+    if (avr->state != cpu_Sleeping && avr->state != cpu_Done) { printf("FAIL the benchmark did not end\n"); return 1; }
     // the address of the symbol argv[2], from avr-nm
     char cmd[512]; snprintf(cmd, sizeof(cmd), "avr-nm %s", argv[1]);
     FILE *nm = popen(cmd, "r");
@@ -38,6 +40,12 @@ int main(int argc, char **argv)
     if (avr->data[a + 12] != 1 || avr->data[a + 14] == 0) { printf("FAIL change not made after the stop\n"); fail = 1; }
     if (mxs[2] > mxs[1] + 10 * 16) { printf("FAIL pending change costs more than 10 us a tick\n"); fail = 1; }
     if (ex > 25 * 16) { printf("FAIL exc_tick over 25 us\n"); fail = 1; }
+    // FTS_HOMING: the start from rest that makes a pending change, at most 150 us more
+    const unsigned rc = avr->data[a + 18] | avr->data[a + 19] << 8, r0 = avr->data[a + 20] | avr->data[a + 21] << 8;
+    if (r0) {
+        printf("start from rest: %.1f us, making a pending change %.1f us\n", r0 / 16.0, rc / 16.0);
+        if (rc > r0 + 150 * 16) { printf("FAIL the change at a start costs more than 150 us\n"); fail = 1; }
+    }
     printf("producer cost: %s\n", fail ? "FAILED" : "ok");
     return fail;
 }
