@@ -441,11 +441,22 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s. What is left: every Z
   move starts about 5 ms later (producer, the tick planned 1 ms ahead, the first step after a whole step of
   distance) and follows the exact ramp, which the stock interrupt runs ahead of by a few ms.
-- **Still on the stock interrupt:** a move of X or Y that has to stop on the PINDA (`enable_z_endstop()`,
-  the search for the calibration points of `M45`: the X and Y step interrupts do not look at the PINDA),
-  and the moves of a power panic. Removing the stock stepper (issue 201, part 4) needs both.
-- **Cost** on the daily build (avr-gcc 15, `FW_SIZE_OPT=1`): +832 B flash and +7 B RAM (1,602 B of flash
-  left in the release image), deepest stack 762 B instead of 760 B (profile print).
+- **Power panic:** the retract, the Z lift and the X park of the handler stay on this path, with every axis
+  undelayed and unshaped (`fts_direct_all()`, until the reset that ends the handler). With the shaper delay
+  the handler took 230 ms in MK404 instead of the 151 ms of the stock interrupt; undelayed it takes 168 ms
+  (each move starts a few ms later, as the Z moves above). Whether the capacitors cover that has to be
+  shown on the printer.
+- **No stock interrupt:** with every block on this path the stock stepper interrupt is not built
+  (`FTS_NO_STOCK` in `stepper.cpp`: the interrupt, its trapezoid and end stop code and its state), and
+  Timer1 belongs to this path from `st_init()` on. One thing goes with it: a move of X or Y with
+  `enable_z_endstop()` on would not stop on the PINDA, which the X and Y step interrupts do not look at.
+  Nothing on the MK3S plans such a move: the search for the calibration points of `M45` steps the motors
+  by itself (`xyzcal.cpp`), and the callers in `mesh_bed_calibration.cpp` are compiled out by `NEW_XYZCAL`.
+- **Cost** on the daily build (avr-gcc 15, `FW_SIZE_OPT=1`, release image): the homing and probing code
+  takes about 0.8 KB flash, the power panic part about 0.1 KB, and leaving the stock interrupt out gives
+  back about 4.6 KB (each measured on the tree of its own change, so they do not add up to the byte).
+  Together, measured on one tree, 3,688 B flash less (249,970 B to 246,282 B, 7,670 B free) and 64 B RAM less (7,029 B
+  to 6,965 B); deepest stack 749 B instead of 760 B (in the power panic test).
 - **Time in interrupts** (cycles counted in the disassembly, 16 per us; the flush measured with Timer1 in
   MK404 over the 202 stops of a `G80` 7x7 with `G28 W`):
   - every X / Y step: at most 4 cycles more (the stall output is read and kept), at most 12 on a stalled step;
@@ -459,7 +470,8 @@ Off by default. With it, blocks planned while the end stops are checked run on t
 - **Tests** (`--dhome`, the daily build with `FTS_HOMING`, against `--daily`): all 44 touches and end positions
   of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
-  `G28 Z`, a crash, a power panic and the 300 mm/s passes as on the daily build. MK404's motor stalls at
+  `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
+  handler at most 25 ms slower) and the 300 mm/s passes as on the daily build. MK404's motor stalls at
   once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
   were not run: their homing and Z moves take this path too and are not covered by a test.
 

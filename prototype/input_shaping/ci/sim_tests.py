@@ -135,6 +135,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 # 1 ms ahead, a first step after a whole step of distance) and follows the exact ramp, which the stock interrupt
 # runs ahead of by a few ms. (55.5 s before Z alone ran without its delay, fts_z_direct().)
 MBL_HOME_EXTRA = 5.0
+PP_HOME_EXTRA = 25    # ms
 VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
@@ -202,6 +203,8 @@ RUNS = {
     'dhome_mbl':   ('dhome', 'mbl.gcode', ZCAL + ['EEPROM::Poke(4015,1)', 'EEPROM::Poke(4006,1)', MZV]),
     'dhome_crash': ('dhome', 'crash.txt', DAILY_PRINT),
     'dhome_pp':    ('dhome', 'power_panic.txt', DAILY_PRINT),
+    'dhome_pparc': ('dhome', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'dhome_crarc': ('dhome', 'crash_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
     'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
@@ -694,7 +697,7 @@ def main():
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
     # --- size and static RAM ---
-    heap = {}
+    heap, flash_of = {}, {}
     for b, e in elfs.items():
         out = subprocess.run([tool('size'), '-A', e], capture_output=True, text=True).stdout
         sec = {l.split()[0]: int(l.split()[1]) for l in out.splitlines() if l.startswith('.') and len(l.split()) >= 2}
@@ -712,6 +715,13 @@ def main():
         limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b == 'dhome' else FLASH_LIMIT
         check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
               'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
+        if b == 'dhome':
+            # FTS_HOMING: every block runs on the time-sliced path and the stock interrupt is not built
+            check('size', 'dhome: the stock stepper interrupt is not built',
+                  not re.search(r' __vector_fts_stock$', nm, re.M) and flash < flash_of.get('daily', flash + 1),
+                  'flash %d B, daily %s B' % (flash, flash_of.get('daily', '?')))
+            continue
+        flash_of[b] = flash
         sym, saves = isr_saves(e)
         check('size', '%s: stock stepper interrupt saves <= %d registers' % (b, ISR_SAVES_MAX), saves <= ISR_SAVES_MAX,
               '%s pushes %d' % (sym, saves))
@@ -1296,6 +1306,7 @@ def main():
     # The script starts the trace right after the print reported X60 Y60 E0. The position the
     # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
     # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
+    uvlo_ms = {}
     for n in [n for n in ('stock_pp', 'fts_pp', 'daily_pp', 'dhome_pp') if n in minsp]:
         L = log(n)
         sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
@@ -1321,6 +1332,13 @@ def main():
              [float(v) for v in counts[-1]] == [30.0, 40.0, 0.3, 76.8]
         check('power', '%s: recovered, print finished' % n, ok,
               'final X%s Y%s Z%s E%s' % counts[-1] if counts else 'no position reported')
+        if ue: uvlo_ms[n] = int(ue.group(1))
+    # With FTS_HOMING the retract and the Z lift of the power panic run on the time-sliced path, without
+    # the shaper delay. They may not hold the handler up: it has to finish on the capacitors.
+    if 'daily_pp' in uvlo_ms and 'dhome_pp' in uvlo_ms:
+        check('power', 'FTS_HOMING: the power panic handler takes at most %d ms longer' % PP_HOME_EXTRA,
+              uvlo_ms['dhome_pp'] <= uvlo_ms['daily_pp'] + PP_HOME_EXTRA,
+              'daily %d ms, FTS_HOMING %d ms' % (uvlo_ms['daily_pp'], uvlo_ms['dhome_pp']))
 
     # Power panic on a circle of 0.4 mm moves at 45 mm/s (absolute E, G92 E0 every 4 moves), and
     # a crash there with a power panic during the re-homing that follows (it saves the print as
@@ -1328,7 +1346,7 @@ def main():
     # position in 'M26 S..'), as stock does: not from one that the input shaper had taken already
     # but not stepped (that cuts a chord), nor from one that was finished. The saved E must be in
     # that move's E frame.
-    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'stock_pparck') if n in minsp]:
+    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'dhome_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'dhome_crarc', 'stock_pparck') if n in minsp]:
         L = log(n)
         sd = open(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'), 'rb').read()
         moves, off, pos, ef = {}, 0, None, 0.0  # file offset -> (start XY, end XY, start E, end E)
