@@ -2157,18 +2157,18 @@ static inline void gcode_M960() {
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
 // limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
 // E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting an axis
-// switches it on. Without arguments it only reports. Z only in FTS_EVENT builds.
+// switches it on. Without arguments it only reports.
 // A and C are in 1/1000 of 1/32 electrical period: one step at 8 microsteps (0.9 degree motors),
 // two steps at 16 (stock 1.8 degree motors), so the same values ask for the same correction of
 // the motor's electrical angle at either resolution. The table holds 32 steps: one electrical
 // period at 8 microsteps, half of one at 16, where it can hold the 2nd harmonic (C, D) but not
 // the 1st (A, B), which is then left out with an error message.
-// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: on with FTS_EVENT (Z has C0), off
-// without, with the values measured on the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
+// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: on (Z has C0),
+// with the values measured on the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
 // through the driver directly (tmc2130_goto_step); homeaxis() then puts the table back in line
 // with the motor's electrical angle (fts_hc_resync).
 static bool fts_hc_on;
-// Z too with event stepping (FTS_EVENT), which makes every Z step at its own time (issue 69).
+// Z too: every Z step is made at its own time (issue 69).
 // Z defaults: off (C0). At 12 mm/s C200 D180 R0 was 9.4 dB quieter on the owner's printer (stock Z
 // motors, 16 microsteps), but at 16 mm/s, the Z limit since then, it made no difference and sounded
 // worse by ear. D180 stays the default, so M594 Z C<n> alone gets the measured phase.
@@ -2181,7 +2181,6 @@ static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 
     , { 0, 0, 0, 180 }
 };
 #define FTS_HC_DEF_REV 2 // Y R1
-// On by default only with event stepping: on the 62.5 us grid the rounded shifts made new tones
 #define FTS_HC_DEF_ON true
 
 // MSCNT counts per step as a power of two: 5 at 8 microsteps, 4 at 16; 0 = M594 cannot be used.

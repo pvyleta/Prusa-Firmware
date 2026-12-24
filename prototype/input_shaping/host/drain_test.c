@@ -1,4 +1,4 @@
-// Host test of the wait at the end of a move with FTS_HOMING: fts_busy() counts a delay line up to the
+// Host test of the wait at the end of a move: fts_busy() counts a delay line up to the
 // longest tap in use, not in full, so motion that every tap has read stays in the line. It must never
 // come out again:
 // - each move ends on the exact step and is over within the longest tap, not after FTS_HIST ticks;

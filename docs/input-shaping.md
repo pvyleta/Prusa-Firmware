@@ -21,11 +21,10 @@ room for a shaper. The new stepper works in three stages:
 1. A generator turns the planner's moves into the distance each axis covers in each millisecond.
 2. The shaper mixes delayed copies of those per-millisecond distances (3 to 9 taps per axis, depending on
    the shaper). Its cost does not depend on the step rate.
-3. A step interrupt spreads each millisecond's steps evenly (`FTS_STEPPER`), or makes every step at its
-   exact time (`FTS_EVENT`).
+3. The step interrupts make every step of that millisecond at its exact time.
 
-No step is gained or lost on the way. Print moves use the new stepper; homing, probing and
-calibration always use the stock one. The two hand over only when the motors stand still.
+No step is gained or lost on the way. Every move uses the new stepper. Homing, probing and
+calibration moves run on it unshaped and undelayed, and stop at the step that sees the end stop.
 
 ## Faster mesh bed levelling
 

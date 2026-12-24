@@ -728,8 +728,8 @@ uint8_t fts_produce(void)
     prod_axis(3, h, s, &dir);
     const uint8_t any = gen_d[0] || gen_d[1] || gen_d[2] || gen_d[3];
     s->dir = dir;
-    // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
-    // DDA after FTS_SEG_Q more.
+    // Motion entered now has left the delay lines after FTS_HIST ticks and the queue
+    // after FTS_SEG_Q more.
     // (the segment queue is looked at by fts_busy() itself. A line counts up to its longest tap; while a
     // change of the taps waits, in full, so that the pause it waits for is long enough.) Z alone has left its line after its delay,
     // which is none when it runs undelayed.
@@ -753,8 +753,8 @@ uint8_t fts_produce(void)
 }
 
 // ------------------------------------------------------------------------------------------
-// Stage 4: fixed-rate DDA. The per-event fast path is fts_dda_event() in the header; this is
-// the once-per-tick part.
+// Stage 4: the steps of a tick. The phase of each axis is kept as in a DDA with 16 periods per
+// tick (fts_dda); the times of the steps are worked out once per tick.
 // ------------------------------------------------------------------------------------------
 BG_LEND fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
@@ -1023,7 +1023,7 @@ static inline __attribute__((always_inline)) ev_u24 ev_shl4(uint16_t x)
 // how far back the first step of a tick may lie, in 1/256 count: 1000 counts (500 us)
 #define EV_HC_T1_MIN (1000UL << 8)
 
-// X or Y with the harmonic compensation, one tick: what the DDA (FTS_DDA_AXIS_HC) would do in
+// X or Y with the harmonic compensation, one tick: what a DDA shifted by the table would do in
 // its 16 periods, worked out at once. The phase c carries the bias. Before step k of the tick
 // (k = 1, 2, ...) the phase is c + 16 m - 4096 (k - 1) + S(k - 1), S being the sum of the table
 // steps made so far, which telescopes to a difference of two shifts: g (d[e] - d[e + k - 1])

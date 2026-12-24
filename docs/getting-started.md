@@ -11,9 +11,8 @@ title: Getting started
 | Build | CMake options | For whom |
 |---|---|---|
 | Stock stepper | none | Only 0.9° motors and driver tuning. Closest to stock. |
-| Input shaping | `-DFTS_STEPPER=ON` | Input shaping and pressure advance. Pressure advance and power panic on the new stepper have only run in the simulator so far. |
-| Exact timing | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFW_SIZE_OPT=1` | Adds step timing without the 62.5 µs grid. |
-| Full | `-DFTS_STEPPER=ON -DFTS_EVENT=ON -DFTS_HARMONICS=ON -DFW_SIZE_OPT=2` | Adds `M594` tone cancelling. |
+| Input shaping | `-DFTS_STEPPER=ON` | Input shaping, pressure advance and exact step timing; homing and probing on the new stepper too. Pressure advance and power panic on the new stepper have only run in the simulator so far. |
+| Full | `-DFTS_STEPPER=ON -DFTS_HARMONICS=ON -DFARM_MODE=OFF` | Adds `M594` tone cancelling. |
 
 `ninja -C build MK3S_MULTILANG` builds all languages into `build/build_gen/MK3S/MK3S_MULTILANG.hex`.
 All its texts, English too, come from the printer's external flash,

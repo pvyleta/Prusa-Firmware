@@ -101,35 +101,28 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #include "fts_shapers.h"
 #endif //FTS_STEPPER
 #ifdef FTS_STEPPER
-// With FTS_FINE and FTS_EVENT the DDA event / tick boundary runs with interrupts on, so that the
-// timed steps are not held up by it. Two other interrupts also run with interrupts on and would
-// then hold it up: the temperature manager (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM
-// (Timer2 B). FTS_FINE masks them meanwhile and they come a few microseconds later. With FTS_EVENT
-// the frame of compare B masks them for as long as compare B itself is masked (fts_event_avr.h).
+// The tick boundary runs with interrupts on, so that the timed steps are not held up by it. Two
+// other interrupts also run with interrupts on and would then hold it up: the temperature manager
+// (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM (Timer2 B). The frame of compare B masks
+// them for as long as compare B itself is masked (fts_event_avr.h).
 // Power panic (INT4) is masked during the boundary too: it never returns, so it must not stop the
 // boundary half way through folding the counted steps into the position it saves (nor a Z / E step
-// between its pin and its count). With FTS_EVENT it can still come in while the other two are
-// masked, outside the boundary: st_fts_after_isr_abort() then lets in the soft PWM; the temperature
-// manager stays off until the reset, which is harmless as the handler has switched the heaters off.
+// between its pin and its count). It can still come in while the other two are masked, outside
+// the boundary: st_fts_after_isr_abort() then lets in the soft PWM; the temperature manager stays
+// off until the reset, which is harmless as the handler has switched the heaters off.
 #if !defined(SYSTEM_TIMER_2) || TEMP_TIM != 5
-#error "FTS_FINE and FTS_EVENT expect the temperature manager on Timer5 and the soft PWM on Timer2"
+#error "FTS_STEPPER expects the temperature manager on Timer5 and the soft PWM on Timer2"
 #endif
-#define FTS_IRQ_HOLD() \
-  const uint8_t fts_m5 = TIMSK5, fts_m2 = TIMSK2, fts_int4 = EIMSK & _BV(INT4); \
-  TIMSK5 = fts_m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = fts_m2 & (uint8_t)~_BV(OCIE2B); \
-  EIMSK &= (uint8_t)~_BV(INT4)
-// with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
-#define FTS_IRQ_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
 #endif
 #ifdef FTS_STEPPER
 // Event-driven stepping (fts_event_avr.h): one interrupt per X / Y step at its exact time, Z
 // and E from the tick interrupt. Steps are pin toggles on PC0-PC3, directions on port L.
 #ifndef TMC2130_DEDGE_STEPPING
-#error "FTS_EVENT needs TMC2130 double edge stepping"
+#error "FTS_STEPPER needs TMC2130 double edge stepping"
 #endif
 #if X_STEP_PIN != 37 || Y_STEP_PIN != 36 || Z_STEP_PIN != 35 || E0_STEP_PIN != 34 || \
     X_DIR_PIN != 49 || Y_DIR_PIN != 48 || Z_DIR_PIN != 47 || E0_DIR_PIN != 43
-#error "FTS_EVENT expects the step and direction pins of the Einsy RAMBo"
+#error "FTS_STEPPER expects the step and direction pins of the Einsy RAMBo"
 #endif
 #define EV_STEP_Z 2 // PC2
 #define EV_STEP_E 3 // PC3
@@ -147,7 +140,7 @@ static void st_fts_ev_after_produce();
 // interrupt's (stepper_check_endstops()), made by the step that would run into the stop: see
 // st_fts_xy_endstop_hit(), st_fts_z_endstop() and EV_ENDSTOPS in fts_event_avr.h.
 #if !defined(TMC2130) || !defined(TMC2130_SG_HOMING)
-#error "FTS_HOMING expects the Einsy RAMBo: X and Y home on the TMC2130 stall outputs"
+#error "FTS_STEPPER expects the Einsy RAMBo: X and Y home on the TMC2130 stall outputs"
 #endif
 #define EV_ENDSTOPS
 static void st_fts_xy_endstop_hit(uint8_t axis);
@@ -160,7 +153,7 @@ static void st_fts_tick_hook();
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
 // the X and Y step interrupts latch the stall outputs in between (PINK bits, low active)
 #if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
-#error "FTS_EVENT expects the TMC2130 stall outputs of the Einsy RAMBo"
+#error "FTS_STEPPER expects the TMC2130 stall outputs of the Einsy RAMBo"
 #endif
 #define EV_STALL_X 2 // PK2
 #define EV_STALL_Y 7 // PK7
@@ -429,7 +422,7 @@ static void st_fts_tick_hook()
   }
   tmc2130_st_isr();
 }
-#endif //FTS_HOMING
+#endif //FTS_STEPPER
 
 void invert_z_endstop(bool endstop_invert)
 {
@@ -1150,7 +1143,7 @@ FORCE_INLINE void isr() {
 
   //WRITE_NC(LOGIC_ANALYZER_CH0, false);
 }
-#endif //!FTS_NO_STOCK
+#endif //!FTS_STEPPER
 
 #ifdef LA_STOCK
 // Timer interrupt for E. e_steps is set in the main routine.
@@ -1793,8 +1786,8 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
   b->busy = true;
   current_block = b;
 
-  // Interrupts go off here only for short pieces (at most 3 us), so that a timed step of
-  // FTS_FINE is not held up (issue 71). fts_busy() and fts_gen_position change only in this
+  // Interrupts go off here only for short pieces (at most 3 us), so that a timed step
+  // is not held up (issue 71). fts_busy() and fts_gen_position change only in this
   // interrupt and in fts_flush(); a power panic that runs fts_flush() from here does not return.
   const bool from_rest = !fts_busy();
   if (from_rest) {

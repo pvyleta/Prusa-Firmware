@@ -129,7 +129,7 @@ def paths(name):
     if name == 'fast':       # high speed travel style moves, 300 mm/s = 30 kHz
         m += [(200, 0, 0, 0, 300), (0, 200, 0, 0, 300), (200, 200, 0, 0, 300), (0, 0, 0, 0, 300)]
         return m, 4000
-    if name == 'diag':       # worst case for FTS_FINE: X and Y both just under 16 kHz, with extrusion
+    if name == 'diag':       # X and Y both just under 16 kHz, with extrusion
         m += [(150, 150, 0, 6, 219), (0, 0, 0, 12, 219), (150, 150, 0, 18, 219), (0, 0, 0, 24, 219)]
         return m, 4000
     if name == 'diagmax':    # worst case named for event stepping: X and Y both at the MK3S limit

@@ -16,7 +16,7 @@ static void tick_boundary(void) { fts_ev_out_t o; fts_event_boundary(&o); }
 // 0: sweep (no shaper, excitation), 1: MZV 50/40 with the excitation as motion, 2: the same
 // with a change to 35 Hz pending; max and mean cycles of one fts_produce() that made a tick
 volatile uint16_t bench[11]; // [6]: fts_set_taps_live, [7]: ticks from the stop to the swap, [8]: exc_tick() max,
-// FTS_HOMING: the first tick from rest, [9]: with a change pending (cleared lines, swap), [10]: without
+// the first tick from rest, [9]: with a change pending (cleared lines, swap), [10]: without
 
 static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
 {

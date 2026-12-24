@@ -4,7 +4,8 @@
 // Pipeline:
 //   planner blocks -> [generator: exact step counts per 1 ms tick, per axis]
 //                  -> [delay lines + FIR taps = input shaper]
-//                  -> [segment queue] -> [fixed-rate DDA step ISR, 16 events per tick]
+//                  -> [segment queue] -> [per tick and axis: the times of its steps]
+//                  -> [step interrupts, every step at its time (fts_event_avr.h)]
 //
 // The core is plain C and compiles unchanged for the host (tests) and for AVR.
 //
@@ -112,7 +113,7 @@ uint8_t fts_set_taps_live(const fts_taps_t t[FTS_NUM_AXIS]);
 // Producer: computes one tick and queues it. Returns 0 if the queue is full or there is
 // nothing to do. Runs with interrupts enabled, below the step ISR.
 uint8_t fts_produce(void);
-// Event-driven stepping (experimental, build option FTS_EVENT): no fixed-rate DDA. Once per
+// Event-driven stepping: no fixed-rate DDA. Once per
 // tick, for each axis, the steps of that tick: n steps, the first t1 after the tick start, then
 // every dt. Times in 1/256 of a timer count (0.5 us / 256). The speed is constant inside a tick,
 // so the steps are evenly spaced; the phase carries over exactly as in the DDA.
@@ -187,7 +188,7 @@ extern int32_t fts_gen_position[FTS_NUM_AXIS];
 // Stop the generator where it is and let the pipeline run empty. Unlike fts_flush() the
 // motors end exactly at fts_gen_position, at the cost of the pipeline delay.
 void    fts_freeze(uint8_t on);
-// Z without its delay (build option FTS_HOMING). Z is delayed to the centre of the X / Y shapers so
+// Z without its delay. Z is delayed to the centre of the X / Y shapers so
 // that it keeps its place in a move with X, Y or E. A move of Z alone from rest (homing, the probing
 // of G80) needs no delay: with it every such move starts that much later, and its end is waited for
 // longer still. Switch only while fts_busy() is 0; while it is on, a block that moves another axis
@@ -249,8 +250,8 @@ void fts_hc_set(uint8_t axis, const int8_t *d);
 // over, for one axis per tick, so its time with interrupts off stays bounded.
 void fts_hc_gate(uint8_t axis, uint16_t from, uint16_t full, uint16_t max);
 extern int8_t fts_hc_gain[FTS_HC_AXES];
-// Steps made outside the DDA (the stock interrupt) move fts_hc_idx only. Before the DDA runs
-// again from standstill, this puts the sub-step phase of X and Y back in line with the index.
+// Steps made outside this stepper (through the driver, when homing ends) move fts_hc_idx only.
+// Before it runs again from standstill, this puts the sub-step phase of X and Y back in line with the index.
 // Call with interrupts disabled and an empty pipeline.
 void fts_hc_rest(void);
 void fts_hc_move_idx(uint8_t a, int8_t d);

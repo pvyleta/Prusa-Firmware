@@ -1,4 +1,4 @@
-// Event-driven stepping for the time-sliced stepper (build option FTS_EVENT, experimental):
+// Event-driven stepping for the time-sliced stepper (build option FTS_STEPPER):
 // every step of every axis at its exact time, no fixed-rate DDA ("interrupt to interrupt").
 //
 // Once per 1 ms tick, compare B turns the next segment into, per axis, n steps: the first t1
@@ -80,7 +80,7 @@ void fts_ev_start(void);            // fresh start, the timer runs free (interru
 void fts_ev_resync(void);           // after the step interrupts were masked (interrupts off)
 #ifdef EV_ENDSTOPS
 void fts_ev_kick(void);             // a block waits and nothing moves: take it now, not at the next tick
-// A move that ends at an end stop (FTS_HOMING). The step that sees it stops X, Y and Z at once, with
+// A move that ends at an end stop. The step that sees it stops X, Y and Z at once, with
 // interrupts off: the steps left in the ticks of X and Y are set aside (ev_cut), their interrupts and
 // Z take nothing more, no tick is planned (ev_stop). E runs out what it has queued (a few steps at
 // most; such moves do not extrude). What is dropped is counted back into the position at the next

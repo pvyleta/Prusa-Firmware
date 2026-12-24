@@ -1,4 +1,4 @@
-; Z tone cancelling test (issue 69) for FTS_EVENT + FTS_HARMONICS builds (M594 Z). About 2 minutes.
+; Z tone cancelling test (issue 69) for FTS_STEPPER + FTS_HARMONICS builds (M594 Z). About 2 minutes.
 ; Z moves 20 -> 60 -> 20 mm in each pass. Bed must be empty. Record sound from the start.
 ; Each pass is announced on the LCD (M117) and on serial (M118). 3 s of silence between passes.
 ; Order per speed: M594 off, then M594 Z C100 with

@@ -24,10 +24,8 @@
 #include "planner.h"
 
 #ifdef FTS_STEPPER
-// Time-sliced stepper with input shaping (fts_core.h). Print moves run on it, homing and
-// probing stay on the stock interrupt (with the build option FTS_HOMING they run on it too, and the
-// stock interrupt is not built). Timer1 then has two users, so enabling and disabling
-// "the stepper interrupt" depends on which of them is active.
+// Time-sliced stepper with input shaping (fts_core.h). Every move runs on it, homing and probing
+// too; the stock stepper interrupt is not built. It uses all three compare interrupts of Timer1.
 void st_isr_enable();
 void st_isr_disable();
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  st_isr_enable()

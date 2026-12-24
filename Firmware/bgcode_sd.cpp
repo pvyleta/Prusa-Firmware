@@ -86,7 +86,7 @@ static State bgs;
 static uint32_t s_t[5]; // POC profile: ms in input reads, temp writes, back-reference reads, (unused), output
 // GPIOR0 tags the code running for MK404's cycle profile (prototype/bgcode/mk404-prof.patch):
 // 1 decoder, 2 input reads, 3 temp writes, 4 back-reference reads, 6 output, 7 keepalive.
-// Only in builds without FTS_EVENT, whose interrupts use GPIOR0 as a save slot.
+// Only in builds without FTS_STEPPER, whose interrupts use GPIOR0 as a save slot.
 struct Tm {
     uint8_t k, tag;
     uint32_t t0;

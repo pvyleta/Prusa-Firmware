@@ -66,7 +66,7 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 # configurations that only fit with the texts in the external flash (*_MULTILANG, always held to 248K).
 option(SIM_ENGLISH_256K "Simulator only, never flash it: *_ENGLISH may use the bootloader's 8K" OFF)
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
-option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
+option(FTS_EV_INLINE "Inline step time maths in the FTS_STEPPER hot paths (faster, about 1.2 KB more flash)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
