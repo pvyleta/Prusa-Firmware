@@ -552,9 +552,11 @@ uint8_t CardReader::bgcode_convert(const char *name, bool menu, char *gco) {
             bgs.out_end = e + 1;
             bgs.out_bytes = 0;
             bgs.out_raw = true;
-        } else if (!out.isOpen() && !out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) {
+        } else if (out.isOpen() ? !out.truncate(0) // it has its full size already: the text may be shorter
+                                : !out.open(curDir, wname, O_CREAT | O_WRITE | O_TRUNC)) {
             SERIAL_ECHOLNPGM("bgcode: create failed");
             in.close();
+            if (out.isOpen()) out.remove();
             tmp.remove();
             return bgcode::ERR_SPACE;
         }

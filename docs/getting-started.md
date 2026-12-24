@@ -21,7 +21,7 @@ which PrusaSlicer's firmware updater writes along with the firmware. The printer
 that they belong to exactly this firmware. If it shows "No matching texts in external flash" (for example after
 writing only the main chip with a hardware programmer), flash the MULTILANG file with PrusaSlicer, or use the
 ENGLISH file. Until then nearly all texts are missing. The language that was set before stays set after an
-update. The printer asks for the language only if it is not in the new firmware, or
+update. The printer asks for the language only if it is not in the new firmware or damaged there, or
 after the first update from a firmware that did not store it.
 Details and what does not combine: [Build options and combinations](build-options.md).
 
