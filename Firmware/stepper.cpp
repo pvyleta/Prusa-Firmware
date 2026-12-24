@@ -171,9 +171,26 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define FTS_EVENT_HOLD() const uint8_t fts_int4 = EIMSK & _BV(INT4); EIMSK &= (uint8_t)~_BV(INT4)
 #define FTS_EVENT_RELEASE() EIMSK |= fts_int4
 static void st_fts_ev_after_produce();
+#ifdef FTS_HOMING
+// Homing and probing on this path (issue 201): a move that ends at an end stop. The checks are the stock
+// interrupt's (stepper_check_endstops()), made by the step that would run into the stop: see
+// st_fts_xy_endstop_hit(), st_fts_z_endstop() and EV_ENDSTOPS in fts_event_avr.h.
+#if !defined(TMC2130) || !defined(TMC2130_SG_HOMING)
+#error "FTS_HOMING expects the Einsy RAMBo: X and Y home on the TMC2130 stall outputs"
+#endif
+#define EV_ENDSTOPS
+static void st_fts_xy_endstop_hit(uint8_t axis);
+static bool st_fts_z_endstop(bool neg);
+static void st_fts_tick_hook();
+#define EV_XY_ENDSTOP_HIT(axis) st_fts_xy_endstop_hit(axis)
+#define EV_Z_ENDSTOP(neg) st_fts_z_endstop(neg)
+#define FTS_EVENT_TICK_HOOK() st_fts_tick_hook()
+#endif
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
+#ifndef FTS_HOMING
 #define FTS_EVENT_TICK_HOOK() tmc2130_st_isr()
+#endif
 // the X and Y step interrupts latch the stall outputs in between (PINK bits, low active)
 #if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
 #error "FTS_EVENT expects the TMC2130 stall outputs of the Einsy RAMBo"
@@ -189,6 +206,9 @@ static void st_fts_ev_after_produce();
 #define FTS_EVENT_SHARED_COMPA
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
+#endif
+#if defined(FTS_HOMING) && !(defined(FTS_STEPPER) && defined(FTS_EVENT))
+#error "FTS_HOMING needs FTS_STEPPER with FTS_EVENT"
 #endif
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 // The stock interrupt keeps the electrical index of the harmonic compensation in step.
@@ -373,22 +393,94 @@ CRITICAL_SECTION_END;
   return hit;
 }
 
+#ifdef FTS_HOMING
+static uint8_t fts_z_stop_last; // what st_fts_z_endstop() read before the last Z step
+#endif
+
 bool enable_endstops(bool check)
 {
   bool old = check_endstops;
+#ifdef FTS_HOMING
+  // The step interrupts of the time-sliced path read these. Switched on: the two samples in a row
+  // that a stop takes start anew.
+  CRITICAL_SECTION_START;
+  if (check && !old) { ev_pink[0] = ev_pink[1] = 0xff; fts_z_stop_last = 0; }
+  ev_arm_xy = check;
   check_endstops = check;
+  CRITICAL_SECTION_END;
+#else
+  check_endstops = check;
+#endif
   return old;
 }
 
 bool enable_z_endstop(bool check)
 {
 	bool old = check_z_endstop;
+#ifdef FTS_HOMING
+	// (the Z steps of the time-sliced path read these with interrupts off)
+	{
+		CRITICAL_SECTION_START;
+		if (check && !old) fts_z_stop_last = 0;
+		check_z_endstop = check;
+		CRITICAL_SECTION_END;
+	}
+#else
 	check_z_endstop = check;
+#endif
 CRITICAL_SECTION_START;
 	endstop_hit &= ~_BV(Z_AXIS);
 CRITICAL_SECTION_END;
 	return old;
 }
+
+#ifdef FTS_HOMING
+// X or Y of the time-sliced path stalled on two steps in a row with the end stops checked
+// (stepper_check_endstops(): both directions of X and Y stop on the stall output). From its step
+// interrupt, interrupts off; the motors are stopped right after (ev_halt).
+static void st_fts_xy_endstop_hit(uint8_t axis)
+{
+  endstop_hit |= _BV(axis);
+}
+
+// Before every Z step of the time-sliced path, interrupts off: true when this is the second sample in
+// a row that shows a stop. The conditions are those of stepper_check_endstops() for a block that
+// moves Z, with its two samples: one for the PINDA (going down, or either way while the Z end stop is
+// checked "no matter what"), one for the stall output going up.
+static bool st_fts_z_endstop(bool neg)
+{
+  if (!check_endstops && !check_z_endstop) return false;
+  bool stall = !READ(Z_TMC2130_DIAG);
+#ifdef TMC2130_STEALTH_Z
+  if ((tmc2130_mode == TMC2130_MODE_SILENT) && !(tmc2130_sg_homing_axes_mask & 0x04)) stall = false;
+#endif //TMC2130_STEALTH_Z
+  uint8_t now = 0;
+  if (check_z_endstop || neg) {
+    if ((READ(Z_MIN_PIN) != Z_MIN_ENDSTOP_INVERTING) || stall) now = 1;
+  } else if (stall) now = 2;
+  const uint8_t hit = now & fts_z_stop_last;
+  fts_z_stop_last = now;
+  if (!hit) return false;
+  endstop_hit |= _BV(Z_AXIS);
+  return true;
+}
+
+// Once per tick, outside the producer (where a crash may stop the print too).
+static void st_fts_tick_hook()
+{
+  if (ev_stop) {
+    // An end stop stopped the motors. The rest of that move goes here: the steps planned but not
+    // made come off the position, the pipeline is emptied and the block it was working on is dropped,
+    // as the stock interrupt ends the block it is stepping. (A block that the generator has started
+    // after the one that hit the stop is dropped with it; homing and probing wait for each move.)
+    cli();
+    fts_ev_flush();
+    sei();
+    fts_flush();
+  }
+  tmc2130_st_isr();
+}
+#endif //FTS_HOMING
 
 void invert_z_endstop(bool endstop_invert)
 {
@@ -1648,6 +1740,15 @@ void st_isr_enable()
 
 static bool fts_mbl_travel; // G80 is planning a travel move between two probe points
 
+#ifdef FTS_HOMING
+bool st_fts_block_allowed(bool xy)
+{
+  // Homing and probing run on this path too. Left to the stock interrupt: a move of X or Y that has to
+  // stop on the PINDA (the search for the calibration points of M45), which the X and Y step
+  // interrupts do not look at, and the moves of a power panic (fts_on).
+  return fts_on && !(check_z_endstop && xy);
+}
+#else
 bool st_fts_block_allowed()
 {
   // Moves that have to stop on an endstop or on the PINDA need the stock interrupt, which
@@ -1655,6 +1756,7 @@ bool st_fts_block_allowed()
   // between two probe points (no endstop is checked then).
   return fts_on && !check_endstops && !check_z_endstop && !homing_flag && (!mesh_bed_leveling_flag || fts_mbl_travel);
 }
+#endif
 
 void st_fts_set_mbl_travel(bool on) { fts_mbl_travel = on; }
 
@@ -1690,7 +1792,12 @@ bool st_fts_busy()
 #ifdef FTS_EVENT
   if (fts_mode) {
     CRITICAL_SECTION_START;
+#ifdef FTS_HOMING
+    // (a stop at an end stop is over once the rest of its move has been dropped)
+    const bool b = fts_busy() || !fts_ev_idle() || ev_stop;
+#else
     const bool b = fts_busy() || !fts_ev_idle();
+#endif
     CRITICAL_SECTION_END;
     return b;
   }
@@ -1835,12 +1942,24 @@ static void st_fts_ev_after_produce()
 extern "C" const fts_block_t *fts_hook_next_block(void)
 {
   if (block_buffer_head == block_buffer_tail) return NULL;
+#ifdef FTS_HOMING
+  if (ev_stop) return NULL; // stopped at an end stop: no new block before the old move has been dropped
+#endif
   block_t *b = &block_buffer[block_buffer_tail];
   if (!(b->flag & BLOCK_FLAG_FTS)) {
     // Not ours. The stock interrupt takes over once the pipeline has run empty.
     fts_to_stock = 1;
     return NULL;
   }
+#ifdef FTS_HOMING
+  {
+    // A move of Z alone from rest runs without Z's delay (fts_z_direct()). A block that moves another
+    // axis then starts once Z has arrived: such a junction is a stop anyway (Z jerk).
+    const bool z_only = !(b->steps[X_AXIS].wide | b->steps[Y_AXIS].wide | b->steps[E_AXIS].wide);
+    if (!fts_busy()) fts_z_direct(z_only);
+    else if (fts_z_is_direct() && !z_only) return NULL;
+  }
+#endif
   fts_to_stock = 0;
   b->busy = true;
   current_block = b;
