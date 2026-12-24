@@ -295,13 +295,15 @@ echo "" >> "$sum"; echo "ADXL345 driver: $(echo "$ax" | tail -2 | tr '\n' ' ')" 
 #     the end of a move with FTS_HOMING is waited for up to the longest tap only, and nothing left in the
 #     delay lines comes out with a later, longer shaper (host/drain_test.c); on the AVR
 #     (simavr) a pending change costs the producer at most 10 us a tick more and exc_tick() at most
-#     25 us (avr/bench_exc.c).
+#     25 us, with FTS_HOMING too, where making the change at a start from rest adds at most 150 us (avr/bench_exc.c).
 ex=$(make -s exc_test 2>&1) || fail=1
 ex=$(echo "$ex" | tail -1)
 sw=$(make -s swap_test 2>&1) || fail=1
 sw=$(echo "$sw" | grep -E "^(change|plain|quick|live|FAIL)")
 dr=$(make -s drain_test 2>&1) || fail=1
 bx=$(make -s bench_exc 2>&1) || fail=1
+bh=$(make -s bench_exch 2>&1) || fail=1
+bx=$(echo "$bx"; echo "with FTS_HOMING:"; echo "$bh")
 bx=$(echo "$bx" | grep -v Loaded)
 rs=$(../adxl345/host/res_run.sh 2>&1) || fail=1
 rs=$(echo "$rs" | grep -E '^(sweep|sensor stops|resonance sweep|shaper choice|FAIL)')

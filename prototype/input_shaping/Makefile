@@ -66,6 +66,11 @@ out/bench_run: avr/bench_run.c
 	$(CC) $(CFLAGS) -o $@ avr/bench_run.c -lsimavr -lelf
 bench_exc: out/bench_exc.elf out/bench_run
 	./out/bench_run out/bench_exc.elf bench
+# the same with FTS_HOMING, and a start from rest with a change pending
+out/bench_exch.elf: avr/bench_exc.c out/bench_taps.h $(FW)/fts_core.c $(FW)/fts_core.h
+	avr-gcc -DFTS_STANDALONE -DFTS_EXCITE -DFTS_HOMING -I$(FW) -Iout -mmcu=atmega2560 -DF_CPU=16000000UL -Os -std=gnu11 -o $@ avr/bench_exc.c
+bench_exch: out/bench_exch.elf out/bench_run
+	./out/bench_run out/bench_exch.elf bench
 # Firmware/fast_sqrt.c: host model against sqrtf(), AVR code in simavr against avr-libc's sqrt()
 out/fast_sqrt_model: host/fast_sqrt_model.c $(FW)/fast_sqrt_tab.h
 	@mkdir -p out
@@ -103,4 +108,4 @@ out/stock_%.elf: out/blocks_%.h avr/stock_ref/main.cpp avr/stock_ref/Marlin.h av
 
 report: out/sim_ring
 	python3 host/report.py
-.PHONY: all clean report hc_test evhc_test exc_test swap_test drain_test bench_exc
+.PHONY: all clean report hc_test evhc_test exc_test swap_test drain_test bench_exc bench_exch

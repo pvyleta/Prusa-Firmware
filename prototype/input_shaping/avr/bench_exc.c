@@ -15,7 +15,8 @@ void fts_hook_step(uint8_t axis) { (void)axis; }
 
 // 0: sweep (no shaper, excitation), 1: MZV 50/40 with the excitation as motion, 2: the same
 // with a change to 35 Hz pending; max and mean cycles of one fts_produce() that made a tick
-volatile uint16_t bench[9]; // [6]: fts_set_taps_live, [7]: ticks from the stop to the swap, [8]: exc_tick() max
+volatile uint16_t bench[11]; // [6]: fts_set_taps_live, [7]: ticks from the stop to the swap, [8]: exc_tick() max,
+// FTS_HOMING: the first tick from rest, [9]: with a change pending (cleared lines, swap), [10]: without
 
 static void measure(uint8_t slot, uint16_t ticks, uint16_t swap_at)
 {
@@ -55,5 +56,15 @@ int main(void)
     fts_excite(1, 30 * 65.536 + 24, 0);
     for (uint16_t i = 1; i < 1000 && swap_any; ++i) { fts_produce(); fts_tick_boundary(); bench[7] = i; }
     if (swap_any || memcmp(&taps[1], &taps35[1], sizeof(taps[1]))) bench[7] = 0;
+#ifdef FTS_HOMING
+    for (uint8_t k = 0; k < 2; ++k) {
+        fts_flush();
+        fts_set_taps(taps40);
+        if (!k) fts_set_taps_live(taps35);
+        fts_excite(1, 30 * 65.536 + 24, 2000);
+        TCNT1 = 0; fts_produce(); bench[9 + k] = TCNT1;
+        if (swap_any) bench[9] = 0xFFFF; // not made at the start from rest
+    }
+#endif
     cli(); sleep_cpu();
 }

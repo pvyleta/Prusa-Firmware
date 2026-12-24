@@ -878,6 +878,12 @@ EV_INLINE void ev_let_in(uint8_t m5, uint8_t m2)
     sei();
 }
 
+// and holds them off again
+#define EV_HOLD_OFF(m5, m2) do { \
+    TIMSK1 &= (uint8_t)~_BV(OCIE1B); \
+    TIMSK5 = (m5) & (uint8_t)~_BV(OCIE5A); TIMSK2 = (m2) & (uint8_t)~_BV(OCIE2B); \
+} while (0)
+
 // The producer, below everything else: compare B is let in again meanwhile (the next tick
 // boundaries, Z and E steps), and masked again before this returns.
 static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
@@ -887,18 +893,22 @@ static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
     // A start from rest (homing and probing: hundreds of them in a G80): the first tick is planned
     // right here, as soon as it is produced, to start EV_START later, not at the next tick boundary and
     // then EV_AHEAD later. The time line moves with it: the next boundary is due when this tick starts.
-    // Compare B stays masked until then (nothing is stepping).
+    // The others are held off only while it is planned, as at every tick boundary. (A boundary that came
+    // between may have planned it already: then the time line stays.)
     uint8_t rest = !fts_busy() && fts_ev_idle();
-    if (!rest) ev_let_in(m5, m2);
+    ev_let_in(m5, m2);
     while (fts_produce()) {
         if (!rest) continue;
         rest = 0;
-        ev_tick = ev_now() + (uint16_t)(EV_START - EV_AHEAD);
+        cli();
+        if (!fts_ev_idle()) { sei(); continue; }
+        EV_HOLD_OFF(m5, m2);
+        ev_tick = TCNT1 + (uint16_t)(EV_START - EV_AHEAD);
+        sei();
         ev_plan_tick();
         ev_tick += FTS_TICK_COUNTS;
         cli();
         OCR1B = ev_tick;
-        sei();
         ev_let_in(m5, m2);
     }
 #else
@@ -906,8 +916,7 @@ static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
     while (fts_produce()) {}
 #endif
     cli();
-    TIMSK1 &= (uint8_t)~_BV(OCIE1B);
-    TIMSK5 = m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = m2 & (uint8_t)~_BV(OCIE2B);
+    EV_HOLD_OFF(m5, m2);
     ev_producing = 0;
     FTS_EVENT_AFTER_PRODUCE();
     sei();

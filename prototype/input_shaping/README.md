@@ -449,7 +449,11 @@ Off by default. With it, blocks planned while the end stops are checked run on t
     stay in the lines, so a change of the shaper clears them (`make drain_test`).
   - What is left against the 37.6 s: the 0.2 mm lifts follow the exact ramp, which the stock interrupt runs ahead of
     (55 instead of 47 ms), and the first step comes after half a step of distance.
-  - Cost: 530 B flash, 1 B RAM.
+  - Time: at a start from rest the temperature manager and the soft PWM are held off only while the tick is
+    planned (`ev_plan_tick()`), as at every tick boundary. A producer tick with a shaper change pending takes at most 108.5 us
+    (101.4 us without one), the start from rest that makes the change 229.9 us, once per change (simavr,
+    `make bench_exch`); interrupts stay on meanwhile.
+  - Cost: about 0.6 KB flash, 1 B RAM.
 - **Homing and probing moves unshaped** (`BLOCK_FLAG_FTS_DIRECT`, `fts_z_direct(3)`): a block planned while
   homing or probing (`st_fts_block_direct()`: the blocks the stock interrupt ran) moves every axis undelayed and
   unshaped. Shaped, each of the five moves of an X or Y home started about 10 ms late and three of them were

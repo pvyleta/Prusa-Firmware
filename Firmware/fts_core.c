@@ -709,12 +709,12 @@ static __attribute__((noinline)) void swap_poll(void)
         if (quiet[a] >= swap_end[a]) { // nothing either tap set reads: a plain swap
             taps[a] = taps_new[a];
             swap_pend[a] = 0;
+#ifdef FTS_HOMING
+            tap_len_set();
+#endif
         } else any = 1;
     }
     swap_any = any;
-#ifdef FTS_HOMING
-    tap_len_set();
-#endif
 }
 #endif
 

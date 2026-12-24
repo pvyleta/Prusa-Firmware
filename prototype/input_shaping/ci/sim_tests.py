@@ -1139,7 +1139,9 @@ def main():
         mix = z_resid(first[0], m0)
         # before issue 69 Z steps went out with the 1 ms tick when close to it: 34 us rms, up to 190 us
         check('harm', '%s: Z steps at their own time' % b,
-              all(o[0] < 3 and o[2] <= 2 for o in off + on) and mix[0] < 4,
+              # (a step can meet the start of a temperature interrupt, every 0.27 s: up to 28 us late, at most
+              # once per interrupt, about 9 in the 11200 steps looked at; how many do depends on the phase)
+              all(o[0] < 3 and o[1] < 40 and o[2] <= 9 for o in off + on) and mix[0] < 4,
               'Z alone %.1f / %.1f us rms (max %.0f / %.0f), with M594 %.1f / %.1f, Z with X and Y at the start %.1f us rms'
               % (off[0][0], off[1][0], off[0][1], off[1][1], on[0][0], on[1][0], mix[0]))
         check('harm', '%s: M594 Z C100 shifts Z steps as asked' % b,
