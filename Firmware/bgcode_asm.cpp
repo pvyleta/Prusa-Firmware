@@ -6,14 +6,29 @@
 #include <avr/pgmspace.h>
 
 // ---- bg_hs_run(HsState *s): heatshrink 12/4 symbols while they surely fit -----------------------------
-// HsState: 0 wp, 2 ip, 4 lim, 6 wend, 8 wbase, 10 vbase, 12 slots, 14 bits, 15 m, 16 err (see bgcode.cpp).
-// Runs K = min((lim - ip) / 4, (wend - wp) / 16) symbols at a time (a symbol takes <= 3 input bytes and
-// gives <= 16 output bytes), so no limit is checked per byte. Returns when K is 0, or on a bad reference.
-// Registers: X wp, Y ip, r2:3 lim, r4:5 wend, r6:7 wbase, r8:9 vbase, r10:11 slots, r12 bits, r13 m, r16 K.
+// HsState: 0 wp, 2 ip, 4 lim, 6 wend, 8 wbase, 10 vbase, 12 ring, 14 bits, 15 m, 16 err, 17 soft (see bgcode.cpp).
+// A symbol takes <= 3 input bytes and gives 1 to 16 output bytes. Runs K steps at a time, K <= (lim - ip) / 4,
+// so the input is not checked per byte. soft: a reference may run up to 15 bytes over wend (the ring goes on
+// there); K counts output bytes, K <= wend - wp. Else K counts symbols, K <= (wend - wp) / 16. Returns when K
+// is 0, or on a bad reference. The ring is one block of 4096 B.
+// Registers: X wp, Y ip, r2:3 lim, r4:5 wend, r6:7 wbase, r8:9 vbase, r10:11 ring, r12 bits, r13 m, r16 K,
+// r21 soft.
 __asm__(R"ASM(
     .section .text.bg_hs_run,"ax",@progbits
     .global bg_hs_run
     .type bg_hs_run, @function
+    ; the next 8 bits of the input in \R
+    .macro BG_GET8 R
+    ld \R, Y+
+    tst r13
+    breq 9f
+    mul \R, r13
+    mov \R, r1
+    or \R, r12
+    mov r12, r0
+    clr r1
+9:
+    .endm
 bg_hs_run:
     push r2
     push r3
@@ -50,7 +65,9 @@ bg_hs_run:
     ld r11, Z+
     ld r12, Z+
     ld r13, Z+
+    ldd r21, Z+1
 .Lhs_budget:
+    clr r17
     movw r24, r2
     sub r24, r28
     sbc r25, r29
@@ -64,6 +81,9 @@ bg_hs_run:
 1:  movw r22, r4
     sub r22, r26
     sbc r23, r27
+    brcs .Lhs_out
+    sbrc r21, 0
+    rjmp 4f
     lsr r23
     ror r22
     lsr r23
@@ -72,7 +92,7 @@ bg_hs_run:
     ror r22
     lsr r23
     ror r22
-    tst r23
+4:  tst r23
     breq 2f
     ldi r22, 255
 2:  cp r22, r24
@@ -81,118 +101,6 @@ bg_hs_run:
 3:  mov r16, r24
     tst r16
     brne .Lhs_sym
-    clr r17
-    rjmp .Lhs_out
-.Lhs_sym:
-    tst r13
-    brne 1f
-    ld r12, Y+
-    ldi r17, 1
-    mov r13, r17
-1:  lsl r12
-    brcc .Lhs_ref
-    lsl r13
-    ld r18, Y+
-    tst r13
-    breq 2f
-    mul r18, r13
-    mov r18, r1
-    or r18, r12
-    mov r12, r0
-    clr r1
-2:  st X+, r18
-    dec r16
-    brne .Lhs_sym
-    rjmp .Lhs_budget
-.Lhs_ref:
-    lsl r13
-    ld r18, Y+
-    tst r13
-    breq 1f
-    mul r18, r13
-    mov r18, r1
-    or r18, r12
-    mov r12, r0
-    clr r1
-1:  ld r19, Y+
-    tst r13
-    breq 2f
-    mul r19, r13
-    mov r19, r1
-    or r19, r12
-    mov r12, r0
-    clr r1
-2:  ; off r25:r24 = (a << 4 | b >> 4) + 1, n r19 = (b & 15) + 1
-    mov r24, r19
-    swap r24
-    andi r24, 0x0F
-    mov r25, r18
-    swap r25
-    mov r17, r25
-    andi r17, 0xF0
-    or r24, r17
-    andi r25, 0x0F
-    adiw r24, 1
-    andi r19, 0x0F
-    inc r19
-    ; produced so far (vbase + wp) must reach back that far
-    movw r22, r8
-    add r22, r26
-    adc r23, r27
-    cp r22, r24
-    cpc r23, r25
-    brlo .Lhs_err
-    ; ring index of the source: (wp + wbase - off) & 0xFFF
-    movw r22, r26
-    add r22, r6
-    adc r23, r7
-    sub r22, r24
-    sbc r23, r25
-    andi r23, 0x0F
-    mov r21, r23
-    andi r21, 0x0E
-    movw r30, r10
-    add r30, r21
-    adc r31, r1
-    ld r24, Z+
-    ld r25, Z
-    andi r23, 0x01
-    add r24, r22
-    adc r25, r23
-    movw r30, r24
-    ; crosses the end of its slot only if the offset in the slot is >= 256 and offset low + n > 256
-    sbrs r23, 0
-    rjmp .Lhs_copy
-    mov r17, r22
-    add r17, r19
-    brcc .Lhs_copy
-    breq .Lhs_copy
-    mov r20, r19
-    sub r20, r17
-1:  ld r18, Z+
-    st X+, r18
-    dec r20
-    brne 1b
-    subi r21, -2
-    andi r21, 0x0E
-    movw r30, r10
-    add r30, r21
-    adc r31, r1
-    ld r24, Z+
-    ld r25, Z
-    movw r30, r24
-    mov r19, r17
-.Lhs_copy:
-    ld r18, Z+
-    st X+, r18
-    dec r19
-    brne .Lhs_copy
-    dec r16
-    breq 1f
-    rjmp .Lhs_sym
-1:  rjmp .Lhs_budget
-.Lhs_err:
-    ldi r17, 1
 .Lhs_out:
     pop r31
     pop r30
@@ -221,6 +129,89 @@ bg_hs_run:
     pop r3
     pop r2
     ret
+.Lhs_err:
+    ldi r17, 1
+    rjmp .Lhs_out
+.Lhs_sym:
+    tst r13
+    brne 1f
+    ld r12, Y+
+    ldi r18, 1
+    mov r13, r18
+1:  lsl r12
+    brcc .Lhs_ref
+    lsl r13
+    BG_GET8 r18
+    st X+, r18
+    dec r16
+    brne .Lhs_sym
+    rjmp .Lhs_budget
+.Lhs_ref:
+    lsl r13
+    BG_GET8 r18
+    BG_GET8 r19
+    ; off r25:r24 = (a << 4 | b >> 4) + 1, n r19 = (b & 15) + 1
+    mov r24, r19
+    swap r24
+    andi r24, 0x0F
+    mov r25, r18
+    swap r25
+    mov r20, r25
+    andi r20, 0xF0
+    or r24, r20
+    andi r25, 0x0F
+    adiw r24, 1
+    andi r19, 0x0F
+    inc r19
+    ; produced so far (vbase + wp) must reach back that far
+    movw r22, r8
+    add r22, r26
+    adc r23, r27
+    cp r22, r24
+    cpc r23, r25
+    brlo .Lhs_err
+    ; what K loses: the bytes (soft) or one symbol
+    mov r20, r19
+    sbrs r21, 0
+    ldi r20, 1
+    ; ring index of the source: (wp + wbase - off) & 0xFFF
+    movw r22, r26
+    add r22, r6
+    adc r23, r7
+    sub r22, r24
+    sbc r23, r25
+    andi r23, 0x0F
+    movw r30, r10
+    add r30, r22
+    adc r31, r23
+    ; runs over the end of the ring only from its last 256 B, if index low + n > 256
+    cpi r23, 0x0F
+    brne .Lhs_copy
+    mov r18, r22
+    add r18, r19
+    brcc .Lhs_copy
+    breq .Lhs_copy
+    sub r19, r18
+1:  ld r0, Z+
+    st X+, r0
+    dec r19
+    brne 1b
+    movw r30, r10
+    mov r19, r18
+.Lhs_copy:
+    ld r18, Z+
+    st X+, r18
+    dec r19
+    breq 1f
+    ld r18, Z+
+    st X+, r18
+    dec r19
+    brne .Lhs_copy
+1:  sub r16, r20
+    breq 2f
+    brcs 2f
+    rjmp .Lhs_sym
+2:  rjmp .Lhs_budget
     .size bg_hs_run, .-bg_hs_run
 )ASM");
 
@@ -727,5 +718,42 @@ bg_spi_rx_crc:
     brne 1b
     ret
     .size bg_spi_rx_crc, .-bg_spi_rx_crc
+)ASM");
+// ---- bg_spi_tx(src): 512 B from src to SPI, one byte every 18 cycles ----------------------------------
+// A byte takes 16 cycles at F_CPU/2. Waiting for SPIF after each byte makes it 24; here the next byte follows by
+// the clock instead (an interrupt in between only makes it later). No transfer may be running at the call.
+// Returns 0 if a byte was written too early after all (WCOL), else 1; SPIF and WCOL are cleared.
+__asm__(R"ASM(
+    .section .text.bg_spi_tx,"ax",@progbits
+    .global bg_spi_tx
+    .type bg_spi_tx, @function
+bg_spi_tx:
+    movw r26, r24
+    ldi r24, 0
+1:  ld r18, X+
+    out 0x2E, r18
+    ld r18, X+
+    lpm
+    lpm
+    lpm
+    lpm
+    lpm
+    out 0x2E, r18
+    lpm
+    lpm
+    lpm
+    lpm
+    dec r24
+    brne 1b
+    lpm
+    lpm
+    in r24, 0x2D
+    in r0, 0x2E
+    com r24
+    bst r24, 6
+    clr r24
+    bld r24, 0
+    ret
+    .size bg_spi_tx, .-bg_spi_tx
 )ASM");
 #endif

@@ -422,6 +422,7 @@ struct Fast {
     const uint8_t *seg, *lim; // input run: s_ip..lim may be fetched, seg = run start (for cleft)
     uint8_t bits, m;
     uint8_t wslot;
+    uint8_t carry;       // bytes the last reference of the slot before already put into this one (bg_hs_run)
     uint8_t pend;        // back-reference bytes still to copy into the next slot
     uint16_t psrc;       // their ring index
     // MeatPack / text
@@ -461,8 +462,9 @@ struct HsState {
     const uint8_t *ip, *lim;
     uint8_t *wend;
     uint16_t wbase, vbase;    // wp + wbase = ring index, wp + vbase = bytes a reference may reach back
-    uint8_t *const *slots;
+    uint8_t *ring;            // the 8 slots, one block
     uint8_t bits, m, err;
+    uint8_t soft;             // a reference may run up to 15 B over wend (not in the last slot of the ring)
 } __attribute__((packed));
 struct MpState {
     const uint8_t *p, *end;
@@ -475,17 +477,22 @@ extern "C" void bg_hs_run(HsState *s);
 extern "C" void bg_mp_run(MpState *s);
 #endif
 
-// Fill ring slot f.wslot (from offset 0) with up to 512 decoded bytes. Returns the number produced.
+// Fill ring slot f.wslot with up to 512 decoded bytes. Returns the number produced; on the AVR up to 15 more,
+// which the last reference already put into the next slot (f.carry there).
 static uint16_t __attribute__((noinline)) hs_fill() {
     uint8_t *const *slot = s_ram->slot;
     uint8_t *const sbase = slot[f.wslot];
-    uint8_t *wp = sbase;
+    uint8_t *wp = sbase + f.carry;
+    f.carry = 0;
     uint16_t room = f.rem < 512 ? (uint16_t)f.rem : 512;
     uint8_t *const wend = sbase + room;
     const bool last = room == f.rem;
     const uint16_t opos_lim = f.opos >= 4096 ? 4096 : (uint16_t)f.opos;
     const uint8_t *ip = s_ip, *lim = f.lim;
     uint8_t bits = f.bits, m = f.m;
+#ifdef __AVR__
+    const bool soft = !last && f.wslot != 7;
+#endif
 #define FETCH(x)                                                                                                    \
     do {                                                                                                            \
         if (ip != lim) x = *ip++;                                                                                   \
@@ -515,11 +522,11 @@ static uint16_t __attribute__((noinline)) hs_fill() {
             cnt = f.pend;
             goto copy;
         }
-        while (wp != wend) {
+        while (wp < wend) {
 #ifdef __AVR__
-            if (lim - ip >= 4 && wend - wp >= 16) {
+            if (lim - ip >= 4 && (soft || wend - wp >= 16)) {
                 HsState hs = {wp, ip, lim, wend, (uint16_t)(((uint16_t)f.wslot << 9) - (uint16_t)sbase),
-                              (uint16_t)(opos_lim - (uint16_t)sbase), slot, bits, m, 0};
+                              (uint16_t)(opos_lim - (uint16_t)sbase), slot[0], bits, m, 0, soft};
                 bg_hs_run(&hs);
                 wp = hs.wp;
                 ip = hs.ip;
@@ -529,7 +536,8 @@ static uint16_t __attribute__((noinline)) hs_fill() {
                     s_err = true;
                     goto out;
                 }
-                if (wp == wend) break;
+                if (wp >= wend) break;
+                if (lim - ip >= 4 && soft) continue; // (does not happen: it stops only at wend or short of input)
             }
 #endif
             {
@@ -584,7 +592,8 @@ out:
     f.lim = lim;
     f.bits = bits;
     f.m = m;
-    return wp - sbase;
+    const uint16_t n = wp - sbase;
+    return last && n > room ? room : n; // (a reference from the slot before may run past the block's end)
 }
 // text classes for libbgcode's space re-insertion
 enum : uint8_t { TC_PLAIN = 0, TC_PARAM, TC_G, TC_NL, TC_SP };
@@ -907,6 +916,10 @@ static Result decode_fast(uint32_t us, uint32_t cs) {
         uint16_t n = hs_fill();
         if (s_err) return ERR_FORMAT;
         const uint8_t *sb = s_ram->slot[f.wslot];
+        if (n >= 512) { // slot full; what is beyond it lies in the next slot already
+            f.carry = n - 512;
+            n = 512;
+        }
         if (!mp_text(sb, sb + n)) return ERR_WRITE;
         f.rem -= n;
         f.opos += n;
@@ -939,6 +952,10 @@ Result convert(const Ram &ram, uint32_t in_size, uint16_t tmp_blocks, Stats *sta
     if (!ram.out) return convert_tbuf(ram, in_size, tmp_blocks, stats);
 #else
     if (!ram.out || ram.nslots != MAX_SLOTS) return ERR_UNSUPPORTED;
+#ifdef __AVR__
+    for (uint8_t i = 1; i < MAX_SLOTS; ++i) // bg_hs_run takes the ring as one block
+        if (ram.slot[i] != ram.slot[0] + 512 * i) return ERR_UNSUPPORTED;
+#endif
 #endif
     s_tbuf = s_tp = ram.out;
     s_tend = ram.out + ram.out_size;
