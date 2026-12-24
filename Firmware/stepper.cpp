@@ -110,7 +110,7 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #include "fts_core.h"
 #include "fts_shapers.h"
 #endif //FTS_STEPPER
-#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
+#ifdef FTS_STEPPER
 // With FTS_FINE and FTS_EVENT the DDA event / tick boundary runs with interrupts on, so that the
 // timed steps are not held up by it. Two other interrupts also run with interrupts on and would
 // then hold it up: the temperature manager (Timer5 A, about 1.4 ms every 0.27 s) and the soft PWM
@@ -131,27 +131,9 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 // with interrupts disabled again. Only the INT4 bit is put back, nothing else in EIMSK.
 #define FTS_IRQ_RELEASE() do { TIMSK5 = fts_m5; TIMSK2 = fts_m2; EIMSK |= fts_int4; } while (0)
 #endif
-#if defined(FTS_STEPPER) && defined(FTS_FINE)
-// Exact step times for X and Y (fts_fine_avr.h): the steps are pin toggles on PC0 / PC1 with
-// the direction on PL0 / PL1.
-#ifndef TMC2130_DEDGE_STEPPING
-#error "FTS_FINE needs TMC2130 double edge stepping"
-#endif
-#if X_STEP_PIN != 37 || Y_STEP_PIN != 36 || X_DIR_PIN != 49 || Y_DIR_PIN != 48
-#error "FTS_FINE expects the step and direction pins of the Einsy RAMBo"
-#endif
-#define FTS_FINE_DIR_XOR ((INVERT_X_DIR ? 0 : 1) | (INVERT_Y_DIR ? 0 : 2))
-#define FTS_FINE_HOLD() FTS_IRQ_HOLD()
-#define FTS_FINE_RELEASE() FTS_IRQ_RELEASE()
-#define FTS_FINE_IMPLEMENTATION
-#include "fts_fine_avr.h"
-#endif
-#if defined(FTS_STEPPER) && defined(FTS_EVENT)
+#ifdef FTS_STEPPER
 // Event-driven stepping (fts_event_avr.h): one interrupt per X / Y step at its exact time, Z
 // and E from the tick interrupt. Steps are pin toggles on PC0-PC3, directions on port L.
-#if defined(FTS_FINE)
-#error "FTS_EVENT replaces FTS_FINE"
-#endif
 #ifndef TMC2130_DEDGE_STEPPING
 #error "FTS_EVENT needs TMC2130 double edge stepping"
 #endif
@@ -171,7 +153,6 @@ static_assert(TMC2130_MINIMUM_DELAY 1, // this will fail to compile when non-emp
 #define FTS_EVENT_HOLD() const uint8_t fts_int4 = EIMSK & _BV(INT4); EIMSK &= (uint8_t)~_BV(INT4)
 #define FTS_EVENT_RELEASE() EIMSK |= fts_int4
 static void st_fts_ev_after_produce();
-#ifdef FTS_HOMING
 // Homing and probing on this path (issue 201): a move that ends at an end stop. The checks are the stock
 // interrupt's (stepper_check_endstops()), made by the step that would run into the stop: see
 // st_fts_xy_endstop_hit(), st_fts_z_endstop() and EV_ENDSTOPS in fts_event_avr.h.
@@ -185,12 +166,8 @@ static void st_fts_tick_hook();
 #define EV_XY_ENDSTOP_HIT(axis) st_fts_xy_endstop_hit(axis)
 #define EV_Z_ENDSTOP(neg) st_fts_z_endstop(neg)
 #define FTS_EVENT_TICK_HOOK() st_fts_tick_hook()
-#endif
 #ifdef TMC2130
 // crash detection, sampled once per tick (not while the producer runs: it may stop the print)
-#ifndef FTS_HOMING
-#define FTS_EVENT_TICK_HOOK() tmc2130_st_isr()
-#endif
 // the X and Y step interrupts latch the stall outputs in between (PINK bits, low active)
 #if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
 #error "FTS_EVENT expects the TMC2130 stall outputs of the Einsy RAMBo"
@@ -203,17 +180,9 @@ static void st_fts_tick_hook();
 #endif
 #define FTS_EVENT_AFTER_PRODUCE() st_fts_ev_after_produce()
 #define FTS_EVENT_IDLE_TICK() do {} while (0)
-#ifndef FTS_HOMING
-#define FTS_EVENT_SHARED_COMPA
-#else
 // Every block runs on the time-sliced path: the stock interrupt is not built.
-#define FTS_NO_STOCK
-#endif
 #define FTS_EVENT_IMPLEMENTATION
 #include "fts_event_avr.h"
-#endif
-#if defined(FTS_HOMING) && !(defined(FTS_STEPPER) && defined(FTS_EVENT))
-#error "FTS_HOMING needs FTS_STEPPER with FTS_EVENT"
 #endif
 #if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 // The stock interrupt keeps the electrical index of the harmonic compensation in step.
@@ -221,7 +190,7 @@ static void st_fts_tick_hook();
 #else
 #define FTS_HC_TRACK(axis)
 #endif
-#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
 #define FTS_HC_TRACK_Z() FTS_HC_TRACK(Z_AXIS)
 #else
 #define FTS_HC_TRACK_Z()
@@ -238,7 +207,7 @@ block_t *current_block;  // A pointer to the block currently being traced
 //static makes it inpossible to be called from outside of this file by extern.!
 
 // Variables used by The Stepper Driver Interrupt
-#ifndef FTS_NO_STOCK
+#ifndef FTS_STEPPER
 static unsigned char out_bits;         // The next stepping-bits to be output
 BG_LEND static dda_isteps_t counter[NUM_AXIS]; // Counter variables for the bresenham line tracer
 volatile dda_usteps_t step_events_completed; // The number of step events executed in the current block
@@ -263,7 +232,7 @@ bool abort_on_endstop_hit = false;
   int motor_current_setting_loud[3] = DEFAULT_PWM_MOTOR_CURRENT_LOUD;
 #endif
 
-#ifndef FTS_NO_STOCK
+#ifndef FTS_STEPPER
 static uint8_t endstop = 0;
 static uint8_t old_endstop = 0;
 #endif
@@ -277,17 +246,9 @@ BG_LEND volatile long count_position[NUM_AXIS];
 volatile signed char count_direction[NUM_AXIS] = { 1, 1, 1, 1};
 
 #ifdef FTS_STEPPER
-#if defined(FTS_FINE) || defined(FTS_EVENT)
 // read by the shared TIMER1_COMPA vector (assembler)
 extern "C" { __attribute__((used, externally_visible)) volatile uint8_t fts_mode; }
-#else
-static volatile uint8_t fts_mode;      // Timer1 is run by the time-sliced path
-#endif
 static volatile uint8_t fts_producing; // the producer is running (it is not reentrant)
-#ifndef FTS_NO_STOCK
-static volatile uint8_t fts_to_stock;  // the next block wants the stock interrupt
-static bool fts_on = true;             // use the time-sliced path for print moves (off only in the power panic handler)
-#endif
 BG_LEND static fts_block_t fts_blk;    // the block the generator is working on
 static void st_fts_takeover();
 
@@ -404,14 +365,14 @@ CRITICAL_SECTION_END;
   return hit;
 }
 
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
 static uint8_t fts_z_stop_last; // what st_fts_z_endstop() read before the last Z step
 #endif
 
 bool enable_endstops(bool check)
 {
   bool old = check_endstops;
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
   // The step interrupts of the time-sliced path read these. Switched on: the two samples in a row
   // that a stop takes start anew.
   CRITICAL_SECTION_START;
@@ -428,7 +389,7 @@ bool enable_endstops(bool check)
 bool enable_z_endstop(bool check)
 {
 	bool old = check_z_endstop;
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
 	// (the Z steps of the time-sliced path read these with interrupts off)
 	{
 		CRITICAL_SECTION_START;
@@ -445,7 +406,7 @@ CRITICAL_SECTION_END;
 	return old;
 }
 
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
 // X or Y of the time-sliced path stalled on two steps in a row with the end stops checked
 // (stepper_check_endstops(): both directions of X and Y stop on the stall output). From its step
 // interrupt, interrupts off; the motors are stopped right after (ev_halt).
@@ -514,7 +475,7 @@ void invert_z_endstop(bool endstop_invert)
 //  step_events_completed reaches block->decelerate_after after which it decelerates until the trapezoid generator is reset.
 //  The slope of acceleration is calculated using v = u + at where t is the accumulated timer values of the steps so far.
 
-#ifndef FTS_NO_STOCK
+#ifndef FTS_STEPPER
 uint8_t last_dir_bits = 0;
 #endif
 
@@ -525,17 +486,10 @@ uint8_t st_backlash_x = 0;
 uint8_t st_backlash_y = 0;
 #endif //BACKLASH_Y
 
-#ifndef FTS_NO_STOCK
+#ifndef FTS_STEPPER
 // "The Stepper Driver Interrupt" - This timer interrupt is the workhorse.
 // It pops blocks from the block_buffer and executes them by pulsing the stepper pins appropriately.
-#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
-// With FTS_FINE / FTS_EVENT the vector is shared with the timed steps of the time-sliced path; the stock
-// interrupt is entered from there (see the end of this file) when that path is not active.
-extern "C" void __vector_fts_stock(void) __attribute__((signal, used, externally_visible));
-void __vector_fts_stock(void) {
-#else
 ISR(TIMER1_COMPA_vect) {
-#endif
 #ifdef DEBUG_STACK_MONITOR
 	uint16_t sp = SPL + 256 * SPH;
 	if (sp < SP_min) SP_min = sp;
@@ -574,14 +528,6 @@ FORCE_INLINE void stepper_next_block()
   // Anything in the buffer?
   //WRITE_NC(LOGIC_ANALYZER_CH2, true);
   current_block = plan_get_current_block();
-#ifdef FTS_STEPPER
-  if (current_block != NULL && (current_block->flag & BLOCK_FLAG_FTS)) {
-    // This block belongs to the time-sliced path. The motors stand still here, so hand
-    // Timer1 over and let this interrupt idle.
-    current_block = NULL;
-    st_fts_takeover();
-  }
-#endif
   if (current_block != NULL) {
 #ifdef BACKLASH_X
 	if (current_block->steps[X_AXIS].wide)
@@ -1503,11 +1449,9 @@ void st_init()
   OCR1B = 20;
   fts_init();
   fts_mode = 0;
-#ifdef FTS_NO_STOCK
   CRITICAL_SECTION_START;
   st_fts_takeover(); // Timer1 is this path's from the start
   CRITICAL_SECTION_END;
-#endif
 #endif
 
 #ifdef LA_STOCK
@@ -1536,18 +1480,10 @@ void st_reset_timer()
 {
 #ifdef FTS_STEPPER
   if (fts_mode) {
-#if defined(FTS_FINE)
-    // The timer runs free: put the next events just ahead of it again.
-    fts_fine_resync();
-#elif defined(FTS_EVENT)
     // The timer runs free: whatever is overdue moves later as a whole (no burst).
     CRITICAL_SECTION_START;
     fts_ev_resync();
     CRITICAL_SECTION_END;
-#else
-    // The time-sliced path keeps its own period; just start a fresh one.
-    TCNT1 = 0;
-#endif
     return;
   }
 #endif
@@ -1629,10 +1565,8 @@ static inline long st_fts_unfolded(uint8_t axis)
   // stopped at once (planner_abort_hard(): pause, crash, power panic) and saved
   const long pa = (axis == E_AXIS) ? -(long)fts_pa_steps() : 0;
   if (!fts_mode) return pa;
-#ifdef FTS_EVENT
   // a tick is counted when it is planned, 1-2 ms before its steps: take off what is still ahead
   return pa - (long)fts_ev_pending(axis);
-#endif
   const uint8_t n = fts_dda.done[axis];
   return pa + ((fts_dda.dir & _BV(axis)) ? -(long)n : (long)n);
 }
@@ -1677,26 +1611,13 @@ void quickStop()
 #ifdef FTS_STEPPER
   // Drop the steps that are still in the pipeline. The motors stop where they are and
   // count_position stays exact.
-#ifdef FTS_FINE
-  {
-    // steps already counted but not made yet: make them now
-    CRITICAL_SECTION_START;
-    if (fts_mode) fts_fine_drain();
-    CRITICAL_SECTION_END;
-  }
-#endif
-#ifdef FTS_EVENT
   {
     // steps already counted but not made: they are dropped, and taken off the position
     CRITICAL_SECTION_START;
     fts_ev_flush();
     CRITICAL_SECTION_END;
   }
-#endif
   fts_flush();
-#ifndef FTS_NO_STOCK
-  fts_to_stock = 0;
-#endif
 #endif
 #ifdef LA_STOCK
   nextAdvanceISR = ADV_NEVER;
@@ -1709,22 +1630,7 @@ void quickStop()
 #ifdef FTS_STEPPER
 //===========================================================================
 //================== time-sliced stepper with input shaping =================
-#if defined(TMC2130) && !defined(FTS_EVENT)
-// Crash detection looks at the stall outputs once per tick (tmc2130_st_isr), but a stall output
-// may last only one full step (1 ms on a 0.9 degree motor at 80 mm/s): the step interrupt
-// latches them for it.
-#if X_TMC2130_DIAG != 64 || Y_TMC2130_DIAG != 69
-#error "st_fts_latch_stall expects the stall outputs on PK2 (X) and PK7 (Y) of the Einsy RAMBo"
-#endif
-static inline void st_fts_latch_stall()
-{
-  // one read of port K: 6 cycles when nothing stalls (low active)
-  const uint8_t p = (uint8_t)~PINK & (_BV(2) | _BV(7));
-  if (p) tmc2130_diag_latch |= ((p & _BV(2)) ? X_AXIS_MASK : 0) | ((p & _BV(7)) ? Y_AXIS_MASK : 0);
-}
-#else
 static inline void st_fts_latch_stall() {}
-#endif
 
 //===========================================================================
 // See fts_core.h for the pipeline. This part connects it to the planner and to Timer1:
@@ -1743,9 +1649,6 @@ void st_isr_enable()
   // Compare B is switched on by the step interrupt whenever a tick is used up.
   // Interrupts off: the step interrupt may change fts_mode between the test and the write.
   CRITICAL_SECTION_START;
-#if defined(FTS_FINE)
-  if (fts_mode) fts_fine_resync(); // no change while it runs on time
-#elif defined(FTS_EVENT)
   if (fts_mode) {
     // compare B masks itself during its tick part (ev_in_b); a stop from inside that part leaves it
     // to the frame, which lets it in again at its return. A stop from the crash hook (after that
@@ -1753,16 +1656,12 @@ void st_isr_enable()
     TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1C) | (ev_in_b ? 0 : _BV(OCIE1B));
     fts_ev_resync();
   }
-#else
-  if (fts_mode) TIMSK1 |= _BV(OCIE1C);
-#endif
   else TIMSK1 |= _BV(OCIE1A);
   CRITICAL_SECTION_END;
 }
 
 static bool fts_mbl_travel; // G80 is planning a travel move between two probe points
 
-#ifdef FTS_HOMING
 static bool fts_in_homeaxis; // homeaxis() is running
 
 bool st_fts_block_allowed(bool)
@@ -1784,15 +1683,6 @@ bool st_fts_block_direct()
 bool st_fts_set_homing(bool on) { const bool was = fts_in_homeaxis; fts_in_homeaxis = on; return was; }
 
 void st_fts_kick() { fts_ev_kick(); }
-#else
-bool st_fts_block_allowed()
-{
-  // Moves that have to stop on an endstop or on the PINDA need the stock interrupt, which
-  // reacts within one step. Homing and bed levelling stay on it, except for the travel of G80
-  // between two probe points (no endstop is checked then).
-  return fts_on && !check_endstops && !check_z_endstop && !homing_flag && (!mesh_bed_leveling_flag || fts_mbl_travel);
-}
-#endif
 
 void st_fts_set_mbl_travel(bool on) { fts_mbl_travel = on; }
 
@@ -1800,20 +1690,12 @@ void st_fts_after_isr_abort()
 {
   // Only for a caller that never returns to the code it interrupted (uvlo_ ends in a reset).
   fts_producing = 0;
-#ifdef FTS_EVENT
   ev_producing = 0; // (quickStop has done it already)
   TIMSK2 |= _BV(OCIE2B); // the soft PWM, if compare B had it masked
-#endif
-#ifdef FTS_HOMING
   // The few moves left (retract, Z lift, X park) stay on this path, without delay line, shaper and
   // pressure advance; the pipeline is empty after the quick stop. MK404: the handler ends 17 ms later
   // than with the stock interrupt.
   fts_direct_all();
-#else
-  // The few moves left (retract, Z lift, X park) go to the stock interrupt: no delay line,
-  // so the handler gets to its EEPROM writes as soon as stock does.
-  fts_on = false;
-#endif
 }
 
 #ifdef BGCODE
@@ -1822,32 +1704,22 @@ void st_bg_lend(bg_lend_fn f)
   fts_bg_lend(f);
   f(fts_done, sizeof(fts_done), fts_done_head == fts_done_tail ? BG_IDLE : BG_SAVE);
   f(&fts_blk, sizeof(fts_blk), BG_SAVE);
-#ifdef FTS_EVENT
   bool empty = true;
   for (uint8_t a = 0; a < 4; ++a) empty &= ev_qh[a] == ev_qt[a];
   f(ev_q, sizeof(ev_q), empty ? BG_IDLE : BG_SAVE);
   f(ev_act, sizeof(ev_act), BG_SAVE);
-#endif
 }
 #endif
 bool st_fts_busy()
 {
-#ifdef FTS_EVENT
   if (fts_mode) {
     CRITICAL_SECTION_START;
-#ifdef FTS_HOMING
     // (a stop at an end stop is over once the rest of its move has been dropped)
     const bool b = fts_busy() || !fts_ev_idle() || ev_stop;
-#else
-    const bool b = fts_busy() || !fts_ev_idle();
-#endif
     CRITICAL_SECTION_END;
     return b;
   }
   return false;
-#else
-  return fts_mode && fts_busy();
-#endif
 }
 
 #ifdef FTS_HARMONICS
@@ -1924,9 +1796,6 @@ uint8_t st_fts_set_shaper_live(uint8_t type_x, float freq_x, uint8_t type_y, flo
 static void st_fts_takeover()
 {
   fts_mode = 1;
-#ifndef FTS_NO_STOCK
-  fts_to_stock = 0;
-#endif
   // The stock path leaves the direction pins in any state: bring them in line.
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
@@ -1937,25 +1806,12 @@ static void st_fts_takeover()
 #ifdef LA_STOCK
   current_adv_steps = 0;
 #endif
-#ifdef FTS_FINE
-  // The timer runs free on this path: the DDA event and the timed steps work with absolute
-  // timer values. (Compare A becomes the timed steps; the stock interrupt is masked.)
-  TIMSK1 &= ~_BV(OCIE1A);
-  TCCR1B &= ~(_BV(WGM13) | _BV(WGM12));
-  fts_fine_head = fts_fine_tail = 0;
-  fts_fine_dn[0] = fts_fine_dn[1] = 0;
-  fts_fine_resync();
-#elif defined(FTS_EVENT)
   // The timer runs free; compare A (shared: X steps now), B and C are this path's.
   TCCR1B &= ~(_BV(WGM13) | _BV(WGM12));
   fts_ev_start();
   TIMSK1 |= _BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C);
-#else
-  TIMSK1 = (TIMSK1 & ~_BV(OCIE1A)) | _BV(OCIE1C);
-#endif
 }
 
-#ifdef FTS_EVENT
 void st_fts_ev_report()
 {
   // read and clear together: the interrupts update these
@@ -1974,34 +1830,13 @@ void st_fts_ev_report()
 static void st_fts_ev_after_produce()
 {
   st_fts_retire();
-#ifndef FTS_NO_STOCK
-  if (!fts_to_stock || fts_busy() || !fts_ev_idle()) return;
-  fts_to_stock = 0;
-  fts_mode = 0;
-  ev_compb_on = 0; // the frame of compare B leaves it masked
-  TIMSK1 &= ~(_BV(OCIE1B) | _BV(OCIE1C));
-  TCCR1B |= _BV(WGM12); // back to CTC for the stock interrupt
-  TIMSK1 |= _BV(OCIE1A);
-  st_reset_timer();
-#endif
 }
-#endif
 
 extern "C" const fts_block_t *fts_hook_next_block(void)
 {
   if (block_buffer_head == block_buffer_tail) return NULL;
-#ifdef FTS_HOMING
   if (ev_stop) return NULL; // stopped at an end stop: no new block before the old move has been dropped
-#endif
   block_t *b = &block_buffer[block_buffer_tail];
-#ifndef FTS_NO_STOCK
-  if (!(b->flag & BLOCK_FLAG_FTS)) {
-    // Not ours. The stock interrupt takes over once the pipeline has run empty.
-    fts_to_stock = 1;
-    return NULL;
-  }
-#endif
-#ifdef FTS_HOMING
   {
     // A move of Z alone from rest runs without Z's delay (fts_z_direct()). A block that moves another
     // axis then starts once Z has arrived: such a junction is a stop anyway (Z jerk).
@@ -2015,10 +1850,6 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     if (!fts_busy()) fts_z_direct(want);
     else if (!z_only && mode != want && mode != 2) return NULL;
   }
-#endif
-#ifndef FTS_NO_STOCK
-  fts_to_stock = 0;
-#endif
   b->busy = true;
   current_block = b;
 
@@ -2048,20 +1879,6 @@ extern "C" const fts_block_t *fts_hook_next_block(void)
     fts_gen_position[E_AXIS] = 0;
     CRITICAL_SECTION_END;
   }
-#ifndef FTS_EVENT
-  if (from_rest) {
-    // Code that steps the motors itself (xyzcal, D-codes) may have changed the direction pins,
-    // and the tick boundary writes a pin only when the direction changes. (Event stepping sets
-    // the pin with every tick.) Each pin is set to the direction the DDA steps that axis with
-    // now, so steps still queued from the last block keep theirs; one axis at a time with
-    // interrupts off (at most 62 cycles, 3.9 us), as a tick boundary that nests here may change it.
-    for (uint8_t axis = 0; axis < NUM_AXIS; ++axis) {
-      CRITICAL_SECTION_START;
-      fts_hook_set_dir(axis, fts_dda.dir & _BV(axis));
-      CRITICAL_SECTION_END;
-    }
-  }
-#endif
 
   for (uint8_t axis = 0; axis < NUM_AXIS; ++axis)
     fts_blk.steps[axis] = b->steps[axis].wide;
@@ -2177,7 +1994,6 @@ void st_fts_add_sd_length(uint16_t sdlen)
 
 extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
 {
-#ifdef FTS_EVENT
   // Only at the take-over: the ticks set their direction pins themselves. Port L is also
   // written by the step interrupts.
   count_direction[axis] = negative ? -1 : 1;
@@ -2190,18 +2006,6 @@ extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
   }
   CRITICAL_SECTION_END;
   return;
-#endif
-#ifdef FTS_FINE
-  count_direction[axis] = negative ? -1 : 1;
-  // X and Y: the timed steps set their direction pins themselves. Z and E: port L is also
-  // written by the timed steps (an interrupt), and the boundary runs with interrupts on.
-  if (axis < 2) return;
-  CRITICAL_SECTION_START;
-  if (axis == Z_AXIS) { if (negative) WRITE_NC(Z_DIR_PIN, INVERT_Z_DIR); else WRITE_NC(Z_DIR_PIN, !INVERT_Z_DIR); }
-  else { if (negative) WRITE_NC(E0_DIR_PIN, INVERT_E0_DIR); else WRITE_NC(E0_DIR_PIN, !INVERT_E0_DIR); }
-  CRITICAL_SECTION_END;
-  return;
-#endif
   switch (axis) {
   case X_AXIS: if (negative) WRITE_NC(X_DIR_PIN, INVERT_X_DIR); else WRITE_NC(X_DIR_PIN, !INVERT_X_DIR); break;
   case Y_AXIS: if (negative) WRITE_NC(Y_DIR_PIN, INVERT_Y_DIR); else WRITE_NC(Y_DIR_PIN, !INVERT_Y_DIR); break;
@@ -2211,135 +2015,15 @@ extern "C" void fts_hook_set_dir(uint8_t axis, uint8_t negative)
   count_direction[axis] = negative ? -1 : 1;
 }
 
-#if defined(FTS_EVENT)
 // The interrupts of this path are in fts_event_avr.h (compare A shared with the stock
 // interrupt: X steps; compare C: Y steps; compare B: tick boundary, Z / E, producer).
-#elif defined(FTS_FINE)
-// Shared vector: the timed steps of X and Y (assembler, fts_fine_avr.h) while the time-sliced
-// path runs, the stock interrupt otherwise.
-ISR(TIMER1_COMPA_vect, ISR_NAKED)
-{
-  asm volatile(
-    FTS_FINE_COMPA_ENTRY
-    "lds r24, fts_mode\n\t"
-    "tst r24\n\t"
-    "brne 8f\n\t"
-    "pop r24\n\t"
-    "out __SREG__, r24\n\t"
-    "pop r24\n\t"
-    "jmp __vector_fts_stock\n\t"
-    "8:\n\t"
-    FTS_FINE_COMPA_BODY);
-}
 
-// DDA event of the time-sliced path, one slot ahead of the timed steps it queues. Interrupts
-// stay on, so that those steps are not held up by it.
-ISR(TIMER1_COMPC_vect)
-{
-  FTS_FINE_HOLD();
-  fts_fine_event_begin();
-  sei();
-  st_fts_latch_stall();
-#ifdef DEBUG_STACK_MONITOR
-  uint16_t sp = SPL + 256 * SPH;
-  if (sp < SP_min) SP_min = sp;
-#endif //DEBUG_STACK_MONITOR
-  fts_fine_event_end(fts_fine_event()); // leaves interrupts disabled
-  FTS_FINE_RELEASE();
-}
-#else
-// Step interrupt of the time-sliced path: one DDA event. It is short (about 8 us), so the
-// serial port does not have to be polled from here.
-ISR(TIMER1_COMPC_vect)
-{
-#ifdef DEBUG_STACK_MONITOR
-  uint16_t sp = SPL + 256 * SPH;
-  if (sp < SP_min) SP_min = sp;
-#endif //DEBUG_STACK_MONITOR
-  st_fts_latch_stall();
-  if (fts_dda_event()) {
-    // Tick used up: run the boundary next. Its compare match is put just ahead of the
-    // timer, so it comes right after this interrupt whether or not an older match is still
-    // flagged. (Relying on the old flag alone costs a 62.5 us slot whenever it is missing,
-    // which is always the case in simavr / MK404.)
-    OCR1B = TCNT1 + 8;
-    TIMSK1 |= _BV(OCIE1B);
-  }
-}
-
-#endif //FTS_FINE
-
-#ifndef FTS_EVENT
-// Tick boundary, then the producer.
-ISR(TIMER1_COMPB_vect)
-{
-  TIMSK1 &= ~_BV(OCIE1B);
-  if (!fts_mode || fts_dda.sub) return; // not asked for by the step interrupt
-
-#ifdef FTS_FINE
-  // Load the next time slice into the DDA, with interrupts on: the DDA event stays masked
-  // (it was masked at the end of the tick), the timed steps go on.
-  {
-    FTS_FINE_HOLD();
-    sei();
-    const uint8_t idle = fts_tick_boundary();
-    cli();
-    fts_fine_event_next(idle);
-    FTS_FINE_RELEASE();
-  }
-#else
-  // Load the next time slice into the DDA: 16 kHz while there is something to step, 1 kHz
-  // otherwise.
-  const uint8_t idle = fts_tick_boundary();
-  OCR1A = idle ? 1999 : 124;
-  if (TCNT1 >= OCR1A) TCNT1 = OCR1A - 1; // do not let the timer run past the new TOP
-#endif
-
-  if (fts_producing) return;
-  fts_producing = 1;
-
-#ifdef TMC2130
-  // Crash detection, sampled once per tick. May abort the print (quickStop) and may come
-  // back with interrupts enabled.
-  tmc2130_st_isr();
-  cli();
-#endif //TMC2130
-
-  // Fill the segment queue. This is the expensive part, so it runs with interrupts enabled
-  // and the step interrupt preempts it.
-  sei();
-  while (fts_produce()) {}
-  cli();
-#ifdef FTS_FINE
-  fts_fine_take_due_step();
-#endif
-  st_fts_retire();
-  fts_producing = 0;
-
-#ifdef FTS_FINE
-  if (fts_to_stock && !fts_dda.sub && !fts_busy() && fts_fine_idle()) {
-#else
-  if (fts_to_stock && !fts_dda.sub && !fts_busy()) {
-#endif
-    // The next block is for the stock interrupt and everything has left the pipeline.
-    fts_to_stock = 0;
-    fts_mode = 0;
-#ifdef FTS_FINE
-    // (fts_fine_idle(): the timed steps have all been made)
-    TIMSK1 &= ~(_BV(OCIE1A) | _BV(OCIE1B) | _BV(OCIE1C));
-    TCCR1B |= _BV(WGM12); // back to CTC for the stock interrupt
-#endif
-    TIMSK1 = (TIMSK1 & ~(_BV(OCIE1B) | _BV(OCIE1C))) | _BV(OCIE1A);
-    st_reset_timer();
-  }
-}
-#endif //!FTS_EVENT
 #endif //FTS_STEPPER
 
 #ifdef BABYSTEPPING
 void babystep(const uint8_t axis,const bool direction)
 {
-#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
+#ifdef FTS_STEPPER
     // The timed steps of the time-sliced path write port L (the direction pins) from an interrupt.
     CRITICAL_SECTION_START;
 #endif
@@ -2421,7 +2105,7 @@ void babystep(const uint8_t axis,const bool direction)
         STEP_NC_HI(Z_AXIS);
         STEPPER_MINIMUM_DELAY;
         STEP_NC_LO(Z_AXIS);
-#if defined(FTS_STEPPER) && defined(FTS_HARMONICS) && defined(FTS_EVENT)
+#if defined(FTS_STEPPER) && defined(FTS_HARMONICS)
         // the electrical index of M594 Z follows the motor (the pin level of a + move is !INVERT_Z_DIR),
         // and the sub-step phase with it. The temperature interrupt that calls this is masked while
         // compare B works on the tick boundary.
@@ -2437,7 +2121,7 @@ void babystep(const uint8_t axis,const bool direction)
 
     default: break;
     }
-#if defined(FTS_STEPPER) && (defined(FTS_FINE) || defined(FTS_EVENT))
+#ifdef FTS_STEPPER
     CRITICAL_SECTION_END;
 #endif
 }

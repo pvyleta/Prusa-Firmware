@@ -34,7 +34,6 @@ void st_isr_disable();
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
 
 // Planner: may the block that is being planned right now run on the time-sliced path?
-#ifdef FTS_HOMING
 // (xy: it moves X or Y)
 bool st_fts_block_allowed(bool xy);
 // ... and without delay and shaper on any axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock
@@ -44,18 +43,13 @@ bool st_fts_block_direct();
 bool st_fts_set_homing(bool on);
 // A block has been planned: if the motors stand still, it is taken now and not at the next 1 ms tick.
 void st_fts_kick();
-#else
-bool st_fts_block_allowed();
-#endif
 // G80: the next planned block is a travel between two probe points and may run on the
 // time-sliced path although bed levelling is in progress.
 void st_fts_set_mbl_travel(bool on);
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
-#ifdef FTS_EVENT
 // M960: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
 void st_fts_ev_report();
-#endif
 // For the power panic handler, which runs from INT4 and may have interrupted the producer:
 // that producer never resumes, so let the next tick start a new one.
 void st_fts_after_isr_abort();

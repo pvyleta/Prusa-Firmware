@@ -52,16 +52,14 @@ set(FW_SIZE_OPT
     CACHE STRING "Extra size optimizations: 0 (stock), 1 or 2"
     )
 
-# Time-sliced stepper with input shaping for print moves (Firmware/fts_core.h). Off keeps the
-# stock stepper only. The other FTS_ options need FTS_STEPPER; FTS_FINE and FTS_EVENT exclude
-# each other.
+# Time-sliced stepper with input shaping (Firmware/fts_core.h): every step at its exact time, one interrupt per X / Y
+# step, for every move, homing and probing included. The stock stepper interrupt is then not built. Needs the Einsy
+# RAMBo with TMC2130 drivers. Off keeps the stock stepper. FTS_HARMONICS and FTS_EV_INLINE need FTS_STEPPER.
 option(FTS_STEPPER "Time-sliced stepper with input shaping (experimental)" OFF)
 option(FTS_HARMONICS "Harmonic compensation of X and Y in the time-sliced stepper, M594 (experimental)" OFF)
-option(FTS_FINE "Exact step times for X and Y in the time-sliced stepper, not rounded to 62.5 us (experimental)" OFF)
-option(FTS_EVENT "Time-sliced stepper without the fixed-rate DDA: every step at its exact time, one interrupt per X/Y step (experimental)" OFF)
 # ADXL345 accelerometer on the P3 header (MMU row), software I2C, M955 (Firmware/adxl345.h, issue #88)
 option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (experimental)" OFF)
-# FTS_EV_INLINE (with FTS_EVENT): step time maths inline in the E and tone cancelling paths (about 90 cycles less per
+# FTS_EV_INLINE (with FTS_STEPPER): step time maths inline in the E and tone cancelling paths (about 90 cycles less per
 # call, about 1.2 KB of flash). Fits only where flash is free, e.g. MMU_SUPPORT=OFF (the daily build).
 # BGCODE: a .bgcode picked in the SD menu (or M1100) is converted to plain G-code on the card (bgcode.cpp)
 # SIM_ENGLISH_256K: simulator only. Links the *_ENGLISH builds for the whole 256K, bootloader area included, for
@@ -69,10 +67,6 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 option(SIM_ENGLISH_256K "Simulator only, never flash it: *_ENGLISH may use the bootloader's 8K" OFF)
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
-# FTS_HOMING (with FTS_EVENT): homing and probing on the time-sliced stepper as well, stopped at the step that sees
-# the end stop or the PINDA (issue 201). The moves of a power panic run on it as well, and the stock stepper
-# interrupt is not built. On in the daily build.
-option(FTS_HOMING "Homing and probing on the time-sliced stepper too (needs FTS_EVENT, experimental)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
@@ -87,7 +81,7 @@ option(XFLASH_DATA "Diagnostic serial texts and rarely read tables in the extern
 if(XFLASH_DATA AND NOT PRINTF_SMALL)
   message(FATAL_ERROR "XFLASH_DATA needs PRINTF_SMALL=ON")
 endif()
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE FTS_HOMING ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
   if(${opt})
     add_compile_definitions(${opt})
   endif()

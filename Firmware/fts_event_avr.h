@@ -118,11 +118,7 @@ extern uint8_t ev_pink[2];          // PINK as read before the last step of X / 
 // shared with the stock interrupt, 4 more for the stall latch (EV_STALL_LATCH), 4 more with
 // FTS_HARMONICS, and about 37 more (2.3 us) for a step the M594 table shifts (12 more again
 // below 7.8 kHz, where q needs 16 bits).
-#ifdef FTS_EVENT_SHARED_COMPA
-#define EV_ASM_SHARED "1"
-#else
 #define EV_ASM_SHARED "0"
-#endif
 #define EV_STR_(x) #x
 #define EV_STR(x) EV_STR_(x)
 #ifdef EV_STALL_LATCH

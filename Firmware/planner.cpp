@@ -102,11 +102,7 @@ static float previous_nominal_speed; // Nominal speed of previous path line segm
 static float previous_safe_speed; // Exit speed limited by a jerk to full halt of a previous last segment.
 #ifdef FTS_STEPPER
 static uint8_t previous_fts_flag; // BLOCK_FLAG_FTS (and _DIRECT) of the previous segment
-#ifdef FTS_HOMING
 #define FTS_PATH_FLAGS (BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT)
-#else
-#define FTS_PATH_FLAGS BLOCK_FLAG_FTS
-#endif
 #endif
 #ifdef JUNCTION_DEVIATION
 float planner_junction_deviation = JUNCTION_DEVIATION_MM;
@@ -1418,13 +1414,9 @@ Having the real displacement of the head, we can calculate the total movement le
   // Reset the block flag.
   block->flag = 0;
 #ifdef FTS_STEPPER
-#ifdef FTS_HOMING
   if (st_fts_block_direct())
       block->flag = BLOCK_FLAG_FTS | BLOCK_FLAG_FTS_DIRECT;
   else if (st_fts_block_allowed(block->steps[X_AXIS].wide || block->steps[Y_AXIS].wide))
-#else
-  if (st_fts_block_allowed())
-#endif
       block->flag = BLOCK_FLAG_FTS;
 #endif
 
@@ -1657,7 +1649,7 @@ Having the real displacement of the head, we can calculate the total movement le
   // the stepper interrupt ticks at 1kHz to wake up and pick a block
   // from the planner queue if available.
   ENABLE_STEPPER_DRIVER_INTERRUPT();
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
   // Homing and probing wait for each of their moves: one that finds the motors at rest starts now.
   if (block->flag & BLOCK_FLAG_FTS_DIRECT) st_fts_kick();
 #endif

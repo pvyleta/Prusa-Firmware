@@ -2146,9 +2146,7 @@ static inline void gcode_M960() {
     SERIAL_ECHO_START;
     printf_P(PSTR("Input shaping S%d T%d X%.1f Y%.1f\n"), fts_shaper_on, fts_shaper_type,
              (double)fts_shaper_freq[X_AXIS], (double)fts_shaper_freq[Y_AXIS]);
-#ifdef FTS_EVENT
     st_fts_ev_report();
-#endif
 }
 
 #ifdef FTS_HARMONICS
@@ -2174,27 +2172,17 @@ static bool fts_hc_on;
 // Z defaults: off (C0). At 12 mm/s C200 D180 R0 was 9.4 dB quieter on the owner's printer (stock Z
 // motors, 16 microsteps), but at 16 mm/s, the Z limit since then, it made no difference and sounded
 // worse by ear. D180 stays the default, so M594 Z C<n> alone gets the measured phase.
-#ifdef FTS_EVENT
 #define FTS_HC_LAST Z_AXIS
-#else
-#define FTS_HC_LAST Y_AXIS
-#endif
 BG_LEND static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
 static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
 static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 }
-#ifdef FTS_EVENT
     , { 0, 0, 0, 180 }
-#endif
 };
 #define FTS_HC_DEF_REV 2 // Y R1
 // On by default only with event stepping: on the 62.5 us grid the rounded shifts made new tones
-#ifdef FTS_EVENT
 #define FTS_HC_DEF_ON true
-#else
-#define FTS_HC_DEF_ON false
-#endif
 
 // MSCNT counts per step as a power of two: 5 at 8 microsteps, 4 at 16; 0 = M594 cannot be used.
 static uint8_t fts_hc_shift(uint8_t axis) {
@@ -2290,14 +2278,10 @@ void fts_hc_set_enabled(bool on) {
 
 static void fts_hc_store() {
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_ENABLE, fts_hc_on);
-#ifdef FTS_EVENT
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev & 3); // X, Y
     eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV_Z, (fts_hc_rev >> Z_AXIS) & 1);
     for (uint8_t k = 0; k < 4; ++k)
         eeprom_update_word_notify((uint16_t*)EEPROM_FTS_HC_PAR_Z + k, (uint16_t)fts_hc_par[Z_AXIS][k] ^ 0x8000);
-#else
-    eeprom_update_byte_notify((uint8_t*)EEPROM_FTS_HC_REV, fts_hc_rev);
-#endif
     for (uint8_t k = 0; k < 8; ++k)
         eeprom_update_word_notify((uint16_t*)EEPROM_FTS_HC_PAR + k, (uint16_t)fts_hc_par[k >> 2][k & 3] ^ 0x8000);
 }
@@ -2314,14 +2298,12 @@ static void fts_hc_load() {
         const int16_t lim = (k & 1) ? 360 : 400;
         fts_hc_par[k >> 2][k & 3] = (v >= -lim && v <= lim) ? v : (int16_t)pgm_read_word(&fts_hc_def[k >> 2][k & 3]);
     }
-#ifdef FTS_EVENT
     if (eeprom_read_byte((uint8_t*)EEPROM_FTS_HC_REV_Z) == 1) fts_hc_rev |= _BV(Z_AXIS); // else R0 (default)
     for (uint8_t k = 0; k < 4; ++k) {
         const int16_t v = (int16_t)(eeprom_read_word((uint16_t*)EEPROM_FTS_HC_PAR_Z + k) ^ 0x8000);
         const int16_t lim = (k & 1) ? 360 : 400;
         fts_hc_par[Z_AXIS][k] = (v >= -lim && v <= lim) ? v : (int16_t)pgm_read_word(&fts_hc_def[Z_AXIS][k]);
     }
-#endif
     fts_hc_apply();
 }
 
@@ -2737,7 +2719,7 @@ void homeaxis(uint8_t axis, uint8_t cnt, uint8_t* pstep)
 void homeaxis(uint8_t axis, uint8_t cnt)
 #endif //TMC2130
 {
-#ifdef FTS_HOMING
+#ifdef FTS_STEPPER
 	// Every move of a home runs unshaped, also the ones away from the stop (end stops off) and also
 	// when the caller is not G28 (selftest, homing calibration, crash recovery): see st_fts_block_direct().
 	struct HomingMoves {

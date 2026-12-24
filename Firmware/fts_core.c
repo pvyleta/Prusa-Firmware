@@ -345,14 +345,12 @@ BG_LEND static int16_t    hist_e[FTS_HIST];
 static uint8_t    hist_head;
 static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not handed on yet (x/65536 step)
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
-#ifdef FTS_HOMING
 // Z without its delay (fts_z_direct()): a move of Z alone from rest, as homing and probing make them
 // one after the other, would otherwise start a delay late and be waited for much longer still.
 static uint8_t z_direct;
 // Ticks after which motion entered now has left every delay line: the longest delay of the taps in
 // use, plus one (tap_len_set()). The end of a move is waited for that long, not for the whole line.
 static uint8_t tap_len;
-#endif
 BG_LEND static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
 #ifdef FTS_EXCITE
@@ -466,28 +464,6 @@ static __attribute__((noinline)) int16_t fir_ze(uint8_t i, uint8_t h)
 #ifdef FTS_HARMONICS
 static int8_t hc_target(uint8_t a, uint16_t m);
 #endif
-#ifdef FTS_FINE
-static uint16_t fine_mul[2];
-static uint8_t fine_iv[2];
-
-// 125 * 4096 / m for m = 2048..4095 in steps of 8 (the middle of each step), rounded
-static const uint8_t fine_inv[256] PROGMEM = {250,249,248,247,246,245,244,243,242,241,240,239,238,237,237,236,235,234,233,232,231,231,230,229,228,227,227,226,225,224,223,223,222,221,220,220,219,218,217,217,216,215,214,214,213,212,212,211,210,209,209,208,207,207,206,205,205,204,203,203,202,202,201,200,200,199,198,198,197,197,196,195,195,194,194,193,192,192,191,191,190,190,189,189,188,187,187,186,186,185,185,184,184,183,183,182,182,181,181,180,180,179,179,178,178,177,177,176,176,175,175,174,174,173,173,172,172,171,171,170,170,170,169,169,168,168,167,167,166,166,166,165,165,164,164,163,163,163,162,162,161,161,161,160,160,159,159,159,158,158,157,157,157,156,156,156,155,155,154,154,154,153,153,153,152,152,151,151,151,150,150,150,149,149,149,148,148,148,147,147,147,146,146,146,145,145,145,144,144,144,143,143,143,142,142,142,141,141,141,141,140,140,140,139,139,139,138,138,138,137,137,137,137,136,136,136,135,135,135,135,134,134,134,133,133,133,133,132,132,132,132,131,131,131,130,130,130,130,129,129,129,129,128,128,128,128,127,127,127,127,126,126,126,126,125,125};
-
-void fts_fine_scale(uint16_t m, uint16_t *mul, uint8_t *inv)
-{
-    uint16_t p = 16;
-    if (!m) { *mul = 0; *inv = 0; return; }
-    if (m >= 4096) {
-        // fast axis (more than one step per slot is possible): only the first step is timed
-        *mul = 16;
-        *inv = (uint8_t)((uint16_t)(64000u / (m >> 3))); // 125 * 4096 / m, at most 125
-        return;
-    }
-    while (m < 2048) { m <<= 1; p <<= 1; }
-    *mul = p;
-    *inv = pgm_read_byte(&fine_inv[(m >> 3) - 256]);
-}
-#endif
 
 // ------------------------------------------------------------------------------------------
 // Pressure advance. The offset of E is K times its speed. Klipper's and Prusa Buddy's way: the
@@ -598,16 +574,10 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 #ifdef FTS_EXCITE
         if (d) quiet[a] = 0; else if (quiet[a] != 255) ++quiet[a];
 #endif
-#ifdef FTS_HOMING
         m = z_direct > 1 ? d : fir_axis(a, h);
     }
     else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = z_direct ? d : fir_ze(0, h); }
     else if (z_direct > 1) { hist_e[h] = d; m = d; }
-#else
-        m = fir_axis(a, h);
-    }
-    else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
-#endif
     else {
         hist_e[h] = d; m = fir_ze(1, h);
         if (pa_live || pa_given) m += pa_step(h);
@@ -616,18 +586,6 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
     s->mag[a] = (uint16_t)m;
 #ifdef FTS_HARMONICS
     if (a < FTS_HC_AXES) s->hc[a] = hc_target(a, (uint16_t)m);
-#endif
-#ifdef FTS_FINE
-    if (a < 2) {
-        // the same speed as last time (cruise) needs no new scale
-        static uint16_t last[2];
-        if ((uint16_t)m != last[a]) {
-            last[a] = (uint16_t)m;
-            fts_fine_scale((uint16_t)m, &fine_mul[a], &fine_iv[a]);
-        }
-        s->fmul[a] = fine_mul[a];
-        s->finv[a] = fine_iv[a];
-    }
 #endif
 }
 
@@ -687,7 +645,6 @@ static void exc_tick(void)
 }
 #endif
 
-#ifdef FTS_HOMING
 static __attribute__((noinline)) void tap_len_set(void)
 {
     uint8_t m = 0;
@@ -697,7 +654,6 @@ static __attribute__((noinline)) void tap_len_set(void)
     }
     tap_len = m + 1;
 }
-#endif
 
 #ifdef FTS_EXCITE
 // A pending change (fts_set_taps_live), once per tick before the motion is entered
@@ -709,9 +665,7 @@ static __attribute__((noinline)) void swap_poll(void)
         if (quiet[a] >= swap_end[a]) { // nothing either tap set reads: a plain swap
             taps[a] = taps_new[a];
             swap_pend[a] = 0;
-#ifdef FTS_HOMING
             tap_len_set();
-#endif
         } else any = 1;
     }
     swap_any = any;
@@ -732,14 +686,12 @@ uint8_t fts_produce(void)
 
 #ifdef FTS_EXCITE
     if (swap_any) {
-#ifdef FTS_HOMING
         if (!hist_busy) {
             // From rest: every tap has read all there was. What still lies further back in the lines
             // (they do not run on to their end, tap_len) must not come out through a longer tap.
             memset(hist_xy, 0, sizeof(hist_xy));
             quiet[0] = quiet[1] = 255;
         }
-#endif
         swap_poll();
     }
 #endif
@@ -778,7 +730,6 @@ uint8_t fts_produce(void)
     s->dir = dir;
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
-#ifdef FTS_HOMING
     // (the segment queue is looked at by fts_busy() itself. A line counts up to its longest tap; while a
     // change of the taps waits, in full, so that the pause it waits for is long enough.) Z alone has left its line after its delay,
     // which is none when it runs undelayed.
@@ -793,9 +744,6 @@ uint8_t fts_produce(void)
         if (hist_busy <= need) hist_busy = need; else hist_busy = hist_busy - 1;
     } else if (hist_busy) hist_busy = hist_busy - 1;
     if (hist_busy < pa_live) hist_busy = pa_live; // the window of the pressure advance reaches further back
-#else
-    if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
-#endif
     // advance that a limited rate has held back still has to come out, and the last of it then
     // still has to get through the queue and the DDA (as motion entered now, see above)
     if (pa_given && hist_busy < FTS_SEG_Q + 2) hist_busy = FTS_SEG_Q + 2;
@@ -810,13 +758,9 @@ uint8_t fts_produce(void)
 // ------------------------------------------------------------------------------------------
 BG_LEND fts_dda_t fts_dda;
 #ifdef FTS_HARMONICS
-#ifdef FTS_EVENT
 // 32-byte aligned (no row crosses a 256-byte page): the step interrupts (fts_event_avr.h) address
 // an entry of a row with an ori
 BG_LEND int8_t  fts_hc_dd[FTS_HC_AXES][32] __attribute__((aligned(32)));
-#else
-BG_LEND int8_t  fts_hc_dd[FTS_HC_AXES][32];
-#endif
 uint8_t fts_hc_idx[FTS_HC_AXES];
 BG_LEND static int8_t   hc_shift[FTS_HC_AXES][32];    // the shifts themselves (fts_hc_dd is their difference)
 int8_t  fts_hc_gain[FTS_HC_AXES];             // share of the table in use: 0, 4, 8, 12, 16 (all of it)
@@ -824,12 +768,8 @@ BG_LEND static uint16_t hc_thresh[FTS_HC_AXES][4];    // speed from which 1, 2, 
 static uint16_t hc_max[FTS_HC_AXES];          // speed from which nothing applies, 0 = no limit
 #define HC_HYST 16                            // speed band in which the gain keeps its value
 static uint8_t  hc_gated;                     // bit per axis: its gain depends on the speed
-#ifdef FTS_EVENT
 static uint8_t  hc_any;                       // bit per axis: the table is not all zero
 #define HC_ANY(x) x
-#else
-#define HC_ANY(x)
-#endif
 
 // The axis stands on a whole step: half a step away from both boundaries of the cell of its
 // present index. Boundary i is above index i, boundary i - 1 below it.
@@ -957,10 +897,6 @@ uint8_t fts_tick_boundary(void)
             }
         }
     }
-#ifdef FTS_FINE
-    fts_dda.fmul[0] = s->fmul[0]; fts_dda.fmul[1] = s->fmul[1];
-    fts_dda.finv[0] = s->finv[0]; fts_dda.finv[1] = s->finv[1];
-#endif
 #ifdef FTS_HARMONICS
     {
         // one axis per tick: at most one multiplication here. Written out per axis, so the
@@ -974,7 +910,6 @@ uint8_t fts_tick_boundary(void)
     return 0;
 }
 
-#ifdef FTS_EVENT
 #ifdef __AVR__
 typedef __uint24 ev_u24;            // shifts of a 24 bit value: 3 bytes, not 4
 #else
@@ -1277,7 +1212,6 @@ uint8_t fts_event_boundary(fts_ev_out_t *o)
     seg_tail = (tail + 1) & (FTS_SEG_Q - 1);
     return 0;
 }
-#endif
 
 // ------------------------------------------------------------------------------------------
 uint8_t fts_busy(void)
@@ -1285,15 +1219,10 @@ uint8_t fts_busy(void)
 #ifdef FTS_EXCITE
     if (exc_on) return 1;
 #endif
-#ifdef FTS_HOMING
     // hist_busy counts the delay lines only; what they gave out may still wait in the segment queue
     return gen_busy || hist_busy || seg_head != seg_tail;
-#else
-    return gen_busy || hist_busy;
-#endif
 }
 
-#ifdef FTS_HOMING
 uint8_t fts_z_is_direct(void) { return z_direct; }
 
 void fts_z_direct(uint8_t on)
@@ -1310,15 +1239,10 @@ void fts_z_direct(uint8_t on)
 }
 
 void fts_direct_all(void) { z_direct = 2; }
-#endif
 
 uint8_t fts_pipeline_busy(void)
 {
-#ifdef FTS_HOMING
     return hist_busy || seg_head != seg_tail;
-#else
-    return hist_busy;
-#endif
 }
 
 uint8_t fts_ticks;
@@ -1332,11 +1256,7 @@ uint8_t fts_e_tick(void)
 uint8_t fts_ticks_stepped(void)
 {
     const uint8_t t = (uint8_t)(fts_ticks - ((seg_head - seg_tail) & (FTS_SEG_Q - 1)));
-#ifdef FTS_EVENT
     return (uint8_t)(t - 2); // the tick being stepped and the one planned ahead of it
-#else
-    return fts_dda.sub ? (uint8_t)(t - 1) : t; // the DDA is in the middle of a tick
-#endif
 }
 
 #ifdef FTS_EXCITE
@@ -1381,14 +1301,12 @@ uint8_t fts_set_taps(const fts_taps_t t[FTS_NUM_AXIS])
             taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
         }
     }
-#ifdef FTS_HOMING
     tap_len_set();
     // The lines have not run on to their end: motion the old taps have read already may still lie where
     // a longer new one would read it again.
     memset(hist_xy, 0, sizeof(hist_xy));
     memset(hist_z, 0, sizeof(hist_z));
     memset(hist_e, 0, sizeof(hist_e));
-#endif
     pa_window(taps_ze[1][0].delay);
     return 1;
 }
@@ -1402,9 +1320,7 @@ void fts_flush(void)
     swap_pend[0] = swap_pend[1] = 0;
     swap_any = 0;
     quiet[0] = quiet[1] = 255; // the delay lines are cleared below
-#ifdef FTS_HOMING
     tap_len_set();
-#endif
 #endif
     FTS_ATOMIC {
         seg_tail = seg_head;
@@ -1473,9 +1389,7 @@ void fts_init(void)
 #endif
     memset(pa_flag, 0, sizeof(pa_flag));
     pa_win_sum = pa_sum_a = pa_sum_b = 0; pa_given = 0; pa_k = 0; pa_live = 0;
-#ifdef FTS_HOMING
     z_direct = 0;
-#endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
 #ifdef FTS_EXCITE
@@ -1500,8 +1414,6 @@ void fts_init(void)
         taps_ze[a][0].weight = taps_ze[a][1].weight = 128;
     }
     pa_window(FTS_PA_HALF);
-#ifdef FTS_HOMING
     tap_len_set();
-#endif
 }
 #endif // FTS_STEPPER || FTS_STANDALONE
