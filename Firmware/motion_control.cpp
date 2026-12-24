@@ -127,7 +127,7 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
 
     // 20200417 - FormerLurker - rename millimeters_of_travel to millimeters_of_travel_arc to better describe what we are
     // calculating here
-    const float millimeters_of_travel_arc = hypot(angular_travel_total * radius, fabs(travel_z));
+    const float millimeters_of_travel_arc = hypot_xy(angular_travel_total * radius, fabs(travel_z));
     if (millimeters_of_travel_arc < 0.001) { return; }
 
     // Calculate the number of arc segments

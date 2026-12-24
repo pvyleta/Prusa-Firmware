@@ -328,7 +328,13 @@ mm=$(../mmu2/run.sh 2>&1) || fail=1
 echo "== MMU protocol"; echo "$mm"
 echo "" >> "$sum"; echo "MMU protocol: $(echo "$mm" | tail -1)" >> "$sum"
 
-# 17. binary G-code converter (Firmware/bgcode.cpp, bgcode_asm.cpp): 300 random .bgcode files with every kind of
+# 17. G-code integer parser (Firmware/parse_long.c, in place of the library's strtol()): on the PC the
+#     same value and end of number as strtol() for base 10 and 16, fixed and 2 million random texts.
+pl=$(../parse_long/run.sh 2>&1) || fail=1
+echo "== G-code integer parser"; echo "$pl"
+echo "" >> "$sum"; echo "G-code integer parser: $(echo "$pl" | tail -1)" >> "$sum"
+
+# 18. binary G-code converter (Firmware/bgcode.cpp, bgcode_asm.cpp): 300 random .bgcode files with every kind of
 #     packed byte, comment, command and reference the converter has a path for: the C++ decoders on the PC and
 #     the hand-written AVR loops in simavr give what libbgcode's rules give; the same files with a few bytes
 #     changed end with a result, no access outside the RAM (prototype/bgcode/test.sh).
