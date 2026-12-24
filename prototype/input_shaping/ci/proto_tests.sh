@@ -342,5 +342,13 @@ bg=$(../bgcode/test.sh 300 1 2>&1) || fail=1
 echo "== binary G-code converter"; echo "$bg"
 echo "" >> "$sum"; echo "Binary G-code converter: $(echo "$bg" | tail -1)" >> "$sum"
 
+# 18. small printf (Firmware/printf_small.c, build option PRINTF_SMALL) against avr-libc's float printf in
+#     simavr: every conversion the firmware uses. Integers and texts the same; %f at most one unit of the last
+#     decimal off, or different only behind the 7th significant digit (prototype/printf_small/run.sh).
+ps=$(../printf_small/run.sh 2>&1) || fail=1
+ps=$(echo "$ps" | grep -v Loaded)
+echo "== small printf"; echo "$ps"
+echo "" >> "$sum"; echo "Small printf: $(echo "$ps" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail
