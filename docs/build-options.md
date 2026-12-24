@@ -29,10 +29,10 @@ Measured with avr-gcc 15.3 on 24 December 2026; the application area is 248 KB.
 
 | Build | Flash free, English MK3S | All languages |
 |---|---|---|
-| none | @stock@ | @stockl@ |
-| `FTS_STEPPER` | @fts@ | @ftsl@ |
-| `FTS_STEPPER` + `FTS_HARMONICS`, `FARM_MODE=OFF` | @harm@ | @harml@ |
-| `FTS_STEPPER` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE` + `HOTEND_FAN_FF` + `BGCODE` + `PRINTF_SMALL` + `XFLASH_DATA`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | does not fit | @dailyl@ |
+| none | about 22.4 KB | 32.1 KB |
+| `FTS_STEPPER` | about 7.0 KB | 16.8 KB |
+| `FTS_STEPPER` + `FTS_HARMONICS`, `FARM_MODE=OFF` | about 2.1 KB | 9.8 KB |
+| `FTS_STEPPER` + `FTS_HARMONICS` + `ACCEL_ADXL345` + `FTS_EV_INLINE` + `HOTEND_FAN_FF` + `BGCODE` + `PRINTF_SMALL` + `XFLASH_DATA`, `MMU_SUPPORT=OFF`, `FARM_MODE=OFF`, `FW_SIZE_OPT=1` (the daily build) | about 0.8 KB | 10.0 KB |
 
 A build with all languages is smaller than the English one: its texts are only in the external flash (2026-12, avr-gcc 15.3).
 
