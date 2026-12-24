@@ -742,12 +742,12 @@ def main():
             symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         # daily: its English build is for the simulator only (SIM_ENGLISH_256K), the release image is dailylang
         # dstock: simulator only as well
-        limit = 256 * 1024 if b in ('daily', 'dstock') else FLASH_LIMIT
+        limit = 256 * 1024 if b == 'dstock' or (b == 'daily' and 'dailylang' in elfs) else FLASH_LIMIT
         check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
               'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
-        if b == 'daily':
+        if b in ('daily', 'dailylang'):
             # FTS_HOMING: every block runs on the time-sliced path and the stock interrupt is not built
-            check('size', 'daily: the stock stepper interrupt is not built',
+            check('size', '%s: the stock stepper interrupt is not built' % b,
                   not re.search(r' __vector_fts_stock$', nm, re.M) and flash < flash_of.get('dstock', flash + 1),
                   'flash %d B, without FTS_HOMING %s B' % (flash, flash_of.get('dstock', '?')))
             continue

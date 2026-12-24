@@ -419,7 +419,8 @@ motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 
 ## Homing and probing on this path (build option `FTS_HOMING`, with `FTS_EVENT`; issue 201)
 
 Off by default, on in the daily build. With it, blocks planned while the end stops are checked run on the time-sliced path too, so
-`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt.
+`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt. Simulator-tested; on the printer (issue 201) homing, `G80`, a dry
+print, a crash and the selftest so far, not yet power panic or `M45`.
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
