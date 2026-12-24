@@ -1413,7 +1413,11 @@ Having the real displacement of the head, we can calculate the total movement le
   // Reset the block flag.
   block->flag = 0;
 #ifdef FTS_STEPPER
+#ifdef FTS_HOMING
+  if (st_fts_block_allowed(block->steps[X_AXIS].wide || block->steps[Y_AXIS].wide))
+#else
   if (st_fts_block_allowed())
+#endif
       block->flag = BLOCK_FLAG_FTS;
 #endif
 

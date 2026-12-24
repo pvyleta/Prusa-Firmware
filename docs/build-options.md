@@ -17,6 +17,7 @@ title: Build options and combinations
 | `ACCEL_ADXL345` | OFF | `M955`: ADXL345 accelerometer on the P3 header; with `FTS_STEPPER` also `M957` input shaper calibration (MZV frequency per axis, issue #88) and `M74` (Y frequency follows the print's weight), about 7.3 KB flash and 360 B RAM. With `FTS_EVENT` + `FTS_HARMONICS` it fits with `MMU_SUPPORT=OFF` and `FARM_MODE=OFF` (about 13.3 KB free at `FW_SIZE_OPT=1`) |
 | `FW_SIZE_OPT` | 0 | 1 or 2: extra size optimisation flags |
 | `FTS_EV_INLINE` | OFF | With `FTS_EVENT`: the step time maths inline in the E and tone cancelling paths, about 90 cycles less per call and about 1.2 KB flash (issue #131). Fits with `MMU_SUPPORT=OFF` (the daily build) |
+| `FTS_HOMING` | OFF | With `FTS_EVENT`: homing and probing (`G28`, `G80`, and the homing and Z moves of `M45` and of the selftest) on the new stepper too, stopped by the step that sees the end stop or the PINDA (issue #201). About 0.8 KB flash and 7 B RAM. Simulator-tested only (`G28`, `G80`, crash, power panic; `M45` and the selftest were not run), not yet in the daily build. The stock stepper is still built in: the PINDA search of `M45` and the moves of a power panic use it |
 | `PRINTF_SMALL` | OFF | The firmware's own small `printf` (`Firmware/printf_small.c`) instead of avr-libc's float `printf`: about 1.3 KB less flash. Knows the conversions the firmware uses (`%d %i %u %x %X %c %s %S %f %%`); `%f` rounds half up, so a value exactly between two steps can print one unit of the last decimal higher (issue #235). On in the daily build |
 | `HOTEND_FAN_FF` | OFF | Hotend heater power follows the print fan at once, instead of after the temperature has moved (issue #211), about 0.35 KB flash. Works only with a thermal model calibrated on the printer (`M310 A` or Calibration > Thermal Model cal.); calibrate again after putting a silicone sock on or taking it off. In the daily build |
 | `JUNCTION_DEVIATION` (`Firmware/Configuration_adv.h`) | on | Junction deviation at joints instead of X/Y jerk, `M205 J` (issue #141), about 1.2 KB flash and 12 B RAM |
@@ -54,5 +55,5 @@ A build with all languages is smaller than the English one: its texts are only i
   pressure advance (`M900 K`) and `M594` keep working. Stock Linear Advance is only in builds without it.
 - `M594` needs 8 or 16 microsteps on X / Y; at 16 (stock 1.8° motors) only the 2nd harmonic (`C`, `D`).
 - Stealth mode has no crash detection (as in stock).
-- Homing, mesh levelling and calibration always use the stock stepper.
+- Homing, mesh levelling and calibration use the stock stepper, unless the build has `FTS_HOMING`.
 - `FTS_EVENT`, `FTS_FINE` and `FTS_HARMONICS` replace interrupt code, so they cannot be switched at runtime.

@@ -345,6 +345,11 @@ BG_LEND static int16_t    hist_e[FTS_HIST];
 static uint8_t    hist_head;
 static uint8_t    fir_rem[FTS_NUM_AXIS];        // part of the FIR sum not handed on yet (x/65536 step)
 static volatile uint8_t hist_busy; // ticks until the delay lines are known to be empty
+#ifdef FTS_HOMING
+// Z without its delay (fts_z_direct()): a move of Z alone from rest, as homing and probing make them
+// one after the other, would otherwise start a delay late and be waited for much longer still.
+static uint8_t z_direct;
+#endif
 BG_LEND static fts_taps_t taps[2];
 static fts_tap_t  taps_ze[2][2];
 #ifdef FTS_EXCITE
@@ -592,7 +597,11 @@ static inline __attribute__((always_inline)) void prod_axis(const uint8_t a, con
 #endif
         m = fir_axis(a, h);
     }
+#ifdef FTS_HOMING
+    else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = z_direct ? d : fir_ze(0, h); }
+#else
     else if (a == FTS_Z) { hist_z[h & (FTS_HIST_ZE - 1)] = d; m = fir_ze(0, h); }
+#endif
     else {
         hist_e[h] = d; m = fir_ze(1, h);
         if (pa_live || pa_given) m += pa_step(h);
@@ -738,7 +747,17 @@ uint8_t fts_produce(void)
     s->dir = dir;
     // Motion entered now has left the delay lines after FTS_HIST ticks and the queue and the
     // DDA after FTS_SEG_Q more.
+#ifdef FTS_HOMING
+    // (the segment queue is looked at by fts_busy() itself.) Z alone has left its line after its delay,
+    // which is none when it runs undelayed.
+    if (any) {
+        const uint8_t need = (gen_d[0] || gen_d[1] || gen_d[3]) ? FTS_HIST
+            : z_direct ? 1 : (uint8_t)((taps_ze[0][0].delay > taps_ze[0][1].delay ? taps_ze[0][0].delay : taps_ze[0][1].delay) + 1);
+        if (hist_busy <= need) hist_busy = need; else hist_busy = hist_busy - 1;
+    } else if (hist_busy) hist_busy = hist_busy - 1;
+#else
     if (any) hist_busy = FTS_HIST + FTS_SEG_Q; else if (hist_busy) hist_busy = hist_busy - 1;
+#endif
     // advance that a limited rate has held back still has to come out, and the last of it then
     // still has to get through the queue and the DDA (as motion entered now, see above)
     if (pa_given && hist_busy < FTS_SEG_Q + 2) hist_busy = FTS_SEG_Q + 2;
@@ -1228,12 +1247,31 @@ uint8_t fts_busy(void)
 #ifdef FTS_EXCITE
     if (exc_on) return 1;
 #endif
+#ifdef FTS_HOMING
+    // hist_busy counts the delay lines only; what they gave out may still wait in the segment queue
+    return gen_busy || hist_busy || seg_head != seg_tail;
+#else
     return gen_busy || hist_busy;
+#endif
 }
+
+#ifdef FTS_HOMING
+uint8_t fts_z_is_direct(void) { return z_direct; }
+
+void fts_z_direct(uint8_t on)
+{
+    if (z_direct && !on) memset(hist_z, 0, sizeof(hist_z)); // what went out undelayed must not come out again
+    z_direct = on;
+}
+#endif
 
 uint8_t fts_pipeline_busy(void)
 {
+#ifdef FTS_HOMING
+    return hist_busy || seg_head != seg_tail;
+#else
     return hist_busy;
+#endif
 }
 
 uint8_t fts_ticks;
@@ -1377,6 +1415,9 @@ void fts_init(void)
 #endif
     memset(pa_flag, 0, sizeof(pa_flag));
     pa_win_sum = pa_sum_a = pa_sum_b = 0; pa_given = 0; pa_k = 0; pa_live = 0;
+#ifdef FTS_HOMING
+    z_direct = 0;
+#endif
     hist_head = 0; hist_busy = 0; gen_busy = 0; gen_frozen = 0;
     seg_head = seg_tail = 0;
 #ifdef FTS_EXCITE

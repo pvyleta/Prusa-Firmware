@@ -69,13 +69,17 @@ option(ACCEL_ADXL345 "ADXL345 accelerometer on P3 for resonance measurement (exp
 option(SIM_ENGLISH_256K "Simulator only, never flash it: *_ENGLISH may use the bootloader's 8K" OFF)
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
+# FTS_HOMING (with FTS_EVENT): homing and probing on the time-sliced stepper as well, stopped at the step that sees
+# the end stop or the PINDA (issue 201). The stock stepper interrupt is still built: the PINDA search of M45 and the
+# moves of a power panic use it.
+option(FTS_HOMING "Homing and probing on the time-sliced stepper too (needs FTS_EVENT, experimental)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
 # The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
 # avr-libc's float printf: about 1.2 KB less flash. %f can differ from the library in the last decimal.
 option(PRINTF_SMALL "Small vfprintf() of the firmware instead of avr-libc's float printf" OFF)
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE)
+foreach(opt FTS_STEPPER FTS_HARMONICS FTS_FINE FTS_EVENT FTS_EV_INLINE FTS_HOMING ACCEL_ADXL345 HOTEND_FAN_FF BGCODE)
   if(${opt})
     add_compile_definitions(${opt})
   endif()

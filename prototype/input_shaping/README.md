@@ -105,7 +105,8 @@ Correctness:
 build has the same size and the same functions as before (only the link order changes).
 
 - Blocks planned while the endstops are off (print moves) are flagged `BLOCK_FLAG_FTS` and run
-  on the time-sliced path. Homing, bed levelling and calibration stay on the stock interrupt.
+  on the time-sliced path. Homing, bed levelling and calibration stay on the stock interrupt
+  (unless built with `FTS_HOMING`, see below).
 - Timer1 is shared: `TIMER1_COMPA` is the stock interrupt, `TIMER1_COMPC` the 16 kHz step
   interrupt of the new path and `TIMER1_COMPB` its tick boundary and producer. The two paths
   hand over only when the motors stand still (the pipeline has to run empty first).
@@ -415,6 +416,53 @@ Without inlining `ev_recip_norm` it is +134 B and about 0.3 points less.
 Not possible: a compare channel of its own for E. Timers 3, 4 and 5 all drive PWM (fans, heater, beeper,
 motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 has no fourth channel.
 
+## Homing and probing on this path (build option `FTS_HOMING`, with `FTS_EVENT`; issue 201)
+
+Off by default. With it, blocks planned while the end stops are checked run on the time-sliced path too, so
+`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt. Simulator-tested only.
+
+- **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
+  run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
+  the step edge (2 cycles before it); the second stalled step in a row while `enable_endstops()` is on
+  calls `ev_hook_stall()` (assembler frame `ev_stall_call`, 19 B of stack plus the function's). Z: `ev_z_axis()`
+  asks `st_fts_z_endstop()` before every step (PINDA and stall output going down or while
+  `enable_z_endstop()` is on, stall output going up). As in the stock interrupt the step after the second
+  sample is still made, so the motors stop at the very step they stop at there.
+- **The stop** (`ev_halt()`): the steps left in the ticks of X and Y are set aside, their interrupts and Z
+  take nothing more, no tick is planned (`ev_stop`). At the next tick, outside the producer (where a crash
+  may stop the print too), `fts_ev_flush()` and `fts_flush()` drop the rest: the planned steps come off
+  `count_position`, the pipeline is emptied and the block the generator is in is discarded. Until then
+  `st_synchronize()` waits and no new block is taken. A block the generator started after the one that hit
+  the stop goes with it; homing and probing wait for each move.
+- **Z without its delay** (`fts_z_direct()`): Z is delayed to the centre of the X / Y shapers. A move of Z
+  alone from rest needs none, and with the delay `G80` 7x7 took 55.5 s in MK404 instead of 37.6 s (every Z
+  move started a delay late and was waited for 72 ms after its last tick). Such a move now runs undelayed,
+  a block that moves another axis then waits for Z to arrive (a stop anyway: Z jerk), and `fts_busy()` looks
+  at the segment queue itself instead of counting 8 ticks more. `G80` 7x7: 40.7 s. What is left: every Z
+  move starts about 5 ms later (producer, the tick planned 1 ms ahead, the first step after a whole step of
+  distance) and follows the exact ramp, which the stock interrupt runs ahead of by a few ms.
+- **Still on the stock interrupt:** a move of X or Y that has to stop on the PINDA (`enable_z_endstop()`,
+  the search for the calibration points of `M45`: the X and Y step interrupts do not look at the PINDA),
+  and the moves of a power panic. Removing the stock stepper (issue 201, part 4) needs both.
+- **Cost** on the daily build (avr-gcc 15, `FW_SIZE_OPT=1`): +832 B flash and +7 B RAM (1,602 B of flash
+  left in the release image), deepest stack 762 B instead of 760 B (profile print).
+- **Time in interrupts** (cycles counted in the disassembly, 16 per us; the flush measured with Timer1 in
+  MK404 over the 202 stops of a `G80` 7x7 with `G28 W`):
+  - every X / Y step: at most 4 cycles more (the stall output is read and kept), at most 12 on a stalled step;
+  - the X / Y step that stops the move: about 125 cycles (8 us) more, once per stop (`ev_stall_call`, its
+    13 registers, `ev_hook_stall()`, `ev_halt()`);
+  - every Z step, in the interrupts-off part of compare B that makes the step: 9 cycles more while no end
+    stop is checked, at most 43 (2.7 us) while one is, at most 85 (5.3 us) on the step that stops;
+  - the tick after a stop, in compare B with the motors standing: `fts_ev_flush()` with interrupts off, at
+    most 62 us (the call a crash or a pause makes from `quickStop()`), then `fts_flush()` with interrupts
+    on except for its own short part; both together at most 373 us.
+- **Tests** (`--dhome`, the daily build with `FTS_HOMING`, against `--daily`): all 44 touches and end positions
+  of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
+  with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
+  `G28 Z`, a crash, a power panic and the 300 mm/s passes as on the daily build. MK404's motor stalls at
+  once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
+  were not run: their homing and Z moves take this path too and are not covered by a test.
+
 ## Continuous integration
 
 `.github/workflows/sim-tests.yml` runs on every pull request (and on pushes to `MK3*`). Both jobs
@@ -424,7 +472,7 @@ call scripts in `ci/`, which also run locally:
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
   100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build with `FTS_HOMING` (`--dhome`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
   [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:

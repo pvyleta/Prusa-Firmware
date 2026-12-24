@@ -206,6 +206,15 @@ extern int32_t fts_gen_position[FTS_NUM_AXIS];
 // Stop the generator where it is and let the pipeline run empty. Unlike fts_flush() the
 // motors end exactly at fts_gen_position, at the cost of the pipeline delay.
 void    fts_freeze(uint8_t on);
+#ifdef FTS_HOMING
+// Z without its delay (build option FTS_HOMING). Z is delayed to the centre of the X / Y shapers so
+// that it keeps its place in a move with X, Y or E. A move of Z alone from rest (homing, the probing
+// of G80) needs no delay: with it every such move starts that much later, and its end is waited for
+// longer still. Switch only while fts_busy() is 0; while it is on, a block that moves another axis
+// must wait for fts_busy() to be 0 (fts_hook_next_block() returns NULL until then).
+void    fts_z_direct(uint8_t on);
+uint8_t fts_z_is_direct(void);
+#endif
 // True while generated steps are still on their way to the motors (ignores a waiting block).
 uint8_t fts_pipeline_busy(void);
 // Ticks produced so far (modulo 256), to tell when the motion of a block has been stepped:
