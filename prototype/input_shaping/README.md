@@ -182,6 +182,11 @@ travel, LCD menu in use). The MK3S has 8,192 B of RAM, the stack grows down from
 | stock, avr-gcc 15.3 | 5,815 B | 529 B | 1,847 B |
 | FTS_STEPPER, avr-gcc 15.3 | 6,333 B | 767 B while printing, 888 B once in `M960` | 970 B |
 
+The simulator only sees the paths its runs take. `ci/stack_check.py <build directory>` (CI: part 1 of `sim-run`,
+on the daily build) links the build once more with GCC's stack usage and call graph output and fails when a single
+function takes more than 300 B, or more than its own limit in the script's `ALLOWED` list. It also prints the largest
+frames and the deepest path under `main` and every interrupt; those paths are upper bounds and are not checked.
+
 Issue #8 (2026-12-19), measured with `ci/sim_tests.py` (all 12 MK404 runs, avr-gcc 7.3, English build).
 Z and E only need a delay to the centre of the X/Y shapers, so they keep two taps instead of
 ten, and Z's delay line is 32 ticks instead of 64. (E's line stays 64 ticks since pressure
