@@ -423,7 +423,8 @@ def sd_bgcode_script(d, mk404):
          'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
 # End stop positions per touch (MK404, 1/256 full steps, 1024 = one electrical period), slow touches expected,
-# electrical periods the motor slips before the stall shows (default 0).
+# electrical periods the motor slips before the stall shows (default 0), and how many it ends away from the stop if the
+# homing threshold is above HOME_SGT (default 0).
 # The calibrated motor phase is the one at stop 0.
 HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200], 1),
              # measured on the printer: stalls one full step (256) apart, up to two from the calibrated phase
@@ -431,9 +432,14 @@ HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200],
              # measured on the printer: the motor slips periods before the stall shows, so counted positions never agree
              ('slips', [0], 1, 3), ('slips, full step late', [-240], 1, 3),
              ('slips, two full steps late, then one', [-518, -518, -240], 2, 3),
-             ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
+             # measured on the printer (issue 239): a stall reported late leaves the motor whole periods from the stop
+             ('threshold, 1 period', [0], 1, 0, 1), ('threshold, 3 periods', [0], 1, 0, 3), ('threshold, 2 periods', [0], 1, 0, 2),
+             ('threshold, 0 periods', [0], 1, 0, 0), ('one touch a period off', [0, 1024, 0], 2), ('stall in mid-axis', [60000, 0], 3),
              ('new motor phase', [400, 400, 660, 400, 660, 660], 5), ('new motor phase, next home', [700], 1),
              ('touches never agree', [0, 13000] * 5, 8)]
+
+# The highest homing thresholds (SGT) without such homes, measured with 0.9 degree motors; not known for 1.8 degree ones
+HOME_SGT = {'X': 0, 'Y': -3}
 
 def home_check_script(ax, fine):
     """Homes one axis per HOMECHECK entry and prints where it ended."""
@@ -444,11 +450,15 @@ def home_check_script(ax, fine):
     def gcode(*lines):
         for g in lines: out.extend([g] if '::' in g else ['Serial0::SendGCode(%s)' % g, 'Serial0::WaitForLine(ok)'])
     if fine:  # stepper_type of the axis = Moons 0.9 degree, in the settings stored by M500
-        gcode('M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230), 'M501', 'M350 %s8' % ax, 'M92 %s100' % ax)
+        # and a reset: the homing threshold of the motor type is only loaded at the start
+        gcode('M350 %s8' % ax, 'M92 %s100' % ax, 'M500', 'EEPROM::Poke(%d,0)' % (229 if x else 230))
+        out += ['Board::Reset()', 'Serial0::WaitForLineContains(SD init fail)', 'Board::WaitMs(1500)']
     gcode('G91', ax + '::AddStop(0)', ax + '::SetMSCNT(%d)' % (728 if x else 376))
-    for _, stops, _, *slips in HOMECHECK:
+    for _, stops, _, *more in HOMECHECK:
+        slips, away = (more + [0, 0])[:2]
         gcode('G1 %s50 F6000' % ax, 'M400', ax + '::ClearStops()',
-              '%s::SetSlips(%d)' % (ax, *(slips or [0])), *['%s::AddStop(%d)' % (ax, p) for p in stops])
+              '%s::SetSlips(%d)' % (ax, slips),
+              '%s::SetRebound(%d,%d)' % (ax, HOME_SGT[ax] if fine else 63, away), *['%s::AddStop(%d)' % (ax, p) for p in stops])
         gcode('G28 ' + ax, ax + '::PrintPos()')
     return out + ['Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
