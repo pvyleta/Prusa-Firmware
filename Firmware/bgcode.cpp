@@ -194,7 +194,11 @@ BG_INLINE void text_char(uint8_t c) {
 }
 
 #endif
-static const char mp_tbl[16] PROGMEM = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ', '\n', 'G', 'X', 0};
+extern "C" {
+extern const char bg_mp_tbl[16] PROGMEM;
+const char bg_mp_tbl[16] PROGMEM __attribute__((used)) = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ', '\n', 'G', 'X', 0};
+}
+#define mp_tbl bg_mp_tbl
 #if BG_GENERIC
 
 BG_INLINE uint8_t mp_get_char(uint8_t c) {
@@ -465,6 +469,7 @@ struct MpState {
     uint8_t *tp, *oend;
     const char *tbl;
     uint8_t nl, add_space, fq, cbuf;
+    uint8_t mode; // bit 0 packing, bit 1 one 0xFF seen (cmd_count), bit 2 command byte follows (cmd_active)
 } __attribute__((packed));
 extern "C" void bg_hs_run(HsState *s);
 extern "C" void bg_mp_run(MpState *s);
@@ -595,45 +600,50 @@ const uint8_t bg_tclass[128] PROGMEM __attribute__((used)) = {
 };
 }
 #define tclass bg_tclass
-// MeatPack byte -> its two characters when both nibbles are digits or '.', else 0 (bgcode_asm.cpp)
+// MeatPack byte -> two bytes for bg_mp_run (bgcode_asm.cpp). Both nibbles digits or '.': the two characters.
+// Else a class below ' ' and the one digit or '.' of the byte, if it has one:
+// 1 newline first (the rest is ignored), 2 G + digit, 3 full character follows + digit, 4 X + digit,
+// 5 digit + newline, 6 0xFF, 7 E/space + digit, 8 digit + E/space, 9 digit + full character follows, 10 others.
 extern "C" {
 extern const char bg_mp_pair[512] PROGMEM;
 const char bg_mp_pair[512] PROGMEM __attribute__((used)) = {
     '0','0', '1','0', '2','0', '3','0', '4','0', '5','0', '6','0', '7','0',
-    '8','0', '9','0', '.','0', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','0', '9','0', '.','0', 7,'0', 1,0, 2,'0', 4,'0', 3,'0',
     '0','1', '1','1', '2','1', '3','1', '4','1', '5','1', '6','1', '7','1',
-    '8','1', '9','1', '.','1', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','1', '9','1', '.','1', 7,'1', 1,0, 2,'1', 4,'1', 3,'1',
     '0','2', '1','2', '2','2', '3','2', '4','2', '5','2', '6','2', '7','2',
-    '8','2', '9','2', '.','2', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','2', '9','2', '.','2', 7,'2', 1,0, 2,'2', 4,'2', 3,'2',
     '0','3', '1','3', '2','3', '3','3', '4','3', '5','3', '6','3', '7','3',
-    '8','3', '9','3', '.','3', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','3', '9','3', '.','3', 7,'3', 1,0, 2,'3', 4,'3', 3,'3',
     '0','4', '1','4', '2','4', '3','4', '4','4', '5','4', '6','4', '7','4',
-    '8','4', '9','4', '.','4', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','4', '9','4', '.','4', 7,'4', 1,0, 2,'4', 4,'4', 3,'4',
     '0','5', '1','5', '2','5', '3','5', '4','5', '5','5', '6','5', '7','5',
-    '8','5', '9','5', '.','5', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','5', '9','5', '.','5', 7,'5', 1,0, 2,'5', 4,'5', 3,'5',
     '0','6', '1','6', '2','6', '3','6', '4','6', '5','6', '6','6', '7','6',
-    '8','6', '9','6', '.','6', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','6', '9','6', '.','6', 7,'6', 1,0, 2,'6', 4,'6', 3,'6',
     '0','7', '1','7', '2','7', '3','7', '4','7', '5','7', '6','7', '7','7',
-    '8','7', '9','7', '.','7', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','7', '9','7', '.','7', 7,'7', 1,0, 2,'7', 4,'7', 3,'7',
     '0','8', '1','8', '2','8', '3','8', '4','8', '5','8', '6','8', '7','8',
-    '8','8', '9','8', '.','8', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','8', '9','8', '.','8', 7,'8', 1,0, 2,'8', 4,'8', 3,'8',
     '0','9', '1','9', '2','9', '3','9', '4','9', '5','9', '6','9', '7','9',
-    '8','9', '9','9', '.','9', 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','9', '9','9', '.','9', 7,'9', 1,0, 2,'9', 4,'9', 3,'9',
     '0','.', '1','.', '2','.', '3','.', '4','.', '5','.', '6','.', '7','.',
-    '8','.', '9','.', '.','.', 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
-    0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0, 0,0,
+    '8','.', '9','.', '.','.', 7,'.', 1,0, 2,'.', 4,'.', 3,'.',
+    8,'0', 8,'1', 8,'2', 8,'3', 8,'4', 8,'5', 8,'6', 8,'7',
+    8,'8', 8,'9', 8,'.', 10,0, 1,0, 10,0, 10,0, 10,0,
+    5,'0', 5,'1', 5,'2', 5,'3', 5,'4', 5,'5', 5,'6', 5,'7',
+    5,'8', 5,'9', 5,'.', 10,0, 1,0, 10,0, 10,0, 10,0,
+    10,0, 10,0, 10,0, 10,0, 10,0, 10,0, 10,0, 10,0,
+    10,0, 10,0, 10,0, 10,0, 1,0, 10,0, 10,0, 10,0,
+    10,0, 10,0, 10,0, 10,0, 10,0, 10,0, 10,0, 10,0,
+    10,0, 10,0, 10,0, 10,0, 1,0, 10,0, 10,0, 10,0,
+    9,'0', 9,'1', 9,'2', 9,'3', 9,'4', 9,'5', 9,'6', 9,'7',
+    9,'8', 9,'9', 9,'.', 10,0, 1,0, 10,0, 10,0, 6,0,
 };
+extern const char bg_mp_tbl_e[16] PROGMEM;
+const char bg_mp_tbl_e[16] PROGMEM __attribute__((used)) = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', 'E', '\n', 'G', 'X', 0};
 }
-static const char mp_tbl_e[16] PROGMEM = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', 'E', '\n', 'G', 'X', 0};
+#define mp_tbl_e bg_mp_tbl_e
 
 static bool __attribute__((noinline)) out_flush() {
     s_tp = s_tend;
@@ -716,38 +726,25 @@ static bool __attribute__((noinline)) mp_slow(uint8_t c) {
     }
     return mp_data(c);
 }
-// MeatPacked bytes p..end -> text: bg_mp_run while packing is on and no command is pending, else mp_slow()
+// MeatPacked bytes p..end -> text: bg_mp_run while at least 4 bytes of the text buffer are free (what one
+// MeatPacked byte can give), else one byte through mp_slow(), which flushes the buffer
 static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *end) {
     while (p != end) {
-        if (f.packing && !f.cmd_active && !f.cmd_count && s_tend - f.tp >= 4) {
-            MpState ms = {p, end, f.tp, s_tend, f.tbl, f.nl, f.add_space, f.fq, f.cbuf};
+        if (s_tend - f.tp >= 4) {
+            MpState ms = {p, end, f.tp, s_tend, f.tbl, f.nl, f.add_space, f.fq, f.cbuf,
+                          (uint8_t)(f.packing | f.cmd_count << 1 | f.cmd_active << 2)};
             bg_mp_run(&ms);
             p = ms.p;
             f.tp = ms.tp;
+            f.tbl = ms.tbl;
             f.nl = ms.nl;
             f.add_space = ms.add_space;
             f.fq = ms.fq;
             f.cbuf = ms.cbuf;
+            f.packing = ms.mode & 1;
+            f.cmd_count = (ms.mode >> 1) & 1;
+            f.cmd_active = (ms.mode >> 2) & 1;
             if (p == end) break;
-        } else if (!f.packing && !f.cmd_active && !f.cmd_count) { // comments: plain text up to a space or '\n'
-            uint8_t *tp = f.tp;
-            uint16_t n = s_tend - tp;
-            if ((uint16_t)(end - p) < n) n = end - p;
-            for (; n; --n) {
-                const uint8_t c = *p;
-                if (c >= 128 || pgm_read_byte(&tclass[c]) != TC_PLAIN) break;
-                *tp++ = c;
-                ++p;
-            }
-            if (tp != f.tp) {
-                f.nl = 2;
-                f.tp = tp;
-                if (tp == s_tend) {
-                    if (!out_flush()) return false;
-                    f.tp = s_tbuf;
-                }
-                continue;
-            }
         }
         if (!mp_slow(*p++)) return false;
     }
@@ -810,21 +807,7 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
         }                                                                                                           \
     } while (0)
     while (p != end) {
-#ifdef __AVR__
-        if (!slow && oend - tp >= 4) {
-            MpState ms = {p, end, tp, oend, tbl, nl, add_space, fq, cbuf};
-            bg_mp_run(&ms);
-            p = ms.p;
-            tp = ms.tp;
-            nl = ms.nl;
-            add_space = ms.add_space;
-            fq = ms.fq;
-            cbuf = ms.cbuf;
-            if (p == end) break;
-        }
-#endif
         uint8_t c = *p++;
-#ifndef __AVR__ // on the AVR bg_mp_run does this; the few bytes it leaves go through the state machine below
         if (!slow && c != 0xFF) {
             if (fq) {
                 TCHAR(c);
@@ -848,7 +831,6 @@ static bool __attribute__((noinline)) mp_text(const uint8_t *p, const uint8_t *e
             else NIB(hi);
             continue;
         }
-#endif
         // 0xFF, commands, packing off: the full state machine
         if (c == 0xFF) {
             if (f.cmd_count) {

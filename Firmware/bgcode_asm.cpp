@@ -224,55 +224,35 @@ bg_hs_run:
     .size bg_hs_run, .-bg_hs_run
 )ASM");
 
-// ---- bg_mp_run(MpState *s): MeatPack -> text while packing is on ----------------------------------------
-// MpState: 0 p, 2 end, 4 tp, 6 oend, 8 tbl, 10 nl, 11 add_space, 12 fq, 13 cbuf (see bgcode.cpp).
-// Runs K = min(end - p, (oend - tp) / 4) bytes at a time (a byte gives <= 4 text bytes). Returns when K is
-// 0 or at a 0xFF (left unread for the C++ code, which handles MeatPack commands).
-// Registers: Y p, X tp, r2:3 end, r4:5 oend, r6:7 tbl, r13 K, r14 fq, r15 cbuf, r16 nl, r17 add_space.
+// ---- bg_mp_run(MpState *s): MeatPack -> text ---------------------------------------------------------------
+// MpState: 0 p, 2 end, 4 tp, 6 oend, 8 tbl, 10 nl, 11 add_space, 12 fq, 13 cbuf, 14 mode (see bgcode.cpp).
+// Runs K = min(end - p, (oend - tp) / 4) bytes at a time (a byte gives <= 4 text bytes) and returns when K is 0.
+// The whole of libbgcode's MeatPack::unbinarize(): packed bytes by their class from bg_mp_pair, comments
+// (packing off) and the 0xFF commands.
+// Registers: Y p, X tp, r2:3 end, r4:5 oend, r6:7 tbl, r11 ' ', r12 the 12th packed character (' ' or 'E'),
+// r13 K, r14 fq, r15 cbuf, r16 nl, r17 add_space, r20 mode.
 __asm__(R"ASM(
     .section .text.bg_mp_run,"ax",@progbits
     .global bg_mp_run
     .type bg_mp_run, @function
-    ; one packed nibble (not 0xF) in \R: digits and '.' are plain text, the rest goes through .Lmp_emit
-    ; one nibble: digits and '.' stored as they are; E, X, G and newline (the other packed characters with
-    ; NoSpaces) inline with their class from bg_tclass (E, X: param; G; newline); anything else .Lmp_emit
-    .macro BG_NIB R
-    movw r30, r6
-    add r30, \R
-    adc r31, r1
-    lpm r24, Z
-    cpi \R, 11
-    brsh 8f
-    st X+, r24
-    ldi r16, 2
-    rjmp 9f
-8:  cpi r24, 0x0A
-    breq 10f
-    cpi r24, 0x47
-    breq 11f
-    cpi r24, 0x45
-    breq 12f
-    cpi r24, 0x58
-    breq 12f
-    rcall .Lmp_emit
-    rjmp 9f
-10: clr r17
-    cpi r16, 1
-    breq 13f
-    st X+, r24
-13: ldi r16, 1
-    rjmp 9f
-11: cpi r16, 2
-    breq 12f
-    ldi r17, 1
-    rjmp 14f
-12: tst r17
-    breq 14f
-    ldi r25, 0x20
-    st X+, r25
-14: st X+, r24
-    ldi r16, 2
-9:
+    ; a parameter letter in \R: a space first if the line began with G
+    .macro BG_PARAM R
+    sbrc r17, 0
+    st X+, r11
+    st X+, \R
+    .endm
+    ; the 12th packed character: a space (ends the space insertion), or E as a parameter
+    .macro BG_E
+    cpse r12, r11
+    rjmp 7f
+    clr r17
+7:  BG_PARAM r12
+    .endm
+    .macro BG_NEXT
+    dec r13
+    breq 8f
+    rjmp .Lmp_byte
+8:  rjmp .Lmp_budget
     .endm
 bg_mp_run:
     push r2
@@ -281,6 +261,8 @@ bg_mp_run:
     push r5
     push r6
     push r7
+    push r11
+    push r12
     push r13
     push r14
     push r15
@@ -305,6 +287,12 @@ bg_mp_run:
     ld r17, Z+
     ld r14, Z+
     ld r15, Z+
+    ld r20, Z
+    ldi r24, 0x20
+    mov r11, r24
+    movw r30, r6
+    adiw r30, 11
+    lpm r12, Z
 .Lmp_budget:
     movw r24, r2
     sub r24, r28
@@ -327,17 +315,19 @@ bg_mp_run:
     mov r24, r22
 3:  mov r13, r24
     tst r13
-    brne .Lmp_byte
+    brne .Lmp_resume
     rjmp .Lmp_out
+.Lmp_resume:
+    mov r24, r20
+    andi r24, 6
+    breq 1f
+    rjmp .Lmp_st_byte
+1:  sbrs r20, 0
+    rjmp .Lmp_plain
 .Lmp_byte:
     ld r18, Y+
-    cpi r18, 0xFF
-    brne 1f
-    rjmp .Lmp_ff
-1:  tst r14
-    breq 2f
-    rjmp .Lmp_full
-2:
+    tst r14
+    brne .Lmp_full
     mov r30, r18
     ldi r31, 0
     lsl r30
@@ -345,8 +335,8 @@ bg_mp_run:
     subi r30, lo8(-(bg_mp_pair))
     sbci r31, hi8(-(bg_mp_pair))
     lpm r24, Z+
-    tst r24
-    breq .Lmp_gen
+    cpi r24, 0x20
+    brlo .Lmp_gen
     lpm r25, Z
     st X+, r24
     st X+, r25
@@ -354,54 +344,236 @@ bg_mp_run:
     dec r13
     brne .Lmp_byte
     rjmp .Lmp_budget
-.Lmp_gen:
-    mov r19, r18
-    andi r19, 0x0F
-    cpi r19, 0x0F
-    brne 1f
-    rjmp .Lmp_lofull
-1:  BG_NIB r19
-    cpi r19, 12
-    brne 1f
-    rjmp .Lmp_next
-1:  swap r18
-    andi r18, 0x0F
-    cpi r18, 0x0F
-    breq .Lmp_hifull
-    BG_NIB r18
-.Lmp_next:
-    dec r13
-    breq 1f
-    rjmp .Lmp_byte
-1:  rjmp .Lmp_budget
-.Lmp_hifull:
-    inc r14
-    rjmp .Lmp_next
-.Lmp_lofull:
-    inc r14
-    swap r18
-    andi r18, 0x0F
-    cpi r18, 0x0F
-    brne 1f
-    inc r14
-    rjmp .Lmp_next
-1:  movw r30, r6
-    add r30, r18
-    adc r31, r1
-    lpm r15, Z
-    rjmp .Lmp_next
 .Lmp_full:
-    mov r24, r18
+    cpi r18, 0xFF
+    brne 1f
+    rjmp .Lmp_ff
+1:  mov r24, r18
     rcall .Lmp_emit
     tst r15
-    breq 1f
+    breq 2f
     mov r24, r15
     clr r15
     rcall .Lmp_emit
-1:  dec r14
-    rjmp .Lmp_next
+2:  dec r14
+    BG_NEXT
+.Lmp_gen:
+    cpi r24, 3
+    brsh .Lmp_c3
+    cpi r24, 1
+    brne .Lmp_gp
+    ; 1: newline (once), whatever the high nibble is
+    clr r17
+    cpi r16, 1
+    breq 1f
+    ldi r16, 1
+    ldi r24, 0x0A
+    st X+, r24
+1:  BG_NEXT
+.Lmp_gp:
+    ; 2: G + digit. G at the start of a line turns the space insertion on, else it is a parameter
+    ldi r24, 0x47
+    cpi r16, 2
+    breq 1f
+    ldi r17, 1
+    rjmp 2f
+1:  sbrc r17, 0
+    st X+, r11
+2:  st X+, r24
+.Lmp_digit:
+    lpm r25, Z
+    st X+, r25
+    ldi r16, 2
+    BG_NEXT
+.Lmp_c3:
+    cpi r24, 5
+    brsh .Lmp_c5
+    lpm r19, Z
+    cpi r24, 3
+    brne .Lmp_xp
+    ; 3: a full character follows, then the digit. With the full character in reach: both at once
+    mov r24, r13
+    cpi r24, 2
+    brlo 2f
+    ld r24, Y+
+    cpi r24, 0xFF
+    breq 1f
+    dec r13
+    rcall .Lmp_emit
+    st X+, r19
+    ldi r16, 2
+    BG_NEXT
+1:  sbiw r28, 1
+2:  mov r15, r19
+    inc r14
+    BG_NEXT
+.Lmp_xp:
+    ; 4: X + digit
+    ldi r24, 0x58
+    BG_PARAM r24
+    st X+, r19
+    ldi r16, 2
+    BG_NEXT
+.Lmp_c5:
+    brne .Lmp_c6
+    ; 5: digit + newline
+    lpm r25, Z
+    st X+, r25
+    ldi r24, 0x0A
+    st X+, r24
+    clr r17
+    ldi r16, 1
+    BG_NEXT
+.Lmp_c6:
+    cpi r24, 7
+    brsh 1f
+    rjmp .Lmp_ff
+1:  brne .Lmp_c8
+    ; 7: E or space + digit
+    BG_E
+    rjmp .Lmp_digit
+.Lmp_c8:
+    cpi r24, 9
+    brsh .Lmp_c9
+    ; 8: digit + E or space
+    lpm r25, Z
+    st X+, r25
+    BG_E
+    ldi r16, 2
+    BG_NEXT
+.Lmp_c9:
+    brne .Lmp_other
+    ; 9: digit, and a full character follows
+    lpm r25, Z
+    st X+, r25
+    ldi r16, 2
+    mov r24, r13
+    cpi r24, 2
+    brlo 2f
+    ld r24, Y+
+    cpi r24, 0xFF
+    breq 1f
+    dec r13
+    rcall .Lmp_emit
+    BG_NEXT
+1:  sbiw r28, 1
+2:  inc r14
+    BG_NEXT
+.Lmp_other:
+    ; 10: the rare pairs, nibble by nibble
+    mov r19, r18
+    andi r19, 0x0F
+    swap r18
+    andi r18, 0x0F
+    cpi r19, 0x0F
+    breq 2f
+    mov r24, r19
+    rcall .Lmp_nib
+    cpi r18, 0x0F
+    breq 1f
+    mov r24, r18
+    rcall .Lmp_nib
+    BG_NEXT
+1:  inc r14
+    BG_NEXT
+2:  inc r14
+    movw r30, r6
+    add r30, r18
+    adc r31, r1
+    lpm r15, Z
+    BG_NEXT
+    ; ---- comments: packing off, plain text but for the space insertion
+.Lmp_plain:
+    ld r24, Y+
+    cpi r24, 0x80
+    brsh 2f
+    ldi r30, lo8(bg_tclass)
+    ldi r31, hi8(bg_tclass)
+    add r30, r24
+    adc r31, r1
+    lpm r25, Z
+    tst r25
+    brne 3f
+1:  st X+, r24
+    ldi r16, 2
+    dec r13
+    brne .Lmp_plain
+    rjmp .Lmp_budget
+2:  cpi r24, 0xFF
+    brne 1b
+    rjmp .Lmp_ff
+3:  rcall .Lmp_emit_cls
+    dec r13
+    brne .Lmp_plain
+    rjmp .Lmp_budget
+    ; ---- 0xFF and what follows it: 0xFF 0xFF and a command byte, or a lone 0xFF, which is data
 .Lmp_ff:
+    sbrc r20, 1
+    rjmp 1f
+    ori r20, 2
+    rjmp .Lmp_st_next
+1:  andi r20, 0xFD
+    ori r20, 4
+.Lmp_st_next:
+    dec r13
+    breq 1f
+    rjmp .Lmp_resume
+1:  rjmp .Lmp_budget
+.Lmp_st_byte:
+    ld r18, Y+
+    cpi r18, 0xFF
+    breq .Lmp_ff
+    sbrs r20, 2
+    rjmp .Lmp_lone
+    andi r20, 0xFB
+    cpi r18, 251
+    brne 1f
+    ori r20, 1
+    rjmp .Lmp_st_next
+1:  cpi r18, 250
+    breq 2f
+    cpi r18, 249
+    brne 3f
+2:  andi r20, 0xFE
+    rjmp .Lmp_st_next
+3:  cpi r18, 247
+    brne 4f
+    ldi r24, lo8(bg_mp_tbl_e)
+    ldi r25, hi8(bg_mp_tbl_e)
+    ldi r18, 0x45
+    rjmp 5f
+4:  cpi r18, 246
+    brne .Lmp_st_next
+    ldi r24, lo8(bg_mp_tbl)
+    ldi r25, hi8(bg_mp_tbl)
+    ldi r18, 0x20
+5:  movw r6, r24
+    mov r12, r18
+    rjmp .Lmp_st_next
+.Lmp_lone:
+    ; the 0xFF before this byte was data; this byte goes through its own loop next
+    andi r20, 0xFD
     sbiw r28, 1
+    ldi r24, 0xFF
+    sbrs r20, 0
+    rjmp 2f
+    tst r14
+    brne 1f
+    inc r14
+    inc r14
+    rjmp .Lmp_resume
+1:  st X+, r24
+    ldi r16, 2
+    dec r14
+    tst r15
+    breq 3f
+    mov r24, r15
+    clr r15
+    rcall .Lmp_emit
+    rjmp .Lmp_resume
+2:  st X+, r24
+    ldi r16, 2
+3:  rjmp .Lmp_resume
 .Lmp_out:
     pop r31
     pop r30
@@ -410,11 +582,14 @@ bg_mp_run:
     adiw r30, 2
     st Z+, r26
     st Z+, r27
-    adiw r30, 4
+    adiw r30, 2
+    st Z+, r6
+    st Z+, r7
     st Z+, r16
     st Z+, r17
     st Z+, r14
-    st Z, r15
+    st Z+, r15
+    st Z, r20
     pop r29
     pop r28
     pop r17
@@ -422,6 +597,8 @@ bg_mp_run:
     pop r15
     pop r14
     pop r13
+    pop r12
+    pop r11
     pop r7
     pop r6
     pop r5
@@ -429,47 +606,49 @@ bg_mp_run:
     pop r3
     pop r2
     ret
-    ; text byte r24 with libbgcode's space re-insertion (classes: 0 plain, 1 param, 2 G, 3 '\n', 4 ' ')
+    ; packed nibble r24 (not 0xF) as text
+.Lmp_nib:
+    movw r30, r6
+    add r30, r24
+    adc r31, r1
+    lpm r24, Z
+    ; text byte r24 with libbgcode's space re-insertion (bg_tclass: 0 plain, 1 parameter, 2 G, 3 newline,
+    ; 4 space); uses r25 and Z
 .Lmp_emit:
-    clr r25
-    tst r24
-    brmi 1f
+    cpi r24, 0x80
+    brsh .Lmp_e_plain
     ldi r30, lo8(bg_tclass)
     ldi r31, hi8(bg_tclass)
     add r30, r24
     adc r31, r1
     lpm r25, Z
-1:  tst r25
-    brne 2f
+.Lmp_emit_cls:
+    cpi r25, 1
+    brlo .Lmp_e_plain
+    breq .Lmp_e_param
+    cpi r25, 3
+    brlo .Lmp_e_g
+    breq .Lmp_e_nl
+    clr r17
+.Lmp_e_plain:
     st X+, r24
     ldi r16, 2
     ret
-2:  cpi r25, 3
-    brne 3f
+.Lmp_e_g:
+    cpi r16, 2
+    breq .Lmp_e_param
+    ldi r17, 1
+    rjmp .Lmp_e_plain
+.Lmp_e_param:
+    sbrc r17, 0
+    st X+, r11
+    rjmp .Lmp_e_plain
+.Lmp_e_nl:
     clr r17
     cpi r16, 1
-    breq 21f
+    breq 1f
     st X+, r24
-21: ldi r16, 1
-    ret
-3:  cpi r25, 4
-    brne 4f
-    clr r17
-    st X+, r24
-    ldi r16, 2
-    ret
-4:  cpi r25, 2
-    brne 5f
-    cpi r16, 2
-    breq 5f
-    ldi r17, 1
-    rjmp 6f
-5:  tst r17
-    breq 6f
-    ldi r25, 0x20
-    st X+, r25
-6:  st X+, r24
-    ldi r16, 2
+1:  ldi r16, 1
     ret
     .size bg_mp_run, .-bg_mp_run
 )ASM");
