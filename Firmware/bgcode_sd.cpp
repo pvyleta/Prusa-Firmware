@@ -176,9 +176,9 @@ bool io_progress(uint32_t pos) {
         const uint8_t pct = (uint8_t)((pos >> 8) * 100 / ((bgs.in_size >> 8) + 1));
         if (pct != bgs.pct) {
             bgs.pct = pct;
-            // the time left at the speed so far; before 3 % the estimate from the start stays
+            // the time left at the speed so far; before 10 % the estimate from the start stays
             uint8_t min = 0;
-            if (pct >= 3) {
+            if (pct >= 10) {
                 const uint32_t m = ((_millis() - bgs.t0) / pct * (100 - pct) + 59999) / 60000;
                 min = m > 99 ? 99 : m ? m : 1;
             }
