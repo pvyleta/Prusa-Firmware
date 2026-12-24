@@ -70,8 +70,8 @@ option(SIM_ENGLISH_256K "Simulator only, never flash it: *_ENGLISH may use the b
 option(BGCODE "Binary G-code to G-code conversion on the printer, M1100 and the SD menu conversion of .bgcode files" OFF)
 option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster, about 1.2 KB more flash)" OFF)
 # FTS_HOMING (with FTS_EVENT): homing and probing on the time-sliced stepper as well, stopped at the step that sees
-# the end stop or the PINDA (issue 201). The stock stepper interrupt is still built: the PINDA search of M45 and the
-# moves of a power panic use it.
+# the end stop or the PINDA (issue 201). The moves of a power panic run on it as well, and the stock stepper
+# interrupt is not built. On in the daily build.
 option(FTS_HOMING "Homing and probing on the time-sliced stepper too (needs FTS_EVENT, experimental)" OFF)
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
