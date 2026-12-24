@@ -328,5 +328,11 @@ mm=$(../mmu2/run.sh 2>&1) || fail=1
 echo "== MMU protocol"; echo "$mm"
 echo "" >> "$sum"; echo "MMU protocol: $(echo "$mm" | tail -1)" >> "$sum"
 
+# 17. G-code integer parser (Firmware/parse_long.c, in place of the library's strtol()): on the PC the
+#     same value and end of number as strtol() for base 10 and 16, fixed and 2 million random texts.
+pl=$(../parse_long/run.sh 2>&1) || fail=1
+echo "== G-code integer parser"; echo "$pl"
+echo "" >> "$sum"; echo "G-code integer parser: $(echo "$pl" | tail -1)" >> "$sum"
+
 [ $fail = 0 ] && echo "proto tests: all passed" || echo "proto tests: FAILED"
 exit $fail

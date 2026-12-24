@@ -18,3 +18,5 @@ enum BedSkewOffsetDetectionResultType : int8_t {
 extern float stored_skew; // what the fit writes to EEPROM_XYZ_CAL_SKEW
 static inline void eeprom_update_float_notify(float *, float value, bool = true) { stored_skew = value; }
 static inline void delay_keep_alive(unsigned int) {}
+// as hypot_xy() in Firmware/Marlin_main.cpp
+static inline float hypot_xy(float x, float y) { return sqrtf(x * x + y * y); }
