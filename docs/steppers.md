@@ -33,7 +33,7 @@ less sensitive; see [Crash detection tuning](crash-detection.md).
 
 ## Checked X/Y homing
 
-After a passed selftest the firmware knows the motor phase (the driver's position within one electrical period:
+After a passed selftest (and a restart, the first time) the firmware knows the motor phase (the driver's position within one electrical period:
 0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
 is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
 of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier

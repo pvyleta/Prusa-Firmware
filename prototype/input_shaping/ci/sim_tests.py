@@ -1355,7 +1355,7 @@ def main():
         part = re.split(r'^(valid|NaN in \w+|end)\.?$', log('stock_tmnan'), flags=re.M)
         got = {k: t.count('TM: stored calibration invalid, resetting') for k, t in zip(part[1::2], part[2::2])}
         want = {'valid': 0, 'NaN in Ta_corr': 1, 'NaN in W': 1, 'NaN in E': 1, 'end': 0}
-        check('gcode', 'NaN in the stored thermal model: calibration rejected', got == want,
+        check('gcode', 'NaN in the stored thermal model: calibration rejected', got == want and 'nan' not in part[-1].lower(),
               'rejected: ' + (', '.join('%s %d' % kv for kv in got.items()) or 'no output'))
 
     # --- filament sensor in its error state (issue 203; MK404: the 0.4 sensor reads 4.7 V, as when unplugged):
