@@ -478,6 +478,8 @@ HOMECHECK = [('good', [0], 1), ('late stall', [-200], 1), ('early stall', [200],
              # measured on the printer (issue 250): 8 touches half a period off, although the stored phase is right
              ('8 touches at another phase', [-488], 8), ('good after that', [0], 1),
              ('new motor phase, home 1', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, home 2', [400, 400, 660, 400, 660, 660], 8),
+             ('touches never agree', [0, 13000] * 5, 8),  # not in a row: counts from the start
+             ('new motor phase, home 1', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, home 2', [400, 400, 660, 400, 660, 660], 8),
              ('new motor phase', [400, 400, 660, 400, 660, 660], 8), ('new motor phase, next home', [700], 1),
              ('touches never agree', [0, 13000] * 5, 8)]
 

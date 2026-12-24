@@ -2732,6 +2732,7 @@ constexpr uint8_t HOMING_TOUCHES_MAX = 8;
 constexpr uint8_t HOMING_LEARN = HOMING_TOUCHES_MAX;
 constexpr uint8_t HOMING_LEARN_HOMES = 3;
 static uint8_t homing_off_phase[2]; // homes in a row of X and Y whose touches agreed on another phase
+static uint8_t homing_off_at[2];    // the phase of the first of them, as the stored one
 
 static int16_t mscnt_diff(uint16_t a, uint16_t b) { return (int16_t)((a - b + 512) & 1023) - 512; }
 
@@ -3039,18 +3040,24 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 				first = mscnt;
 				sum = 0;
 			}
+			bool learn = same >= HOMING_LEARN && !saved_printing && !printer_recovering();
 #ifdef HOMING_AUTOTUNE
-			// a threshold just found has to work in a later home before it may change the stored phase
-			if (same >= HOMING_LEARN && !tuned && !saved_printing && !printer_recovering()
-#else
-			if (same >= HOMING_LEARN && !saved_printing && !printer_recovering()
+			if (tuned) learn = false; // a threshold just found has to work in later homes first
 #endif
-			    && ++homing_off_phase[axis] >= HOMING_LEARN_HOMES) {
-				homing_off_phase[axis] = 0;
-				tmc2130_home_set_origin(axis, ((uint16_t)(first + sum / same) & 1023) >> 4);
-				break;
+			if (learn) {
+				const uint8_t off = ((uint16_t)(first + sum / same) & 1023) >> 4;
+				if (abs(mscnt_diff(off * 16, homing_off_at[axis] * 16)) > HOMING_LEARN_SPREAD) homing_off_phase[axis] = 0;
+				if (!homing_off_phase[axis]) homing_off_at[axis] = off;
+				if (++homing_off_phase[axis] >= HOMING_LEARN_HOMES) {
+					homing_off_phase[axis] = 0;
+					tmc2130_home_set_origin(axis, off);
+					break;
+				}
 			}
-			if (i == HOMING_TOUCHES_MAX - 1) printf_P(XSTR("homing %c: touches differ\n"), axis_codes[axis]);
+			if (i == HOMING_TOUCHES_MAX - 1) {
+				if (!learn) homing_off_phase[axis] = 0;
+				printf_P(XSTR("homing %c: touches differ\n"), axis_codes[axis]);
+			}
 #endif //TMC2130
 		}
 		endstops_hit_on_purpose();
