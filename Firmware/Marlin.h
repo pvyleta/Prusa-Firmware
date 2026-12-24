@@ -263,6 +263,9 @@ extern uint8_t newFanSpeed;
 extern float default_retraction;
 
 void get_coordinates();
+/// Length of the vector (x, y). As hypot(), without its protection from overflow of the squares, which the
+/// lengths here (millimetres, steps) never reach: about 100 B less flash.
+float hypot_xy(float x, float y);
 void prepare_move(uint16_t start_segment_idx = 0);
 void prepare_arc_move(bool isclockwise, uint16_t start_segment_idx = 0);
 uint16_t restore_interrupted_gcode();

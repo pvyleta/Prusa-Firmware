@@ -328,6 +328,7 @@ set(FW_SOURCES
     SpoolJoin.cpp
     stepper.cpp
     stopwatch.cpp
+    parse_long.c
     strtod.c
     swi2c.c
     Tcodes.cpp
@@ -440,13 +441,14 @@ if(CMAKE_CROSSCOMPILING)
 
   # optional extra size optimizations, see FW_SIZE_OPT above (-mrelax and -fno-split-wide-types are always on)
   if(FW_SIZE_OPT GREATER 0)
-    add_compile_options(-mcall-prologues)
+    # -mstrict-X and -fno-ipa-pure-const: about 0.6 KB less on the daily build (avr-gcc 15.3) with no change in
+    # the cycles per call of any interrupt in MK404 (issue #235). Measured there and left out, because they make
+    # the step interrupts slower: -fno-gcse (-0.6 KB, stock step interrupt +3.3 %), -fno-strict-aliasing
+    # (-0.25 KB, +1.9 %), -fira-loop-pressure (-0.2 KB, step producer up to +4 %).
+    add_compile_options(-mcall-prologues -mstrict-X -fno-ipa-pure-const)
   endif()
   if(FW_SIZE_OPT GREATER 1)
-    add_compile_options(
-      -fno-move-loop-invariants -fno-partial-inlining -fno-jump-tables
-      -mstrict-X
-      )
+    add_compile_options(-fno-move-loop-invariants -fno-partial-inlining -fno-jump-tables)
   endif()
 
   # Create this target before we apply the GC options
