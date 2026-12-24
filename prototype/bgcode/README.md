@@ -100,7 +100,7 @@ text, each stage with its state in registers) needs no temp file and no back-ref
   bytes and the data over SPI, at least 110 cycles, against 3 for a table in the program flash; the whole
   text unpacking takes about 32 cycles per input byte. The same bus also serves nothing faster than 16
   cycles per byte in a stream.
-- `test.sh` (CI, `proto_tests.sh` step 17): `fuzz.py` makes random files (every kind of MeatPack byte,
+- `test.sh` (CI, `proto_tests.sh` step 18): `fuzz.py` makes random files (every kind of MeatPack byte,
   references of awkward lengths and distances, odd block sizes) and decodes them with its own port of
   libbgcode; the PC fast path, the PC general path and the AVR code in simavr must give the same text, and
   damaged copies must end with a result. It found a write past the text buffer in the first assembly
