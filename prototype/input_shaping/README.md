@@ -445,13 +445,23 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   the search for the calibration points of `M45`: the X and Y step interrupts do not look at the PINDA),
   and the moves of a power panic. Removing the stock stepper (issue 201, part 4) needs both.
 - **Cost** on the daily build (avr-gcc 15, `FW_SIZE_OPT=1`): +832 B flash and +7 B RAM (1,602 B of flash
-  left in the release image), 4 cycles more per X / Y step, deepest stack 762 B instead of 760 B (profile
-  print).
+  left in the release image), deepest stack 762 B instead of 760 B (profile print).
+- **Time in interrupts** (cycles counted in the disassembly, 16 per us; the flush measured with Timer1 in
+  MK404 over the 202 stops of a `G80` 7x7 with `G28 W`):
+  - every X / Y step: at most 4 cycles more (the stall output is read and kept), at most 12 on a stalled step;
+  - the X / Y step that stops the move: about 125 cycles (8 us) more, once per stop (`ev_stall_call`, its
+    13 registers, `ev_hook_stall()`, `ev_halt()`);
+  - every Z step, in the interrupts-off part of compare B that makes the step: 9 cycles more while no end
+    stop is checked, at most 43 (2.7 us) while one is, at most 85 (5.3 us) on the step that stops;
+  - the tick after a stop, in compare B with the motors standing: `fts_ev_flush()` with interrupts off, at
+    most 62 us (the call a crash or a pause makes from `quickStop()`), then `fts_flush()` with interrupts
+    on except for its own short part; both together at most 373 us.
 - **Tests** (`--dhome`, the daily build with `FTS_HOMING`, against `--daily`): all 44 touches and end positions
   of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
   `G28 Z`, a crash, a power panic and the 300 mm/s passes as on the daily build. MK404's motor stalls at
-  once at a stop, so this says nothing about how StallGuard behaves on the printer.
+  once at a stop, so this says nothing about how StallGuard behaves on the printer. `M45` and the selftest
+  were not run: their homing and Z moves take this path too and are not covered by a test.
 
 ## Continuous integration
 
