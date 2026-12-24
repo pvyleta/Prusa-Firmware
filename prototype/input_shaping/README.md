@@ -418,8 +418,8 @@ motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 
 
 ## Homing and probing on this path (build option `FTS_HOMING`, with `FTS_EVENT`; issue 201)
 
-Off by default. With it, blocks planned while the end stops are checked run on the time-sliced path too, so
-`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt. Simulator-tested only.
+Off by default, on in the daily build. With it, blocks planned while the end stops are checked run on the time-sliced path too, so
+`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt.
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
@@ -491,11 +491,11 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   - the tick after a stop, in compare B with the motors standing: `fts_ev_flush()` with interrupts off, at
     most 62 us (the call a crash or a pause makes from `quickStop()`), then `fts_flush()` with interrupts
     on except for its own short part; both together at most 373 us.
-- **Tests** (`--dhome`, the daily build with `FTS_HOMING`, against `--daily`): all 44 touches and end positions
+- **Tests** (`--daily`, the daily build, against `--dstock`, the same build without `FTS_HOMING`): all 44 touches and end positions
   of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
-  handler at most 25 ms slower), the 300 mm/s passes as on the daily build, and three `G28` with the daily
+  handler at most 25 ms slower), the 300 mm/s passes, and three `G28` with the reference
   build's steps in at most 0.3 s more. MK404's motor stalls at
   once at a stop, so this says nothing about how StallGuard behaves on the printer. Since the review of
   issue 254 these run as well, each on both builds with the same result: a power panic 1.8 s into a mid-print
@@ -514,7 +514,7 @@ call scripts in `ci/`, which also run locally:
   in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
   100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
 - The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build with `FTS_HOMING` (`--dhome`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build without `FTS_HOMING` (`--dstock`, the reference of the homing checks), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
   [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
