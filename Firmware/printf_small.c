@@ -1,4 +1,4 @@
-// vfprintf() for what the firmware prints, in place of avr-libc's float version (about 1.2 KB less flash).
+// vfprintf() for what the firmware prints, in place of avr-libc's float version (about 1.3 KB less flash).
 // All of printf_P(), sprintf_P(), vsnprintf_P(), fprintf_P()... of the library end up here.
 // A format in flash can also be a text in the external flash (XSTR() in language.h).
 //
@@ -114,7 +114,7 @@ int PRINTF_SMALL_NAME(FILE* stream, const char* fmt, va_list ap)
             len = __ultoa_invert(v, buf, c == 'X' ? 16 | 0x200 : c == 'x' ? 16 : 10) - buf;
             flags |= FL_REV;
         } else {
-            putc(c, stream); // "%%", and an unknown conversion prints its letter
+            putc(c, stream); // "%%"; an unknown conversion prints its letter and does not take its argument
             continue;
         }
 

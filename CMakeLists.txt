@@ -73,7 +73,7 @@ option(FTS_EV_INLINE "Inline step time maths in the FTS_EVENT hot paths (faster,
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
 # The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
-# avr-libc's float printf: about 1.2 KB less flash. %f can differ from the library in the last decimal.
+# avr-libc's float printf: about 1.3 KB less flash. %f can differ from the library in the last decimal.
 option(PRINTF_SMALL "Small vfprintf() of the firmware instead of avr-libc's float printf" OFF)
 # Diagnostic serial texts (M503, calibration logs...) and rarely read tables are stored in the external flash
 # behind the language catalogs instead of in the firmware image (XSTR(), XD_ATTR in Firmware/language.h).
