@@ -30,7 +30,7 @@ ALLOWED = {
     'dynamic_circle': 480,            # M45 only, called from the main loop's G-code
     'temp_comp_interpolation': 340,   # G80 with the PINDA temperature calibration (#219: was 675)
 }
-UNBOUNDED = {'lsDive'}                # path of a nested folder, M20
+UNBOUNDED = set()                     # none; M20's list of nested folders was one (#241)
 # Calls (caller, callee) that cannot happen on the way of the deepest path.
 CUT = {
     ('checkautostart', 'mount'),      # from a running command only at the end of an SD print: the card is mounted
@@ -89,7 +89,7 @@ def read_graph(out):
             text = f.read()
         for title, label in re.findall(r'node: \{ title: "([^"]*)" label: "([^"]*)"', text):
             size = re.search(r'\\n(\d+) bytes', label)
-            if size:                                  # a node without a size is only called from this file
+            if size:                                  # a node without a size is defined in another file, which gives it
                 names[title] = label.split('\\n')[0]
                 sizes[title] = int(size.group(1))
         for caller, callee in re.findall(r'edge: \{ sourcename: "([^"]*)" targetname: "([^"]*)"', text):
@@ -98,20 +98,28 @@ def read_graph(out):
 
 
 def deepest(title, graph, done, active):
-    """(bytes, [(function, frame)]) of the deepest path that starts in title"""
+    """(bytes, [(function, frame)], cut) of the deepest path that starts in title. cut: the functions of active
+    where a recursion was cut; a result is only kept in done when it does not depend on them."""
     names, sizes, calls = graph
     if title in done:
         return done[title]
-    if title in active or title not in sizes:
-        return 0, []
+    if title not in sizes:
+        return 0, [], frozenset()
+    if title in active:
+        return 0, [], frozenset([title])
     active.add(title)
-    best = 0, []
+    best, cut = (0, []), set()
     for callee in sorted(calls.get(title, ())):
         if (plain(names[title]), plain(names.get(callee, callee))) not in CUT:
-            best = max(best, deepest(callee, graph, done, active), key=lambda p: p[0])
+            size, path, c = deepest(callee, graph, done, active)
+            cut |= c
+            best = max(best, (size, path), key=lambda p: p[0])
     active.discard(title)
-    done[title] = sizes[title] + best[0], [(names[title], sizes[title])] + best[1]
-    return done[title]
+    cut.discard(title)
+    result = sizes[title] + best[0], [(names[title], sizes[title])] + best[1], frozenset(cut)
+    if not cut:
+        done[title] = result
+    return result
 
 
 def main():
@@ -145,8 +153,8 @@ def main():
         print('| `%s` | %d%s | %d | %s |' % (func, size, '' if bounded else ' or more', ALLOWED.get(plain(func), FRAME_MAX), source))
     print('\n| Deepest path (upper bound) | Bytes | Functions (own bytes) |\n| --- | ---: | --- |')
     done = {}
-    paths = [deepest(t, graph, done, set()) for t in graph[1] if re.fullmatch(r'main|__vector_\d+', t)]
-    for size, path in sorted(paths, key=lambda p: (p[1][0][0] != 'main', -p[0]))[:6]:
+    paths = [deepest(t, graph, done, set())[:2] for t in graph[1] if re.fullmatch(r'main|__vector_\w+', t)]
+    for size, path in sorted(paths, key=lambda p: (p[1][0][0] != 'main', -p[0])):
         print('| `%s` | %d | %s |' % (path[0][0], size, ' > '.join('%s (%d)' % p for p in path[1:]) or '-'))
     print()
     for b in bad:

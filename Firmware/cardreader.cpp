@@ -60,65 +60,26 @@ char *createFilename(char *buffer,const dir_t &p) //buffer>12characters
 }
 
 /**
-+* Dive into a folder and recurse depth-first to perform a pre-set operation lsAction:
++* Go through one folder and perform a pre-set operation lsAction:
 +*   LS_Count           - Add +1 to nrFiles for every file within the parent
 +*   LS_GetFilename     - Get the filename of the file indexed by nrFiles
-+*   LS_SerialPrint     - Print the full path and size of each file to serial output
++*   LS_SerialPrint     - Print the full path (prepend is the folder's) and size of each file to serial output.
++*                        Returns true at a subfolder, with its name in filename and longFilename; the next call goes on after it.
 +*/
 
-void CardReader::lsDive(const char *prepend, SdFile parent, const char * const match/*=NULL*/, LsAction lsAction, ls_param lsParams) {
-	static uint8_t recursionCnt = 0;
-	// RAII incrementer for the recursionCnt
-	class _incrementer
-	{
-		public:
-		_incrementer() {recursionCnt++;}
-		~_incrementer() {recursionCnt--;}
-	} recursionCntIncrementer;
-
+bool CardReader::lsDive(const char *prepend, SdFile &parent, const char * const match/*=NULL*/, LsAction lsAction, ls_param lsParams) {
 	dir_t p;
 	uint8_t cnt = 0;
 		// Read the next entry from a directory
 		for (position = parent.curPosition(); parent.readDir(p, longFilename) > 0; position = parent.curPosition()) {
-			if (recursionCnt > MAX_DIR_DEPTH)
-				return;
 			uint8_t pn0 = p.name[0];
 			if (pn0 == DIR_NAME_FREE) break;
 			if (pn0 == DIR_NAME_DELETED || pn0 == '.') continue;
 			if (longFilename[0] == '.') continue;
 			if (!DIR_IS_FILE_OR_SUBDIR(&p) || (p.attributes & DIR_ATT_HIDDEN)) continue;
-			if (DIR_IS_SUBDIR(&p) && lsAction == LS_SerialPrint) { // If the entry is a directory and the action is LS_SerialPrint
-				// Get the short name for the item, which we know is a folder
-				char lfilename[FILENAME_LENGTH];
-				createFilename(lfilename, p);
-				// Allocate enough stack space for the full path to a folder, trailing slash, and nul
-				bool prepend_is_empty = (prepend[0] == '\0');
-				int len = (prepend_is_empty ? 1 : strlen(prepend)) + strlen(lfilename) + 1 + 1;
-				char path[len];
-				// Append the FOLDERNAME12/ to the passed string.
-				// It contains the full path to the "parent" argument.
-				// We now have the full path to the item in this folder.
-				strcpy(path, prepend_is_empty ? "/" : prepend); // root slash if prepend is empty
-				strcat(path, lfilename); // FILENAME_LENGTH-1 characters maximum
-				strcat(path, "/");       // 1 character
-				// Serial.print(path);
-				// Get a new directory object using the full path
-				// and dive recursively into it.
-
-				if (lsParams.LFN)
-					printf_P(PSTR("DIR_ENTER: %s \"%s\"\n"), path, longFilename[0] ? longFilename : lfilename);
-
-				SdFile dir;
-				if (!dir.open(parent, lfilename, O_READ)) {
-					//SERIAL_ECHO_START();
-					//SERIAL_ECHOPGM(_i("Cannot open subdir"));////MSG_SD_CANT_OPEN_SUBDIR
-					//SERIAL_ECHOLN(lfilename);
-				}
-				lsDive(path, dir, NULL, lsAction, lsParams);
-				// close() is done automatically by destructor of SdFile
-
-				if (lsParams.LFN)
-					puts_P(PSTR("DIR_EXIT"));
+			if (DIR_IS_SUBDIR(&p) && lsAction == LS_SerialPrint) {
+				createFilename(filename, p);
+				return true;
 			}
 			else {
 				filenameIsDir = DIR_IS_SUBDIR(&p);
@@ -178,20 +139,50 @@ void CardReader::lsDive(const char *prepend, SdFile parent, const char * const m
 						SERIAL_ECHOLNPGM("");*/
 						//writeDate = p.lastAccessDate;
 						if (match != NULL) {
-							if (strcasecmp(match, filename) == 0) return;
+							if (strcasecmp(match, filename) == 0) return false;
 						}
-						else if (cnt == nrFiles) return;
+						else if (cnt == nrFiles) return false;
 						cnt++;
 						break;
 				}
 			}
 		} // while readDir
+	return false;
 }
 
 void CardReader::ls(ls_param params)
 {
+  // Lists the root and the folders nested in each other below it. Not recursive: a stack frame per folder ran out of RAM (issue 241).
+  SdFile dirs[MAX_DIR_DEPTH - 1];
+  char path[1 + sizeof(dirs) / sizeof(dirs[0]) * FILENAME_LENGTH + 1]; // "" for the root, else "/FOLDER1/FOLDER2/"
+  uint8_t depth = 0;
+  SdFile *dir = &root;
+  path[0] = '\0';
   root.rewind();
-  lsDive("",root, NULL, LS_SerialPrint, params);
+  for (;;) {
+    if (lsDive(path, *dir, NULL, LS_SerialPrint, params)) {
+      if (!depth) strcpy_P(path, PSTR("/"));
+      if (params.LFN)
+        printf_P(PSTR("DIR_ENTER: %s%s/ \"%s\"\n"), path, filename, LONGEST_FILENAME);
+      if (depth < sizeof(dirs) / sizeof(dirs[0]) && dirs[depth].open(dir, filename, O_READ)) {
+        strcat(path, filename);
+        strcat_P(path, PSTR("/"));
+        dir = &dirs[depth++];
+        continue;
+      }
+      // nested too deep, or it can't be opened: go on after it
+    }
+    else {
+      if (!depth) break;
+      dirs[--depth].close();
+      dir = depth ? &dirs[depth - 1] : &root;
+      path[strlen(path) - 1] = '\0';
+      strrchr(path, '/')[1] = '\0';
+    }
+    if (!depth) path[0] = '\0';
+    if (params.LFN)
+      puts_P(PSTR("DIR_EXIT"));
+  }
 }
 
 
