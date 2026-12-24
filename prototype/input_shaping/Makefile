@@ -50,6 +50,11 @@ out/swap_test: host/swap_test.c $(FW)/fts_core.c $(FW)/fts_core.h $(FW)/fts_shap
 	$(CC) $(CFLAGS) -DFTS_EXCITE -o $@ host/swap_test.c $(FW)/fts_shapers.c -lm
 swap_test: out/swap_test
 	./out/swap_test
+out/drain_test: host/drain_test.c $(FW)/fts_core.c $(FW)/fts_core.h $(FW)/fts_shapers.c
+	@mkdir -p out
+	$(CC) $(CFLAGS) -DFTS_EXCITE -DFTS_HOMING -o $@ host/drain_test.c $(FW)/fts_shapers.c -lm
+drain_test: out/drain_test
+	./out/drain_test
 # producer cycles on the AVR (simavr) with FTS_EXCITE: sweep, live shaper change, exc_tick()
 out/bench_taps.h: out/dump_taps
 	./out/dump_taps 0 0 0 0 | sed 's/test_taps/taps0/' > $@
@@ -98,4 +103,4 @@ out/stock_%.elf: out/blocks_%.h avr/stock_ref/main.cpp avr/stock_ref/Marlin.h av
 
 report: out/sim_ring
 	python3 host/report.py
-.PHONY: all clean report hc_test evhc_test exc_test swap_test bench_exc
+.PHONY: all clean report hc_test evhc_test exc_test swap_test drain_test bench_exc

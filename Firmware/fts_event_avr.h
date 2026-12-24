@@ -57,6 +57,7 @@ typedef struct { __uint24 t, dt; uint8_t n, dir; } fts_evax_t; // 8 bytes, see t
 #endif
 #define EV_Q 4                      // ticks queued per axis (power of 2)
 #define EV_AHEAD FTS_TICK_COUNTS    // a tick is planned this long (timer counts) before it starts
+#define EV_START 600                // the first tick after a rest starts this long after its plan is begun (300 us)
 #define EV_KICK 4                   // a compare this many counts ahead of the timer still matches
 #define EV_EZ_EARLY 200             // E steps up to this much early go out together (100 us)
 #define EV_LATE 1000                // a tick boundary this late (0.5 ms) shifts the time line
@@ -80,6 +81,7 @@ void fts_ev_flush(void);            // drop them, position back to the pins (int
 void fts_ev_start(void);            // fresh start, the timer runs free (interrupts off)
 void fts_ev_resync(void);           // after the step interrupts were masked (interrupts off)
 #ifdef EV_ENDSTOPS
+void fts_ev_kick(void);             // a block waits and nothing moves: take it now, not at the next tick
 // A move that ends at an end stop (FTS_HOMING). The step that sees it stops X, Y and Z at once, with
 // interrupts off: the steps left in the ticks of X and Y are set aside (ev_cut), their interrupts and
 // Z take nothing more, no tick is planned (ev_stop). E runs out what it has queued (a few steps at
@@ -864,11 +866,9 @@ static EV_NOINLINE void ev_plan_tick(void)
     sei();
 }
 
-// The producer, below everything else: compare B is let in again meanwhile (the next tick
-// boundaries, Z and E steps), and masked again before this returns.
-static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
+// Lets compare B, the temperature manager and the soft PWM in while the producer runs.
+EV_INLINE void ev_let_in(uint8_t m5, uint8_t m2)
 {
-    ev_producing = 1;
     cli();
     if (ev_compb_on) {
         TIMSK1 |= _BV(OCIE1B);
@@ -876,7 +876,35 @@ static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
     }
     TIMSK5 = m5; TIMSK2 = m2;
     sei();
+}
+
+// The producer, below everything else: compare B is let in again meanwhile (the next tick
+// boundaries, Z and E steps), and masked again before this returns.
+static EV_NOINLINE void ev_produce(uint8_t m5, uint8_t m2)
+{
+    ev_producing = 1;
+#ifdef EV_ENDSTOPS
+    // A start from rest (homing and probing: hundreds of them in a G80): the first tick is planned
+    // right here, as soon as it is produced, to start EV_START later, not at the next tick boundary and
+    // then EV_AHEAD later. The time line moves with it: the next boundary is due when this tick starts.
+    // Compare B stays masked until then (nothing is stepping).
+    uint8_t rest = !fts_busy() && fts_ev_idle();
+    if (!rest) ev_let_in(m5, m2);
+    while (fts_produce()) {
+        if (!rest) continue;
+        rest = 0;
+        ev_tick = ev_now() + (uint16_t)(EV_START - EV_AHEAD);
+        ev_plan_tick();
+        ev_tick += FTS_TICK_COUNTS;
+        cli();
+        OCR1B = ev_tick;
+        sei();
+        ev_let_in(m5, m2);
+    }
+#else
+    ev_let_in(m5, m2);
     while (fts_produce()) {}
+#endif
     cli();
     TIMSK1 &= (uint8_t)~_BV(OCIE1B);
     TIMSK5 = m5 & (uint8_t)~_BV(OCIE5A); TIMSK2 = m2 & (uint8_t)~_BV(OCIE2B);
@@ -996,6 +1024,20 @@ void fts_ev_start(void)
 #endif
     ev_compb_on = 1;
 }
+
+#ifdef EV_ENDSTOPS
+void fts_ev_kick(void)
+{
+    const uint8_t sreg = SREG;
+    cli();
+    // (compare B masked: stopped, or in its own frame. At rest nothing hangs on the time line.)
+    if (ev_compb_on && (TIMSK1 & _BV(OCIE1B)) && !ev_producing && !ev_in_b && !ev_stop && !fts_busy() && fts_ev_idle()) {
+        ev_tick = TCNT1 + EV_KICK;
+        OCR1B = ev_tick;
+    }
+    SREG = sreg;
+}
+#endif
 
 void fts_ev_resync(void)
 {
