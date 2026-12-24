@@ -448,6 +448,10 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   `hc_home.gcode` in MK404, now 0.13 s. The planner stops the motors between such a block and a shaped one
   (as it did for the hand-over to the stock interrupt), and the block waits for the pipeline to be empty.
   The travel of `G80` between probe points stays shaped. +120 B flash, no RAM.
+  `homeaxis()` marks its own moves as well (`st_fts_set_homing()`): the homing calibration of the selftest calls it
+  outside `G28`, and its moves away from the stop were still shaped there (on the printer Y counted one motor
+  period short in 7 of 16 touches of that calibration, in none of 40 homes by `G28`). +26 B flash. Not covered
+  by a simulator test: only the selftest reaches it.
 - **Power panic:** the retract, the Z lift and the X park of the handler stay on this path, with every axis
   undelayed and unshaped (`fts_direct_all()`, until the reset that ends the handler). With the shaper delay
   the handler took 230 ms in MK404 instead of the 151 ms of the stock interrupt; undelayed it takes 168 ms
