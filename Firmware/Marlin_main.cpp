@@ -287,7 +287,8 @@ static const int8_t sensitive_pins[] PROGMEM = SENSITIVE_PINS; // Sensitive pin 
 //static float bt = 0;
 
 //Inactivity shutdown variables
-static LongTimer previous_millis_cmd;
+static LongTimer previous_millis_cmd; // restarted by refresh_cmd_timeout()
+static bool stepper_timeout_done = false; // the motor timeout (M84 S) has passed since then
 static uint32_t max_inactive_time = 0;
 static uint32_t stepper_inactive_time = DEFAULT_STEPPER_DEACTIVE_TIME*1000l;
 static uint32_t safetytimer_inactive_time = DEFAULT_SAFETYTIMER_TIME_MINS*60*1000ul;
@@ -1899,7 +1900,7 @@ static int setup_for_endstop_move(bool enable_endstops_now = true) {
     saved_feedrate = feedrate;
     int l_feedmultiply = feedmultiply;
     feedmultiply = 100;
-    previous_millis_cmd.start();
+    refresh_cmd_timeout();
     enable_endstops(enable_endstops_now);
     return l_feedmultiply;
 }
@@ -1911,7 +1912,7 @@ static void clean_up_after_endstop_move(int original_feedmultiply) {
 #endif
     feedrate = saved_feedrate;
     feedmultiply = original_feedmultiply;
-    previous_millis_cmd.start();
+    refresh_cmd_timeout();
 }
 
 #ifdef ACCEL_ADXL345
@@ -2950,6 +2951,7 @@ void home_xy()
 void refresh_cmd_timeout(void)
 {
   previous_millis_cmd.start();
+  stepper_timeout_done = false;
 }
 
 #ifdef FWRETRACT
@@ -5008,7 +5010,7 @@ void process_commands()
       }
       st_synchronize();
       codenum += _millis();  // keep track of when we started waiting
-      previous_millis_cmd.start();
+      refresh_cmd_timeout();
       while(_millis() < codenum) {
         manage_heater();
         manage_inactivity();
@@ -5643,7 +5645,7 @@ void process_commands()
         }
         st_synchronize();
         menu_set_block(MENU_BLOCK_STATUS_SCREEN_M0);
-        previous_millis_cmd.start();
+        refresh_cmd_timeout();
         if (expiration_time_set) {
             codenum += _millis();  // keep track of when we started waiting
             KEEPALIVE_STATE(PAUSED_FOR_USER);
@@ -6403,7 +6405,7 @@ void process_commands()
 		heating_status = HeatingStatus::EXTRUDER_HEATING_COMPLETE;
         prusa_statistics(2);
 
-        previous_millis_cmd.start();
+        refresh_cmd_timeout();
       }
       break;
 
@@ -6464,7 +6466,7 @@ void process_commands()
         LCD_MESSAGERPGM(_T(MSG_BED_DONE));
 		heating_status = HeatingStatus::BED_HEATING_COMPLETE;
 
-        previous_millis_cmd.start();
+        refresh_cmd_timeout();
     }
     #endif
         break;
@@ -6621,6 +6623,8 @@ void process_commands()
 
     #### Parameters
     - `S` - specifies the time in seconds. If a value of 0 is specified, the timer is disabled.
+
+    The time runs from the last command or move, also while the printer waits (heating up with `M190`, a paused print).
     */
     case 85: // M85
       if(code_seen('S')) {
@@ -9814,7 +9818,7 @@ void FlushSerialRequestResend()
 // Execution of a command from a SD card will not be confirmed.
 void ClearToSend()
 {
-	previous_millis_cmd.start();
+	refresh_cmd_timeout();
 	if (buflen && ((CMDBUFFER_CURRENT_TYPE == CMDBUFFER_CURRENT_TYPE_USB) || (CMDBUFFER_CURRENT_TYPE == CMDBUFFER_CURRENT_TYPE_USB_WITH_LINENR)))
 		SERIAL_PROTOCOLLNRPGM(MSG_OK);
 }
@@ -9964,7 +9968,7 @@ void mesh_plan_buffer_line(const float &x, const float &y, const float &z, const
 void prepare_move(uint16_t start_segment_idx)
 {
   clamp_to_software_endstops(destination);
-  previous_millis_cmd.start();
+  refresh_cmd_timeout();
 
   // Do not use feedmultiply for E or Z only moves
   if((current_position[X_AXIS] == destination[X_AXIS]) && (current_position[Y_AXIS] == destination[Y_AXIS])) {
@@ -9989,7 +9993,7 @@ void prepare_arc_move(bool isclockwise, uint16_t start_segment_idx) {
     // motion control system might still be processing the action and the real tool position
     // in any intermediate location.
     set_current_to_destination();
-    previous_millis_cmd.start();
+    refresh_cmd_timeout();
 }
 
 #if defined(CONTROLLERFAN_PIN) && CONTROLLERFAN_PIN > -1
@@ -10089,7 +10093,9 @@ void manage_inactivity(bool ignore_stepper_queue/*=false*/) //default argument s
 
   if(max_inactive_time && previous_millis_cmd.expired(max_inactive_time))
     kill(PSTR("Inactivity Shutdown"));
-  if(stepper_inactive_time && previous_millis_cmd.expired(stepper_inactive_time)) {
+  // Once per timeout, and without stopping the timer: M85 may be longer than the motor timeout
+  if(stepper_inactive_time && !stepper_timeout_done && previous_millis_cmd.elapsed() >= stepper_inactive_time) {
+    stepper_timeout_done = true;
     if(blocks_queued() == false && ignore_stepper_queue == false) {
       disable_x();
       disable_y();
@@ -10145,7 +10151,7 @@ void manage_inactivity(bool ignore_stepper_queue/*=false*/) //default argument s
      current_position[E_AXIS]=oldepos;
      destination[E_AXIS]=oldedes;
      plan_set_e_position(oldepos);
-     previous_millis_cmd.start();
+     refresh_cmd_timeout();
      st_synchronize();
      WRITE(E0_ENABLE_PIN,oldstatus);
     }
