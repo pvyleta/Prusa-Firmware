@@ -51,7 +51,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   G-code, and for `ok` after each line: `SendGCode` has no flow control.
 - G80 lifts 5 mm per point unless the EEPROM holds a valid skew matrix (the ZCAL pokes in `sim_tests.py`).
 - The stepper type and its thresholds load only at boot: after poking them, `Board::Reset()`.
-- Knob: the first twist after a change of direction is lost, twists in menus need about 100 ms between steps, and
+- Knob: the first twist after a change of direction is mostly lost (it depends on the phase to a few ms: when a
+  language run picks the wrong row after an unrelated change, change its first wait), twists in menus need about 100 ms between steps, and
   a menu row carries over into the next dialog (a "No" may be preselected).
 - `LCD::WaitForText` only sees lines redrawn since the last match: wait on a row right after opening a menu.
 - M600 dialogue: "press the knob to unload", press; "successful", press; "Insert filament", wait 2 s, press;
