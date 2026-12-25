@@ -71,7 +71,7 @@ option(FTS_EV_INLINE "Inline step time maths in the FTS_STEPPER hot paths (faste
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
 # A power failure switches everything off that draws power, then saves the print to the external flash in a few
-# milliseconds instead of to the EEPROM in about 150, and only then lifts the nozzle (power_panic.cpp, issue #266)
+# milliseconds instead of to the EEPROM in about 1 s, and only then lifts the nozzle (power_panic.cpp, issue #266)
 option(FAST_POWER_PANIC "Power panic saves to the external flash first, printers with external flash only" OFF)
 # The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
 # avr-libc's float printf: about 1.3 KB less flash. %f can differ from the library in the last decimal.

@@ -285,7 +285,7 @@ static void pp_finish_moves() {
 }
 
 // Saves the state, then lifts Z by `shift` past the next full electrical period of its motor (not at all if shift is 0)
-// and switches Z off. The steppers are stopped and the planner is empty.
+// and switches Z off. Without a usable flash sector the lift comes first. The steppers are stopped, the planner is empty.
 static void pp_save_and_lift(uint8_t state, float shift) {
     // Clean the input command queue, inhibit serial processing using saved_printing
     cmdqueue_reset();
@@ -316,11 +316,6 @@ static void pp_save_and_lift(uint8_t state, float shift) {
         xflash_program_end();
         xflash_wait_busy();
         pp_note();
-    } else {
-        for (uint8_t i = 0; i < fields; ++i)
-            eeprom_update_block_notify((const void*)pgm_read_word(&pp_fields[i].ram),
-                (void*)pgm_read_word(&pp_fields[i].eeprom), pgm_read_byte(&pp_fields[i].size));
-        eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO, state);
     }
 
     current_position[Z_AXIS] = z;
@@ -330,7 +325,11 @@ static void pp_save_and_lift(uint8_t state, float shift) {
         pp_finish_moves();
     }
     if (!pp_flash_ready) {
-        eeprom_update_float_notify((float*)EEPROM_UVLO_TINY_CURRENT_POSITION_Z, current_position[Z_AXIS]);
+        // About 1 s, so after the lift as in stock: the nozzle is off the print even if the power ends in here
+        for (uint8_t i = 0; i < fields; ++i)
+            eeprom_update_block_notify((const void*)pgm_read_word(&pp_fields[i].ram),
+                (void*)pgm_read_word(&pp_fields[i].eeprom), pgm_read_byte(&pp_fields[i].size));
+        eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO, state);
         pp_count_failure();
     }
 }
