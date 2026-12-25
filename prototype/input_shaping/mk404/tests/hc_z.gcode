@@ -5,7 +5,8 @@
 ;  - C above 240 is limited with an error; the table index follows MSCNT over moves and G28;
 ;  - X, Y and Z end where stock ends; a Z move together with X / Y moves keeps X and Y exact;
 ;  - blank EEPROM gives Z C200 D180 R0; M500 / M501 keep Z's A B C D and R;
-;  - without H the shift acts below 14 mm/s only (issue 139): none at 16 mm/s, and with H0 all of it.
+;  - without H the shift acts below 14 mm/s only (issue 139): none at 16 mm/s, and with H0 all of it;
+;  - M502 brings back C200 D180 R0 and H14.
 ; Every M594 report gives MSCNT before the pass that follows it. MK404 counts MSCNT up with + moves
 ; (ci/mk404-mscnt.patch), so R0 here.
 ; The Z limit stays at 12 mm/s here as when the checks were set (MK3S default 16 since #69 follow-up):
@@ -53,3 +54,5 @@ G1 Z60 F960
 G4 P300
 G1 Z20 F960
 M400
+M502
+M594

@@ -2156,7 +2156,7 @@ static inline void gcode_M960() {
 // The steps of the axis are shifted by A*sin(t + B) + C*sin(2t + D), t being the electrical
 // angle of the motor read from the driver. R1 = the angle falls with rising position.
 // The shift fades in between the axis speeds F and S and is off again from H on (0 = no
-// limit); without F, S and H it applies at every speed. F, S and H: 0 to 255 mm/s.
+// limit). F, S and H: 0 to 255 mm/s, by default 0 (every speed) on X and Y and H14 on Z (issue 139).
 // E0 / E1 switches it off / on (Settings > Input shaping > Tone cancel); setting an axis
 // switches it on. Without arguments it only reports.
 // A and C are in 1/1000 of 1/32 electrical period: one step at 8 microsteps (0.9 degree motors),
@@ -2176,7 +2176,8 @@ static bool fts_hc_on;
 #define FTS_HC_LAST Z_AXIS
 BG_LEND static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
-static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3] = { { 0 }, { 0 }, { 0, 0, 14 } }; // F, S, H in mm/s
+#define FTS_HC_DEF_H_Z 14 // mm/s
+static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3] = { { 0 }, { 0 }, { 0, 0, FTS_HC_DEF_H_Z } }; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
 static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 }
     , { 0, 0, 200, 180 }
@@ -2312,6 +2313,8 @@ static void fts_hc_defaults() {
     fts_hc_on = FTS_HC_DEF_ON;
     fts_hc_rev = FTS_HC_DEF_REV;
     memcpy_P(fts_hc_par, fts_hc_def, sizeof(fts_hc_def));
+    memset(fts_hc_spd, 0, sizeof(fts_hc_spd));
+    fts_hc_spd[Z_AXIS][2] = FTS_HC_DEF_H_Z;
     fts_hc_apply();
 }
 

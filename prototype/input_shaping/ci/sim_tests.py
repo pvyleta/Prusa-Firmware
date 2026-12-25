@@ -1201,7 +1201,7 @@ def main():
         ps = z_passes(r)
         full = [p for p in ps if len(p) == 16000]
         first = [p for p in ps if len(p) == 7940]
-        if len(full) != 8 or len(reps) != 11 or not first:
+        if len(full) != 8 or len(reps) != 12 or not first:
             check('harm', '%s: M594 Z passes' % b, False, '%d passes, %d Z reports' % (len(full), len(reps)))
             continue
         m0 = int(reps[1][0])
@@ -1228,8 +1228,11 @@ def main():
               '; '.join('index %s, MSCNT gives %s' % x[1:] for x in bad) or 'index = MSCNT in all %d reports after moves' % len(reps[2:6]))
         st = re.findall(r'M594 (E\d Z A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
         check('eeprom', '%s: M594 Z: blank EEPROM C200 D180 R0, M500 / M501 keep Z' % b,
-              len(st) == 11 and st[0] == 'E0 Z A0 B0 C200 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
-              ', '.join(st[k] for k in (0, 8)) if len(st) == 11 else '%d reports' % len(st))
+              len(st) == 12 and st[0] == 'E0 Z A0 B0 C200 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
+              ', '.join(st[k] for k in (0, 8)) if len(st) == 12 else '%d reports' % len(st))
+        spd = re.findall(r'M594 E\d Z .*? (F\d+ S\d+ H\d+) MSCNT', L)
+        check('eeprom', '%s: M502 brings back M594 Z C200 D180 R0 and H14' % b,
+              st[-1] == 'E1 Z A0 B0 C200 D180 R0' and spd[-2:] == ['F0 S0 H0', 'F0 S0 H14'], '%s, %s after %s' % (st[-1], spd[-1], spd[-2]))
         if 'stock_hcz' in done:
             rs = vcd('stock_hcz')
             diff = ['%s %d vs %d' % (ax, rs[ax][1].sum(), r[ax][1].sum()) for ax in 'XYZ' if rs[ax][1].sum() != r[ax][1].sum()]
