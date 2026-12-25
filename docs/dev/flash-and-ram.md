@@ -11,6 +11,7 @@ Numbers are for avr-gcc 15.3 and the date given; measure again before relying on
   buffers that are idle while it runs are tagged `BG_LEND` (`bglend.h`, section `.noinit`). About 90 B are spare. If
   untagged static RAM grows by more, a conversion stops with "ram short by N B" and the CI run `dailylang_sdbgmenu`
   fails. Fix: tag state that nothing touches during a conversion (motion, menus). No `= {0}` on a tagged variable.
+  Tagged buffers aligned to 32 B follow, so 2 B more in `.bss` can take 32 B from the stack (`__heap_start`).
 - **LCD texts** are read from the external flash when shown ([ADR 19](decisions/0019-all-texts-live-in-the-external-flash.md)).
   `_T()` is an address in it, not a string: use `_TR()` with `%s` (20 characters), `lcd_printf_T()` for formats,
   `txt_len` / `txt_cpy`; never `strlen_P` or `%S`. Open a text once (`txt_open`, then `txt_read`).

@@ -72,7 +72,6 @@ int8_t SilentModeMenu = SILENT_MODE_OFF;
 
 LcdCommands lcd_commands_type = LcdCommands::Idle;
 static uint8_t lcd_commands_step = 0;
-static bool extraPurgeNeeded = false; ///< lcd_commands - detect if extra purge after MMU-toolchange is necessary or not
 
 CustomMsg custom_message_type = CustomMsg::Status;
 uint8_t custom_message_state = 0;
@@ -90,9 +89,9 @@ BG_LEND static char lcd_status_message[LCD_WIDTH + 1];
 
 /* !Configuration settings */
 
-static uint8_t lay1cal_filament = 0;
+static uint8_t lay1cal_filament = 0; ///< filament to use (MMU); from its load on, whether an extra purge is needed
 static constexpr uint8_t LAY1CAL_STEP_PATTERN = 3; ///< lcd_commands_step of the last part of the pattern, 2 ends the print
-static int16_t live_z; ///< Live adjust Z in steps while its screen is open, and through a first layer calibration
+BG_LEND static int16_t live_z; ///< Live adjust Z in steps while its screen is open, and through a first layer calibration
 
 static const char STR_SEPARATOR[] PROGMEM = "--------------------";
 static_assert(sizeof(STR_SEPARATOR) == LCD_WIDTH + 1, "separator length must be updated to match screen width");
@@ -856,14 +855,14 @@ void lcd_commands()
                 lay1cal_wait_preheat();
                 break;
             case LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS + 1:
-                extraPurgeNeeded = lay1cal_load_filament(lay1cal_filament);
+                lay1cal_filament = lay1cal_load_filament(lay1cal_filament);
                 break;
             case LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS:
                 lcd_clear();
                 menu_depth = 0;
                 live_z_load();
                 menu_submenu(lcd_babystep_z, true);
-                lay1cal_intro_line(extraPurgeNeeded);
+                lay1cal_intro_line(lay1cal_filament);
                 break;
             default:
                 lay1cal_pattern(LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS - 1 - lcd_commands_step);
@@ -2873,7 +2872,8 @@ static void live_z_save()
  */
 static void lcd_babystep_z()
 {
-	const bool lay1cal = lcd_commands_type == LcdCommands::Layer1Cal;
+	// Before the pattern (the MMU loads filament) this is the usual screen
+	const bool lay1cal = lcd_commands_type == LcdCommands::Layer1Cal && lcd_commands_step <= LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS;
 	if (menu_data[0] == 0)
 	{
 		// Menu was entered.
