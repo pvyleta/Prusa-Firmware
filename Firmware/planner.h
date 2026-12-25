@@ -143,7 +143,7 @@ typedef struct {
 
   // Save/recovery state data
   float gcode_start_position[NUM_AXIS]; // Start (abs mm) of the original Gcode instruction
-  uint16_t segment_idx;             // The index of the for loop that generates segments
+  uint16_t segment_idx;             // The segment of a line split for mesh leveling, or the place on an arc (mc_arc)
   uint16_t gcode_feedrate;          // Default and/or move feedrate
   uint16_t sdlen;                   // Length of the Gcode instruction
 #ifdef FTS_STEPPER

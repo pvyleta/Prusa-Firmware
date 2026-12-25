@@ -1,0 +1,73 @@
+# What was measured on the printer
+
+Results that still hold, by topic, each with its date and where the detail is. One printer, the owner's MK3S with
+0.9 degree OMC motors on X, Y and E; "sim" marks what was only seen in the simulator. Sound levels are relative dB
+from one microphone position and compare only within a row. How to measure: [printer-bench.md](printer-bench.md).
+
+## Motor sound and driver settings (2026-12-18 to 12-20, issues 13, 27, 67, 69)
+
+- The stock stepper makes a tone at |fx - fy| on skewed diagonals (uneven steps of the slower axis). The new stepper
+  removed it: a 40 mm/s skewed diagonal was 16.6 dB quieter. Single axes sound the same on both.
+- What is left are the motors' electrical harmonics. Y is 9 to 14 dB louder than X; the Y structure amplifies 310 to
+  375 Hz, so Y at 50 mm/s (2x tone) was by far the loudest speed.
+- Tone cancelling with event stepping, Y, off to on: 50 mm/s -65.9 to -82.4 dB, 60 mm/s -72.7 to -83.3, 100 mm/s
+  unchanged (its tone is 1x). X: 40 mm/s -79.0 to -83.7. The values X C99 D171 R0 and Y C100 D8 R1 agree once the
+  mirrored direction is taken into account, which suggests they follow the motor type (two motors only).
+- Linearity correction acts on the 4x tone only. Best value 20 with the stock algorithm, 25 with the constant-torque
+  variant, same sound; 60 and above is louder than none.
+- Chopper candidates all sounded within 1 to 2 dB. stealthChop on X/Y, rescored as heard on 2026-12-24, is quieter
+  on 6 of 7 moves, but it switches crash detection off, so normal mode stays. The rescoring changed no setting.
+- Y at 150 mm/s has a sharp 1875 Hz peak (the 4x motor tone, out of reach of tone cancelling); issue 67.
+- Z: no lost steps and no clicking up to 28 mm/s (cold, empty bed). 12 mm/s was the loudest speed; at 16 the Z
+  homing from 100 mm is 10 dB quieter and 1 s shorter. Mesh at Z 12 against 16: same within the repeat error.
+
+## Crash detection and homing (issues 13, 239, 250)
+
+- Crash detection with run currents X 22 / Y 24 missed every run into the end stop at any usable threshold. With
+  X 16 / Y 20 and thresholds X -5 / Y -3: X stopped 3 of 3 times (50 to 120 mm/s), Y 2 of 3 at 50, 1 of 3 at 80,
+  none at 120. No false alarms in 5 minutes up to 200 mm/s. Below about 30 mm/s the same thresholds give false
+  alarms on curves, so it starts at 35 mm/s. Never tested with a real collision in a print.
+- Homing at the stock threshold 4 on 0.9 degree motors: the stall is reported late, the motor slips a varying
+  number of electrical periods, and X home scattered by 0.9 mm (12 of 16 homes off by 0.3 mm or more). With X -1 /
+  Y -3 (measured at 41.7 mm/s, the speed these motors home at): X 40 of 40 within 0.03 mm, Y 40 of 40 at the first
+  touch (2026-12-24, cold). Not tested warm, after a crash or power panic, or on 1.8 degree motors.
+- A home phase is learned only after repeated agreeing homes; a wrongly stored phase half a period off made the
+  motor press deeper and slip (2026-12-24).
+
+## Speed and acceleration (issues 126, 131)
+
+- Travel at 200 / 250 / 300 mm/s with X 4000 / Y 3000 mm/s^2, cold: X position unchanged within 0.02 mm after 32
+  passes each, no stall or crash on X or Y. Lost steps on Y were not measured.
+- Circles from the SD card, tone cancelling, E and pressure advance on: G2 r30 at F9000 1.35 s a circle (1.76 s
+  before the planner work), the same as without E: the firmware keeps up. Over USB the same test is slower.
+- Acceleration to 2.5 times the stock limit at up to 200 mm/s on an empty cold bed lost no position.
+
+## Input shaper (issues 15, 88)
+
+- Calibration on the printer where it prints: X 49.4 Hz (sensor on the extruder, flat optimum 46 to 55 Hz over
+  three runs), Y 47.3 Hz (sensor on the bed). Stored as MZV. On a wooden floor the peaks were messy and the fit
+  read 61 to 76 Hz.
+- A recording of Y with the sensor on the extruder measures the frame, not the bed.
+- Never checked with a ringing print; the owner declined the ringing tower.
+
+## Extrusion and heating
+
+- Maximum flow into air, stock MK3S hotend: PETG at 240 C clean at 16 mm3/s, clicks at 20; PLA at 215 C clicks at
+  20. The block dips 2 to 3 C and recovers, the heater stays below 72 %: the limit is melt rate, not heater power.
+- Fan feed-forward at 215 C: largest temperature error after a fan step 4.4 to 2.2 C (0 to 100 %), 3.1 to 1.6 C
+  (0 to 50 %). The printer needed about 0.75 of the model's prediction (issue 211).
+- Bed PWM interrupt rewrite: no difference in heating sound, bed stable at 60 C (issue 79).
+- Menu PID calibration started hot stopped with THERMAL RUNAWAY (stock behaviour); the fix cools first (issue 98,
+  sim only).
+
+## .bgcode conversion (issue 237)
+
+- Fast 32 GB card: 5.28 MB in 85 s (reads 22.5, writes 24.3, computing 38.2), output CRC correct. A slow card:
+  about 30 s per MB.
+- Not tried on the printer: Cancel during a conversion, a real print of a converted file.
+
+## Sim only, waiting for a printer check
+
+Pressure advance on a real print (never checked), junction deviation corners,
+arcs by chord error, crash and power panic resume point with pressure advance (issue 221), the M20 stack fix (issue
+241), language switch after flashing, the text and firmware mismatch screens, the hot-chamber stress run.

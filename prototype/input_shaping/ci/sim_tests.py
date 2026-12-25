@@ -73,6 +73,8 @@ and checks what can be checked without a printer:
     on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
     makes them at least PACAP_STOCK slower;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
+  - M85 (inactivity shutdown, issue 247) longer than the motor timeout M84 S: the motors go off at the motor timeout,
+    and the printer is still killed after the M85 time;
   - fan feed-forward (issue 211, HOTEND_FAN_FF, daily build): heater power steps up with the print fan when the thermal
     model is calibrated; not with its default values, not with the model off, and never with the heater off;
   - checked homing (issue 206), X and Y, 1.8 degree motors on stock and 0.9 degree ones on the daily build: wherever
@@ -204,6 +206,7 @@ RUNS = {
     # moves: stock against the daily build with pressure advance and tone cancelling
     'stock_m601':  ('stock', 'pause_arc.txt', ['M900 K%g' % PA_K]),
     'daily_m601':  ('daily', 'pause_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_arcres': ('stock', 'arc_resume.txt', []),
     'stock_m603':  ('stock', 'stop_arc.txt', ['M900 K%g' % PA_K]),
     'daily_m603':  ('daily', 'stop_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     'stock_m600':  ('stock', 'm600_arc.txt', ['M900 K%g' % PA_K]),
@@ -261,6 +264,8 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'stock_m85':   ('stock', 'm85.txt', []),
+    'daily_m85':   ('daily', 'm85.txt', []),
     # PINDA temperature calibration: G75 prints what G80 computes at every probed point
     'stock_tcal':  ('stock', 'pinda_cal.gcode', []),
     'daily_tcal':  ('daily', 'pinda_cal.gcode', []),
@@ -292,6 +297,7 @@ RUNS = {
 }
 PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
 PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
+ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash (MK404: 0.026; 0.117 without the fix, issue 262)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
@@ -360,7 +366,7 @@ for b in ('stock', 'eventharm', 'daily', 'dhome'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -831,9 +837,9 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m45 inside M45: no M114 answer to wait for
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
         ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX
-                                                         or n.endswith(('_zcrash', '_m45')))  # halted / still in M45
+                                                         or n.endswith(('_zcrash', '_m85', '_m45')))  # halted / killed / still in M45
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
             # the end of the log in the job output: the out/ artifacts are not always at hand
@@ -1546,6 +1552,41 @@ def main():
         check('power', '%s: resumes in the move it stopped in' % n, ok,
               '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
 
+    # --- arcs stopped with another M204 behind them (issue 262): two crashes in a chain of r = 5 arcs (a third within 45 s would ask at the display). A resumed arc is
+    # cut into 9 pieces instead of 14 or the other way round; counted by piece number, it went on at another place and
+    # the motors cut across the arc. While Z is at the layer they must stay on the path. ---
+    if 'stock_arcres' in done:
+        r = vcd('stock_arcres')
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        # the first X and Y steps are of the first arc, up and to the right
+        x, y = [p0 + V.position(r, ax, t) * r[ax][1][0] / V.SPM[ax] for ax, p0 in (('X', 20), ('Y', 60))]
+        back = 0.0
+        # Homing after a crash ends a few steps off here: the head goes back to where it was lifted
+        zt = r['Z'][0]
+        for up, down in zip(zt[V.position(r, 'Z', zt - 1e-6) == 0], zt[V.position(r, 'Z', zt) == 0]):
+            i, k = np.searchsorted(t, (up, down))
+            x[k:] += x[i - 1] - x[k - 1]; y[k:] += y[i - 1] - y[k - 1]
+            back = max(back, x[k - 1] - x[k:k + 200].min())   # the arcs go to the right
+        low = V.position(r, 'Z', t) == 0
+        x, y = x[low], y[low]
+        pos = 20.0, 60.0
+        dev = np.full(len(x), np.inf)
+        for l in open(os.path.join(MK, 'tests', 'arc_resume.sd.gcode')):
+            a = {w[0]: float(w[1:]) for w in l.split()[1:]} if l.startswith(('G1 X', 'G2 ', 'G3 ')) else {}
+            if l.startswith(('G2 ', 'G3 ')):
+                m = (x >= pos[0] - 0.05) & (x <= a['X'] + 0.05) & (abs(y - pos[1]) < 2)
+                cx, cy = pos[0] + a['I'], pos[1] + a['J']
+                dev[m] = np.minimum(dev[m], abs(np.hypot(x[m] - cx, y[m] - cy) - np.hypot(a['I'], a['J'])))
+                pos = a['X'], a['Y']
+            elif l.startswith('G1 X') and pos[0] > 20.1:   # back to the start of the next row
+                dx, dy = a['X'] - pos[0], a['Y'] - pos[1]
+                f = np.clip(((x - pos[0]) * dx + (y - pos[1]) * dy) / (dx * dx + dy * dy), 0, 1)
+                dev = np.minimum(dev, np.hypot(x - pos[0] - f * dx, y - pos[1] - f * dy))
+                pos = a['X'], a['Y']
+        n = log('stock_arcres').count('enqueing "CRASH_DETECTEDX"')
+        check('power', 'stock_arcres: arcs go on where a crash stopped them after an M204', n == 2 and max(dev.max(), back) <= ARCRES_DEV,
+              '%d crashes, motors up to %.3f mm from the path, %.3f mm back' % (n, dev.max(), back))
+
     # --- motor currents and chopper config from EEPROM ---
     # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (an iRun above 31 or 0, which the
     # menu never writes, keeps its default; the valid iHold next to it is used) and
@@ -1675,6 +1716,21 @@ def main():
         check('gcode', 'M303 E0 from a hot nozzle: cools down, no THERMAL RUNAWAY', ok,
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
+
+    # --- M85 S12 with M84 S3 (issue 247): the motor timeout stopped the timer both checks use, so M85 never killed.
+    # PORTA bit 7 is the X enable pin (low = on): on after M17, off after the motor timeout. That D2 is the last command:
+    # the kill comes 12 s later, counted in the temperature reports of M155 S1 (MK404's WaitMs counts instructions, not time) ---
+    for n in ('stock_m85', 'daily_m85'):
+        if n in done:
+            part = re.split(r'^(motors on|motor timeout)\.?$', log(n), flags=re.M)
+            t = dict(zip(part[1::2], part[2::2]))
+            porta = [re.search(r'^000022 +([0-9a-f]{2})\b', t.get(k, ''), re.M) for k in ('motors on', 'motor timeout')]
+            off = [bool(int(m.group(1), 16) & 0x80) if m else None for m in porta]
+            last, kill, _ = t.get('motor timeout', '').partition('\nInactivity Shutdown')
+            secs = len(re.findall(r'^T:', last, re.M))
+            check('gcode', n + ': M85 longer than the motor timeout: motors off, then killed',
+                  off == [False, True] and bool(kill) and 11 <= secs <= 13,
+                  'X driver off: %s after M17, %s after the motor timeout; %s' % (*off, 'killed after %d s' % secs if kill else 'not killed'))
 
     # --- fan feed-forward (issue 211): hotend at 215 C, M106 S255. The fan does not cool MK404's hotend, so without
     # the feed-forward the heater output (@, 0-127) stays put. With a calibration's fan losses (21 and 9.25 K/W) it must

@@ -1,3 +1,6 @@
 title: MK3.5ish
 description: MK3.5ish 3.15 firmware for the Original Prusa MK3S / MK3S+ with input shaping, pressure advance, quieter motors and 0.9° stepper support
 theme: jekyll-theme-cayman
+# Working notes for developers, not part of the published site
+exclude:
+  - dev
