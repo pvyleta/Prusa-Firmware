@@ -1,38 +1,49 @@
 --- a/parts/Board.cpp
 +++ b/parts/Board.cpp
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,8 @@
   */
  
  #include "Board.h"
 +#include "PowerCut.h"
++#include "avr_eeprom.h"
  #include "BasePeripheral.h"  // for BasePeripheral
  #include "KeyController.h"  // for KeyController
  #include "ScriptHost.h"     // for ScriptHost
-@@ -58,6 +59,7 @@
+@@ -58,6 +60,8 @@
  		RegisterActionAndMenu("Pause","Pauses the simulated AVR execution.", ScriptAction::Pause);
  		RegisterActionAndMenu("Resume","Resumes simulated AVR execution.", ScriptAction::Unpause);
  		RegisterAction("WaitMs","Waits the specified number of milliseconds (in AVR-clock time)", ScriptAction::Wait,{ArgType::Int});
 +		RegisterAction("PowerCutUs","Cuts the power after this many microseconds and switches it on again at once",ScriptAction::CutPower,{ArgType::Int});
++		RegisterAction("PowerCutAtEEPROM","Cuts the power when the EEPROM byte at this address changes and switches it on again at once",ScriptAction::CutPowerEEPROM,{ArgType::Int});
  		RegisterAction("WaitForReset","Waits for the board to reset", ScriptAction::WaitReset);
  
  		RegisterKeyHandler('r', "Resets the AVR/board");
-@@ -388,6 +390,9 @@
+@@ -388,6 +392,17 @@
  			case Reset:
  				SetResetFlag();
  				return LineStatus::Finished;
 +			case CutPower:
 +				m_uiCutCycle = m_pAVR->cycle + (m_uiFreq/1000000)*stoul(vArgs.at(0));
 +				return LineStatus::Finished;
++			case CutPowerEEPROM:
++			{
++				avr_eeprom_desc_t io {.ee = nullptr, .offset = static_cast<uint16_t>(stoul(vArgs.at(0))), .size = 1};
++				avr_ioctl(m_pAVR, AVR_IOCTL_EEPROM_GET, &io); // gives a pointer into the EEPROM
++				m_pCutByte = io.ee;
++				m_uiCutOld = *m_pCutByte;
++				return LineStatus::Finished;
++			}
  			case Wait:
  				if (m_uiWtCycleCount >0)
  				{
-@@ -539,6 +544,14 @@
+@@ -539,6 +554,15 @@
  			}
  			OnAVRCycle();
  
-+			if (m_uiCutCycle && m_pAVR->cycle >= m_uiCutCycle)
++			if ((m_uiCutCycle && m_pAVR->cycle >= m_uiCutCycle) || (m_pCutByte && *m_pCutByte != m_uiCutOld))
 +			{
 +				m_uiCutCycle = 0;
++				m_pCutByte = nullptr;
 +				std::cout << "POWER CUT\n";
 +				PowerCut::Cut();
 +				m_uiLastMCUSR = 0; // OnAVRReset() below, also when no reset flag has been cleared since the last one
@@ -43,23 +54,26 @@
  				m_bReset = false;
 --- a/parts/Board.h
 +++ b/parts/Board.h
-@@ -161,6 +161,7 @@
+@@ -161,6 +161,8 @@
  			{
  				Quit,
  				Reset,
 +				CutPower,
++				CutPowerEEPROM,
  				Wait,
  				Pause,
  				Unpause,
-@@ -188,6 +189,7 @@
+@@ -188,6 +190,9 @@
  			bool m_bIsPrimary = false, m_bCorrectSkew = false;
  
  			bool m_bLostTimeLogged = false;
 +			uint64_t m_uiCutCycle = 0; // the power goes off here
++			const uint8_t *m_pCutByte = nullptr; // or when this byte of the EEPROM is no longer
++			uint8_t m_uiCutOld = 0;
  			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
  
  			enum class StateReset {
---- /dev/null	1970-01-01 00:00:00.000000000 +0000
+--- /dev/null
 +++ b/parts/PowerCut.h
 @@ -0,0 +1,10 @@
 +#pragma once
@@ -172,15 +186,18 @@
  	if (value == 0)
  	{
  		m_state = STATE_LOADING;
-@@ -250,6 +276,7 @@
+@@ -250,8 +276,10 @@
  				case _CMD_PAGE_PROGRAM:
  				{
  					if(!m_status_register.bits.WEL) break;
 +					SetBusy(m_uiProgrammed > 1 ? 2400 : 50); // GD25Q20C, the slower of the two chips: tPP, tBP1 max
  					m_address /= W25X20CL_PAGE_SIZE;
  					m_address *= W25X20CL_PAGE_SIZE;
++					std::copy_n(m_flash.begin() + m_address, m_pageOld.size(), m_pageOld.begin());
  					for (unsigned int i = 0; i < m_pageBuffer.size(); i++)
-@@ -268,6 +295,7 @@
+ 					{
+ 						m_flash[m_address + i] &= m_pageBuffer[i];
+@@ -268,6 +296,7 @@
  				case _CMD_SECTOR_ERASE:
  				{
  					if(!m_status_register.bits.WEL) break;
@@ -188,15 +205,15 @@
  					m_address /= W25X20CL_SECTOR_SIZE;
  					m_address *= W25X20CL_SECTOR_SIZE;
  					memset(m_flash.begin() + m_address, 0xFF, W25X20CL_SECTOR_SIZE);
-@@ -299,6 +327,14 @@
+@@ -299,6 +328,14 @@
  {
  	_InitWithArgs(avr,this,nullptr, SPI_CSEL);
  	ConnectFrom(irqCS, SPI_CSEL);
 +	PowerCut::Hooks().push_back([this]{
-+		// A page whose programming the cut interrupts is not to be trusted: half of its bytes are left erased
++		// Of the bytes whose programming the cut interrupts, every other one is left as it was
 +		UpdateBusy();
 +		if (m_status_register.bits.BUSY && m_bProgramming)
-+			memset(m_flash.begin() + (m_uiBusyPage + W25X20CL_PAGE_SIZE / 2), 0xFF, W25X20CL_PAGE_SIZE / 2);
++			for (unsigned int i = 1; i < m_pageOld.size(); i += 2) m_flash[m_uiBusyPage + i] = m_pageOld[i];
 +		m_status_register.byte = 0;
 +		m_state = STATE_IDLE;
 +	});
@@ -205,7 +222,15 @@
  	TH.AddTrace(this, SPI_BYTE_IN,{TC::SPI, TC::Storage},8);
 --- a/parts/components/w25x20cl.h
 +++ b/parts/components/w25x20cl.h
-@@ -89,6 +89,14 @@
+@@ -28,6 +28,7 @@
+ #include "Scriptable.h"
+ #include "gsl-lite.hpp"
+ #include "sim_irq.h"        // for avr_irq_t
++#include <array>
+ #include <cstdint>         // for uint8_t, uint32_t, uint64_t
+ #include <string>
+ #include <vector>
+@@ -89,6 +90,15 @@
  			ActFill
  		};
  
@@ -214,6 +239,7 @@
 +		void UpdateBusy();
 +		uint64_t m_uiBusySince = 0, m_uiBusyUntil = 0;
 +		uint32_t m_uiBusyPage = 0;
++		std::array<uint8_t, W25X20CL_PAGE_SIZE> m_pageOld {}; // the page before the last program
 +		bool m_bProgramming = false;
 +		unsigned int m_uiProgrammed = 0;
 +

@@ -203,8 +203,9 @@ RUNS = {
     'daily_ppcut10': ('daily', 'pp_cut_10000', DAILY_PRINT),
     'daily_ppcut60': ('daily', 'pp_cut_60000', DAILY_PRINT),
     'daily_ppcutrec': ('daily', 'pp_cut_recovery', DAILY_PRINT),
-    'daily_ppcutboot2': ('daily', 'pp_cut_boot2000', DAILY_PRINT),
-    'daily_ppcutboot8': ('daily', 'pp_cut_boot8000', DAILY_PRINT),
+    'daily_ppcutcopy': ('daily', 'pp_cut_copy', DAILY_PRINT),
+    'daily_ppcutflag': ('daily', 'pp_cut_flag', DAILY_PRINT),
+    'daily_ppcuterase': ('daily', 'pp_cut_erase', DAILY_PRINT),
     # with pressure advance the motor stands ahead of the print's E when it is stopped (0.84 mm in this
     # file): the saved E must still be in the move's frame, as with linear advance on stock
     'daily_pparc': ('daily', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
@@ -370,7 +371,7 @@ for b in ('stock', 'harm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutboot2': 60, 'ppcutboot8': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -671,7 +672,7 @@ def sd_bgmenu_script(d, mk404, only=False):
 
 def pp_cut_script(cut, again=None, boot=None):
     """power_panic.txt with the power off `cut` us after the warning. again: the same once more while the recovery homes
-    X; boot: off once more so many us after the start that copies the saved state."""
+    X; boot: script lines that switch it off once more during the start that copies the saved state."""
     def off(us):
         return ['Z::PrintPos()', 'Power Panic::Press()', 'Board::PowerCutUs(%d)' % us, 'Board::WaitForReset()',
                 'Power Panic::Release()', 'Z::PrintPos()']
@@ -680,7 +681,7 @@ def pp_cut_script(cut, again=None, boot=None):
     i = L.index('Power Panic::Press()')
     L[i:i + 1] = off(cut)
     if again: L[i + 6:i + 6] = ['Serial0::WaitForLineContains(home_enter(axes_mask=0x01))', 'Board::WaitMs(300)'] + off(again)
-    if boot: L[i + 6:i + 6] = ['Serial0::WaitForLineContains(start)', 'Board::PowerCutUs(%d)' % boot]
+    if boot: L[i + 6:i + 6] = boot
     i = L.index('Serial0::WaitForLineContains(Done printing file)')
     L[i + 1:i + 1] = ['Z::PrintPos()']
     return ['ScriptHost::SetTimeoutMs(90000)'] + L[1:]
@@ -689,8 +690,12 @@ SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'pp_cut_10000': lambda d, mk404: pp_cut_script(10000),
            'pp_cut_60000': lambda d, mk404: pp_cut_script(60000),
            'pp_cut_recovery': lambda d, mk404: pp_cut_script(15000, again=15000),
-           'pp_cut_boot2000': lambda d, mk404: pp_cut_script(15000, boot=2000),
-           'pp_cut_boot8000': lambda d, mk404: pp_cut_script(15000, boot=8000),
+           # in the middle of the copy (EEPROM_UVLO_FEEDMULTIPLY), at its end (EEPROM_UVLO), and while the flash sector
+           # is erased (45 ms)
+           'pp_cut_copy': lambda d, mk404: pp_cut_script(15000, boot=['Board::PowerCutAtEEPROM(3381)']),
+           'pp_cut_flag': lambda d, mk404: pp_cut_script(15000, boot=['Board::PowerCutAtEEPROM(4005)']),
+           'pp_cut_erase': lambda d, mk404: pp_cut_script(15000, boot=['Serial0::WaitForLineContains(UVLO record)',
+                                                                       'Board::PowerCutUs(10000)']),
            'sd_bgmenu': sd_bgmenu_script,
            'sd_bgmenu_only': lambda d, mk404: sd_bgmenu_script(d, mk404, True),
            'sd_many': sd_many_script,
@@ -1576,7 +1581,7 @@ def main():
               'stock %d ms, daily %d ms' % (uvlo_ms['stock_pp'], uvlo_ms['daily_pp']))
 
     # The power goes off before the handler has finished. The simulated flash chip takes the datasheet maximum of the
-    # slower of the two chips for every page (2.4 ms) and leaves a page half written that the cut interrupts.
+    # slower of the two chips for every page (2.4 ms); of a write that the cut interrupts every other byte is lost.
     for n in [n for n in runs if '_ppcut' in n and n in minsp]:
         L = log(n)
         z = [int(v) for v in re.findall(r'Z position (-?\d+)', L)]
@@ -1587,9 +1592,11 @@ def main():
              len(z) >= 3 and abs(z[-1] - z[0]) <= 16
         check('power', '%s: power gone during the save, print finished' % n, ok,
               'final X%s Y%s Z%s E%s, ' % counts[-1] + 'Z %s (1/256 full steps)' % z if counts else 'no position reported')
-        # (the start that copies the record can lose the power before it reports it)
-        check('power', '%s: the state is saved within %d ms' % (n, PP_SAVE_MAX), rec and max(rec) <= PP_SAVE_MAX or 'boot' in n and ok,
-              'saved after %s ms' % rec)
+        # One start reports the record, whether it is cut before the report or after it: a used record is not copied again
+        cuts = L.count('POWER CUT')
+        check('power', '%s: the state is saved within %d ms' % (n, PP_SAVE_MAX),
+              rec and max(rec) <= PP_SAVE_MAX and len(rec) == (2 if n.endswith('rec') else 1) and
+              cuts == (1 if n.endswith(('10', '60')) else 2), 'saved after %s ms, %d power cuts' % (rec, cuts))
 
     # Power panic on a circle of 0.4 mm moves at 45 mm/s (absolute E, G92 E0 every 4 moves), and
     # a crash there with a power panic during the re-homing that follows (it saves the print as

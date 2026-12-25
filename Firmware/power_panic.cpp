@@ -141,6 +141,13 @@ static bool pp_sector_erased() {
     return true;
 }
 
+// Clears one byte of the sector
+static void pp_mark(uint16_t offset) {
+    xflash_program_begin(PP_RECORD_OFFSET + offset);
+    xflash_program_byte(0);
+    xflash_program_end();
+}
+
 static void pp_count_failure() {
     eeprom_increment_byte((uint8_t*)EEPROM_POWER_COUNT);
     eeprom_increment_word((uint16_t*)EEPROM_POWER_COUNT_TOT);
@@ -188,6 +195,9 @@ void uvlo_load_record() {
             pp_count_failure();
             printf_P(PSTR("UVLO record: saved %u ms, power %u ms, lift %u\n"),
                 pp_find_mark(PP_ALIVE, true), pp_find_mark(PP_ALIVE, false), lift);
+            // The record is used up, also if the erase below fails: it must never overwrite a later state
+            pp_mark(offsetof(pp_header_t, state));
+            xflash_wait_busy();
         }
     }
     xflash_enable_wr();
@@ -248,12 +258,6 @@ static void pp_put(const void *data, uint8_t size) {
         (void)SPDR;
     } while (--size);
     pp_crc = crc;
-}
-
-static void pp_mark(uint16_t offset) {
-    xflash_program_begin(PP_RECORD_OFFSET + offset);
-    xflash_program_byte(0);
-    xflash_program_end();
 }
 
 static uint32_t pp_start;     // time of the panic
