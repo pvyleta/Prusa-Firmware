@@ -3012,7 +3012,9 @@ void homeaxis(uint8_t axis, uint8_t cnt)
 #ifdef TMC2130
 			uint16_t mscnt = tmc2130_rd_MSCNT(axis);
 			if (pstep) pstep[i] = mscnt >> 4;
+#ifdef TEST_LOG
 			printf_P(XSTR("%3d step=%2d mscnt=%4d pos=%ld\n"), i, mscnt >> 4, mscnt, (long)st_get_position(axis));
+#endif //TEST_LOG
 			if (!check) continue;
 			if (planner_aborted) break;
 			// The last touch was at 0. Without a stop within reach this one ends too far behind it: the last

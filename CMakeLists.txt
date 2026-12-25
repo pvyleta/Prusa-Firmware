@@ -100,6 +100,13 @@ if(SKIP_LIVE_Z_NOTICE)
   add_compile_definitions(SKIP_LIVE_Z_NOTICE)
 endif()
 
+# Serial lines that only the tests read (simulator tests in CI, bench scripts): every slow touch of an X/Y home, and
+# how long a FAST_POWER_PANIC save took and the power lasted
+option(TEST_LOG "Serial lines for the simulator and bench tests (test builds)" OFF)
+if(TEST_LOG)
+  add_compile_definitions(TEST_LOG)
+endif()
+
 #set(FN_VERSION_SUFFIX "FW${PROJECT_VERSION}+${PROJECT_VERSION_HASH}")
 set(FN_VERSION_SUFFIX "FW_${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_REV}")
 if(PROJECT_VERSION_FLV AND PROJECT_VERSION_FLV_VER)

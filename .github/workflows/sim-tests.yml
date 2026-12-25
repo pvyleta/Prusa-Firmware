@@ -112,10 +112,12 @@ jobs:
         else
           echo "::error::No FTS_STEPPER option in CMakeLists.txt, but $TARGET must build it."; exit 1
         fi
+        # the serial lines the checks read, which the released build leaves out
+        grep -q "option(TEST_LOG" CMakeLists.txt && log=-DTEST_LOG=ON || log=
         for v in $builds; do
           name=${v%%:*}; flags=${v#*:}
           cmake -S . -B build_$name -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/AvrGcc.cmake \
-            -DCMAKE_BUILD_TYPE=Release ${flags//,/ } > build_$name.log 2>&1 || { cat build_$name.log; exit 1; }
+            -DCMAKE_BUILD_TYPE=Release $log ${flags//,/ } > build_$name.log 2>&1 || { cat build_$name.log; exit 1; }
         done
         pids=()
         for v in $builds; do
