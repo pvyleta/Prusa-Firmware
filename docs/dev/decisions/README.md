@@ -67,3 +67,4 @@ decision as noted there.
 | [29](0029-sound-is-judged-as-people-hear-it.md) | Sound is judged as people hear it | Accepted | 2026-12-24 |
 | [30](0030-decisions-and-lasting-knowledge-are-kept-in-the-repository.md) | Decisions and lasting knowledge are kept in the repository | Accepted | 2026-12-24 |
 | [31](0031-z-tone-cancelling-is-on-below-14-mm-s.md) | Z tone cancelling is on by default, below 14 mm/s | Accepted; amends [ADR 12](0012-tone-cancelling-is-on-by-default-on-x-and-y.md) | 2026-12-25 |
+| [32](0032-self-tuning-homing-is-on-in-the-daily-build.md) | Self-tuning X/Y homing is on in the daily build | Accepted | 2026-12-25 |

@@ -59,7 +59,7 @@ Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
 
 ## Faster, self-tuning X/Y homing
 
-Build option `HOMING_AUTOTUNE`, off by default. X and Y home at the speeds of Prusa's MK3.5 (70 mm/s, 1.8° motors) and
+Build option `HOMING_AUTOTUNE`: on in the daily build, off by default. X and Y home at the speeds of Prusa's MK3.5 (70 mm/s, 1.8° motors) and
 MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGuard threshold itself:
 
 - The first home of each axis touches the end stop with the thresholds 4 down to -8, up to 5 times each, and stores
