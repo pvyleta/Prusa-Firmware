@@ -229,7 +229,8 @@ try:
     say('RESULT B at 12 mm/s with that setting against off:', ratio(leg(b, 12), off12))
     if res[b][1] < o[1] * (1 - max(.15, 2 * spread)): say('\nC: G28 Z at 16 mm/s with it'); compare('C', 16, b, 2)
     else: say('no setting clearly less loud than off at 16 mm/s: C left out')
-    if cmd('D3 Ax0EFB C4') != phase: say('NOTE: the stored X / Y home phases changed during this run (0x0EFB..0x0EFE): compare with the EEPROM backup')
+    now = cmd('D3 Ax0EFB C4')
+    if now != phase: say('NOTE: the stored X / Y home phases changed during this run (0x0EFB..0x0EFE): before', phase[:-1], 'now', now[:-1])
     ok = True
 except BaseException as e: say('STOPPED', repr(e))
 finally:
