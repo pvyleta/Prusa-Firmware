@@ -705,7 +705,7 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_FTS_SHAPER_X (EEPROM_FTS_SHAPER_TYPE - 2) // uint16: X frequency in 0.1 Hz, 0 or 50 to 5000
 #define EEPROM_FTS_SHAPER_Y (EEPROM_FTS_SHAPER_X - 2) // uint16: Y frequency in 0.1 Hz, 0 or 50 to 5000
 // Tone cancelling M594 (FTS_HARMONICS builds only use these)
-#define EEPROM_FTS_HC_ENABLE (EEPROM_FTS_SHAPER_Y - 1) // uint8: 0/1, else off
+#define EEPROM_FTS_HC_ENABLE (EEPROM_FTS_SHAPER_Y - 1) // uint8: 0/1, else the default (on in FTS_EVENT builds)
 #define EEPROM_FTS_HC_REV (EEPROM_FTS_HC_ENABLE - 1) // uint8: R of X in bit 0, of Y in bit 1
 #define EEPROM_FTS_HC_PAR (EEPROM_FTS_HC_REV - 16) // 8 x int16 with the sign bit flipped: X A B C D, Y A B C D; A, C -400..400, B, D -360..360
 #define EEPROM_FTS_CARRIAGE_G (EEPROM_FTS_HC_PAR - 2) // uint16: bed carriage mass in g for M74, 300 to 5000, else the default

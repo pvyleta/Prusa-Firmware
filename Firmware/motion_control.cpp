@@ -29,8 +29,8 @@
 float arc_chord_error = ARC_CHORD_ERROR_MM;
 
 // Piece length for an arc of this radius at this feed rate (mm/s) (M214 E > 0). The G-code feed rate, without the M220
-// factor: that can change while an arc is queued, and power panic must cut a resumed arc into the same pieces. Whole
-// mm/min, as power panic saves it (block_t::gcode_feedrate), for an arc without F after a fractional F.
+// factor: that can change while an arc is queued, and a resumed arc is best cut into the same pieces. Whole mm/min, as
+// power panic saves it (block_t::gcode_feedrate), for an arc without F after a fractional F.
 static inline float arc_segment_length(float radius, float feed_rate)
 {
     // A chord c of a circle of radius r is at most e = c^2 / (8 r) from it in the middle.
@@ -39,9 +39,10 @@ static inline float arc_segment_length(float radius, float feed_rate)
     // deviation), a at most the print acceleration (M204 P; M201 can make it lower, then the pieces come out a little
     // longer than needed). Where that would make more than ARC_SEGMENTS_PER_SEC_MAX pieces per second,
     // longer pieces, so that the main loop keeps up, but not further from the arc than ARC_CHORD_ERROR_CPU_MM: on
-    // longer pieces the junction deviation would slow down at the joints more than the main loop does. Depends
-    // only on the G-code and on M204, which power panic restores, so that a resumed arc is cut the same way
-    // (start_segment_idx). Above M220 S100 the pieces per second go up by the same factor. Squared: one sqrt.
+    // longer pieces the junction deviation would slow down at the joints more than the main loop does. An M204 after
+    // the arc in the G-code is carried out while the arc is still queued, so a resumed arc can be cut into other pieces
+    // than before the interruption (ARC_PLACE_MAX). Above M220 S100 the pieces per second go up by the same factor.
+    // Squared: one sqrt.
     float v2 = cs.acceleration * radius;
     if (feed_rate * feed_rate < v2) v2 = feed_rate * feed_rate;
     v2 *= 1.f / (ARC_SEGMENTS_PER_SEC_MAX * ARC_SEGMENTS_PER_SEC_MAX);
@@ -52,6 +53,10 @@ static inline float arc_segment_length(float radius, float feed_rate)
     return sqrt(c2);
 }
 #endif
+
+// block_t::segment_idx of an arc's piece is not its number but the place where it ends, in 1/ARC_PLACE_MAX of the arc:
+// a resumed arc (start_segment_idx) continues at the same place even when it is cut into another number of pieces.
+#define ARC_PLACE_MAX 65535.f
 
 // The arc is approximated by generating a huge number of tiny, linear segments. The length of each
 // segment is configured in settings.mm_per_arc_segment.
@@ -165,7 +170,10 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
             segment_extruder_travel = (target[E_AXIS] - start_position[E_AXIS]) / (segments),
             sq_theta_per_segment = theta_per_segment * theta_per_segment,
             sin_T = theta_per_segment - sq_theta_per_segment * theta_per_segment / 6,
-            cos_T = 1 - 0.5f * sq_theta_per_segment;
+            cos_T = 1 - 0.5f * sq_theta_per_segment,
+            place_per_segment = ARC_PLACE_MAX / segments;
+        // The first piece that ends at the saved place or after it; 0.1 piece for the rounding of the place.
+        const uint16_t first_segment = ceil(max(start_segment_idx / place_per_segment - 0.1f, 0.f));
         // Loop through all but one of the segments.  The last one can be done simply
         // by moving to the target.
         for (uint16_t i = 1; i < segments; i++) {
@@ -192,8 +200,8 @@ void mc_arc(const float* position, float* target, const float* offset, float fee
             // Clamp to the calculated position.
             clamp_to_software_endstops(start_position);
             // Insert the segment into the buffer
-            if (i >= start_segment_idx)
-                plan_buffer_line(start_position[X_AXIS], start_position[Y_AXIS], start_position[Z_AXIS], start_position[E_AXIS], feed_rate, position, i);
+            if (i >= first_segment)
+                plan_buffer_line(start_position[X_AXIS], start_position[Y_AXIS], start_position[Z_AXIS], start_position[E_AXIS], feed_rate, position, (uint16_t)(i * place_per_segment + 0.5f));
             // Handle the situation where the planner is aborted hard.
             if (planner_aborted)
                 return;
