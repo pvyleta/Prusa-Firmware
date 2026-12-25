@@ -46,13 +46,10 @@ MK3S running this firmware's input shaper better than the MK3 ones.
 - **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3.5ish 0.25 nozzle* and so on, with
   the MK3.5's nozzle settings. The MK3.5's 0.3 and 0.5 mm nozzles have no printer here. The firmware's
   nozzle setting (*HW Setup > Nozzle d.*, checked by `M862.1`) offers 0.2, 0.25, 0.3, 0.4, 0.5, 0.6 and 0.8.
-
-- **Print profile *0.30mm FAST @MK3.5ish*** (0.4 mm nozzle, shown only for this printer): Prusa's
-  *0.30mm DRAFT @MK3* with 4,000 mm/s² for perimeters, infill and travel, 1,800 for the outer wall,
-  2,000 for top surfaces, 1,000 for bridges and 800 for the first layer, travel at 300 mm/s, the outer
-  wall at 100 mm/s, aligned seams, and a 15 mm³/s flow limit (the filament profile's own limit still
-  applies). Not yet checked in a print.
-
+- **Print profiles *0.20mm SPEED @MK3.5ish 0.4*** and so on, for the 0.25, 0.4, 0.6 and 0.8 mm nozzles: Prusa's
+  MK3.5 profiles of the same names (`PrusaResearch` 2.5.20) with one change, `travel_speed_z` 16 instead of 12. The
+  slicer takes the Z travel speed from the print profile, so with Prusa's own *@MK3.5* profiles, which also show for
+  this printer, Z moves at 12 mm/s. Not yet checked in PrusaSlicer or in a print.
 - **Filament profiles *Generic PETG @MK3.5ish* and *Prusament PETG @MK3.5ish*** (0.4 mm nozzle, shown
   only for this printer): Prusa's profiles with the flow limit raised from 8 to 12 mm³/s. Temperatures
   and everything else stay stock (Generic 240 °C, Prusament 250 °C, as on the MK3.5). Not yet checked in
@@ -78,9 +75,9 @@ G-code's checks pass (`M862.3 P "MK3.5"`, `M862.5 P2`, `M115 U8...` asks for no 
 What you lose against the bundle: the MK3.5 start G-code skips the fork's intro line and the extruder
 current per print profile.
 
-The one setting to change: PrusaSlicer slices for the MK3.5 as **binary G-code** (`.bgcode`) by default,
-and this firmware can't read it (it does not even list the file). Untick *Printer Settings > General >
-Supports binary G-code* before exporting.
+PrusaSlicer slices for the MK3.5 as **binary G-code** (`.bgcode`) by default. The release build converts such a file
+on the printer before it prints, and the G-code replaces it on the card; builds without `BGCODE` cannot print it. To skip the wait, untick *Printer Settings >
+General > Supports binary G-code* before exporting.
 
 ## Loading it
 
@@ -88,8 +85,8 @@ Supports binary G-code* before exporting.
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository (releases carry only
    the firmware).
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. The import selects the printer *Original Prusa i3 MK3.5ish* and the print preset *0.30mm FAST @MK3.5ish*;
-   the nozzle variants appear as separate printers. Pick another print preset for slower, finer prints.
+3. The import selects the printer *Original Prusa i3 MK3.5ish* and the print preset *0.20mm SPEED @MK3.5ish 0.4*;
+   the nozzle variants appear as separate printers. Pick an *@MK3.5ish* print preset to keep Z at 16 mm/s.
    If the MK3.5 profiles are missing, tick the *Original Prusa MK3.5* in the Configuration Wizard
    (Prusa FFF printers) so that PrusaSlicer loads them; you don't have to use that printer.
    If you print through PrusaLink or OctoPrint,
@@ -97,6 +94,8 @@ Supports binary G-code* before exporting.
 
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
 another name first if you changed it and want to keep your edits.
+
+Older bundles had a print preset *0.30mm FAST @MK3.5ish*. An import does not remove it: delete it if you don't use it.
 
 Bundles from before the MK3.5ish name used "MK3S PRO" in their preset names. Importing this one adds the
 MK3.5ish presets next to them; delete the old ones afterwards.
