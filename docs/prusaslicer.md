@@ -22,7 +22,8 @@ MK3S running this firmware's input shaper better than the MK3 ones.
   by print profile), not the MK3.5's. The output stays plain text G-code (no binary G-code) with PNG
   thumbnails.
 - **Machine limits as on the MK3.5:** 4,000 mm/s² for X, Y, extruding and travel moves, 300 mm/s for X
-  and Y, 2,500 mm/s² for E. Like the MK3.5 profile, every layer change lowers X and Y from 4,000 to
+  and Y, 2,500 mm/s² for E. Z is the exception: 16 mm/s instead of the MK3.5's 12, the speed at which Z is quietest
+  (silent mode stays at 12). Like the MK3.5 profile, every layer change lowers X and Y from 4,000 to
   2,500 mm/s² as the print gets heavier (`M201`, by printed weight up to 1.4 kg). The firmware accepts
   more than 2,500 mm/s² and 200 mm/s only in `FTS_STEPPER` builds (up to 4,000 and 300, see
   [Input shaping](input-shaping.md)); other builds cap X and Y at 2,500 and 200, as stock does. Silent
