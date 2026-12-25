@@ -292,7 +292,7 @@ RUNS = {
 }
 PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
 PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
-ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash; %s
+ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash (MK404: 0.026; 0.117 without the fix, issue 262)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
