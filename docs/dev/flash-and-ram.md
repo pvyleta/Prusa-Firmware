@@ -36,6 +36,7 @@ Numbers are for avr-gcc 15.3 and the date given; measure again before relying on
 | Accelerometer calibration (`ACCEL_ADXL345`) | 7.3 to 8.3 KB | 12-20 |
 | XYZ calibration (M45), estimate from symbols | about 18 KB | 12-19 |
 | Stock stepper next to the new one | 3.7 KB | 12-24 |
+| Self-tuning X/Y homing (`HOMING_AUTOTUNE`) | 2.5 KB | 12-25 |
 | Stock Linear Advance in a shaping build | 2.9 KB | 12-23 |
 | Farm mode | 2.2 KB | 12-19 |
 | Pressure advance on the new stepper | 1.2 KB | 12-19 |

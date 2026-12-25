@@ -29,6 +29,7 @@ the LCD, with screenshots: [Menus and settings](menus.md).
 | Run / hold current per axis and chopper PWM sync, stored | Custom steppers; Tune during a print | On the printer |
 | Linearity correction with stock or constant-torque wave | Settings > Lin. correction | On the printer |
 | X/Y homing checks each touch, tries again on a mismatch and always lines up with the same motor phase | automatic, once the selftest has passed (restart after the first one) | On the printer (0.9° motors) |
+| Faster X/Y homing (70 mm/s, 0.9° motors 62) with a stall threshold the printer finds itself | automatic at the first home, `HOMING_AUTOTUNE` (in the daily build); `M924 T` tunes again | On the printer (0.9° motors, cold); sim only with 1.8° motors |
 | Crash detection tuning tools | `TMC_` G-codes | On the printer |
 
 See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning](crash-detection.md).

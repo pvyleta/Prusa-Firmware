@@ -58,7 +58,7 @@ jobs:
             # A base from before these two options were folded into FTS_STEPPER (issue 201) still needs them.
             local old=(); grep -q "option(FTS_EVENT" CMakeLists.txt && old=(-DFTS_EVENT=ON -DFTS_HOMING=ON)
             "${cmake[@]}" -B "$1/daily" -DFTS_STEPPER=ON -DFTS_HARMONICS=ON -DACCEL_ADXL345=ON \
-              -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON -DXFLASH_DATA=ON -DFAST_POWER_PANIC=ON "${old[@]}"
+              -DMMU_SUPPORT=OFF -DFARM_MODE=OFF -DFW_SIZE_OPT=1 -DFTS_EV_INLINE=ON -DHOTEND_FAN_FF=ON -DBGCODE=ON -DPRINTF_SMALL=ON -DXFLASH_DATA=ON -DHOMING_AUTOTUNE=ON -DFAST_POWER_PANIC=ON "${old[@]}"
             ninja -C "$1/daily" MK3S_MULTILANG
             "${cmake[@]}" -B "$1/stock"
             ninja -C "$1/stock" MK3S_MULTILANG

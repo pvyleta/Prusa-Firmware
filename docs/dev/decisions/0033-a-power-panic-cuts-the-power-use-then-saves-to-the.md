@@ -1,4 +1,4 @@
-# 32. A power panic cuts the power use, then saves to the external flash, then lifts
+# 33. A power panic cuts the power use, then saves to the external flash, then lifts
 
 - **Status:** Accepted; simulated, waiting for the printer test (issue 266)
 - **Date:** 2026-12-25
