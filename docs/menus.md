@@ -181,7 +181,7 @@ These are set by G-code, usually from the slicer's start G-code. Details in the 
 | Junction deviation | `M205 J<mm>`, 0 - 0.5; `J0` = stock jerk at corners | 0.013 | No |
 | Max acceleration X / Y | `M201 X Y`, up to 4000 mm/s² | 1000 | `M500` |
 | Max travel speed X / Y | `M203 X Y`, up to 300 mm/s | 200 | `M500` |
-| Tone cancel values | `M594 X\|Y\|Z A B C D R`, speed band `F S H` | measured on 0.9° OMC motors; Z off | `M500` (not `F S H`) |
+| Tone cancel values | `M594 X\|Y\|Z A B C D R`, speed band `F S H` | measured on 0.9° OMC motors; Z on the stock ones, below 14 mm/s | `M500` (not `F S H`) |
 | Print weight on the bed | `M74 W<g>`, lowers the Y shaper frequency as the print gets heavier | 0 | No |
 | Bed carriage mass | `M74 M<g>` or `M957 W<g>` | 1200 g | `M500` |
 | Driver timing / current for a test | `TMC_SET_CHOP_<axis>`, `TMC_SET_CUR_<axis>`, `TMC_SET_WALG`, `TMC_SET_CRASH` | | No (RAM only) |

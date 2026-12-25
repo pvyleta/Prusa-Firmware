@@ -2164,22 +2164,22 @@ static inline void gcode_M960() {
 // the motor's electrical angle at either resolution. The table holds 32 steps: one electrical
 // period at 8 microsteps, half of one at 16, where it can hold the 2nd harmonic (C, D) but not
 // the 1st (A, B), which is then left out with an error message.
-// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: on (Z has C0),
+// M500 stores E, A, B, C, D and R (not F, S, H); blank EEPROM: on,
 // with the values measured on the owner's printer (0.9 degree motors) as defaults. Homing ends with steps the firmware makes
 // through the driver directly (tmc2130_goto_step); homeaxis() then puts the table back in line
 // with the motor's electrical angle (fts_hc_resync).
 static bool fts_hc_on;
 // Z too: every Z step is made at its own time (issue 69).
-// Z defaults: off (C0). At 12 mm/s C200 D180 R0 was 9.4 dB quieter on the owner's printer (stock Z
-// motors, 16 microsteps), but at 16 mm/s, the Z limit since then, it made no difference and sounded
-// worse by ear. D180 stays the default, so M594 Z C<n> alone gets the measured phase.
+// Z defaults: C200 D180 R0 below 14 mm/s (H14). At 12 mm/s, which slicer profiles for the stock MK3S
+// set as the limit (M203 Z12), homing Z sounded less than half as loud with it on the owner's printer
+// (stock Z motors, 16 microsteps); at 16 mm/s, the limit without them, no setting beat off (issue 139).
 #define FTS_HC_LAST Z_AXIS
 BG_LEND static int16_t fts_hc_par[FTS_HC_LAST + 1][4];
 static uint8_t fts_hc_rev;
-static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3]; // F, S, H in mm/s
+static uint8_t fts_hc_spd[FTS_HC_LAST + 1][3] = { { 0 }, { 0 }, { 0, 0, 14 } }; // F, S, H in mm/s
 static uint16_t fts_hc_mscnt0[FTS_HC_LAST + 1]; // MSCNT where the table index is 0
 static const int16_t fts_hc_def[FTS_HC_LAST + 1][4] PROGMEM = { { 0, 0, 99, 171 }, { 0, 0, 100, 8 }
-    , { 0, 0, 0, 180 }
+    , { 0, 0, 200, 180 }
 };
 #define FTS_HC_DEF_REV 2 // Y R1
 #define FTS_HC_DEF_ON true

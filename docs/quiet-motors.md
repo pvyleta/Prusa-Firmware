@@ -102,8 +102,18 @@ the 1 ms tick went out together with it, up to 190 µs early). Measured on the a
 | `C100` at `D` 0 / 90 / 180 / 270 | -54.8 / -58.7 / -64.8 / -58.0 dB |
 | `D180`: `C50` / `C100` / `C200` | -61.7 / -65.9 / -69.1 dB |
 
-`M594 Z` is off by default (`C0 D180 R0`; `M594 Z C200` turns on the values above), since Z runs at 16 mm/s now (below). At 6.7 mm/s the loud tone is the 4th harmonic (167 Hz),
-which `M594` does not have. Homing runs without `M594` (issue 134).
+`M594 Z` is on by default with these values, but only below 14 mm/s (`C200 D180 R0`, `H14`; `M594 Z C0` turns it
+off, `M594 Z H0` lets it act at every speed). It acts on homing too. Loudness as heard (ISO 532-1, `Z` homing from
+100 mm, three times each, 2026-12-25), off / on:
+
+| Homing at | off | on |
+|---|---|---|
+| 12 mm/s (`M203 Z12`, as slicer profiles for the stock MK3S set) | 20.1 sone | 8.4 sone |
+| 16 mm/s (the default limit) | 5.7 sone | 6.6 sone |
+
+At 16 mm/s 14 other pairs of `C` and `D` were tried and none beat off. The height at which homing stops is the same
+with it on and off (0.24 to 0.25 mm). At 6.7 mm/s, the slow second touch, the loud tone is the 4th harmonic
+(167 Hz), which `M594` does not have.
 Cost: about 1.1 KB of flash and 98 B of RAM; a Z move alone takes about 11 points more stepper CPU
 (simavr: 28.5 to 39.6 %), a travel with a Z lift about 4.5.
 
@@ -114,8 +124,8 @@ Z faster instead (Z 20 to 120 mm and back, cold motors, empty bed, `M594` off / 
 | `M594` off | -58.0 | -72.0 | -72.2 | -70.4 | -69.6 dB |
 | `M594` on | -68.6 | -72.4 | -72.7 | -70.8 | -69.4 dB |
 
-No lost steps (PINDA trigger height unchanged) and no clicking up to 28 mm/s. At 16 mm/s `M594` makes no difference on the recording and sounded worse by ear (odd vibrations), so Z runs without it. So the MK3S default Z
-limit (`M203`) is 16 mm/s, and Z homing makes its long move down at 16 mm/s (`Z_HOMING_FAST_FEEDRATE`).
+No lost steps (PINDA trigger height unchanged) and no clicking up to 28 mm/s. At 16 mm/s `M594` makes no difference in dB and sounds worse
+(tones at 1.6 and 2 kHz). The MK3S default Z limit (`M203`) is 16 mm/s, and Z homing makes its long move down at 16 mm/s (`Z_HOMING_FAST_FEEDRATE`).
 The slow touches that set Z zero and the mesh points (6.7 and 3.3 mm/s) and Calibrate Z's push
 against the top (12 mm/s, `Z_CALIBRATE_FEEDRATE`) keep their speeds. Z moves that ask for more than
 12 mm/s and were capped at 12 so far get faster: G80's lifts and its descent to each point (13.3 mm/s),

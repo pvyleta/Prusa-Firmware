@@ -28,7 +28,7 @@ db = lambda p: 10 * np.log10(max(float(p), 1e-20))
 rep = open(OUT + '/report.txt', 'w', encoding='utf-8')
 def say(*a):
     l = ' '.join(str(x) for x in a); print(l, flush=True); rep.write(l + '\n'); rep.flush()
-ALLOWED = re.compile(r'M115|M27|D3 A0D66 C2|M105|M503|M400|M119|M84( S\d+)?|G90|G28 W|G28 Z|G4 P\d+|D3 A0EFB C4|G1 X100 Y100 F6000|G1 Z[\d.]+ F\d+|'
+ALLOWED = re.compile(r'M115|M27|D3 Ax0D66 C2|M105|M503|M400|M119|M84( S\d+)?|G90|G28 W|G28 Z|G4 P\d+|D3 Ax0EFB C4|G1 X100 Y100 F6000|G1 Z[\d.]+ F\d+|'
                      r'M203 Z[\d.]+|M594 Z C-?\d+ D-?\d+ R[01]|M594 E[01]')
 BAD = re.compile(r'^error|kill|crash_|resend|emergency|MINTEMP|MAXTEMP|runaway|^start$|unknown command|paused for user|heating failed', re.I)
 
@@ -206,7 +206,7 @@ try:
     m = cmd('M503'); vz = [float(q[1]) for l in m if (q := re.search(r'M203 .*Z([\d.]+)', l))]
     q = [q for l in m if (q := re.search(r'M594 E(\d) Z A\S+ B\S+ C(-?\d+) D(-?\d+) R(\d)', l))]
     if not vz or not q: raise RuntimeError('M203 or M594 Z missing in M503')
-    say('stored Live Z', cmd('D3 A0D66 C2')[:-1]); phase = cmd('D3 A0EFB C4'); start = (vz[0], q[0].groups()); say('found: M203 Z%g, M594 E%s Z C%s D%s R%s; kept for the end' % (vz[0], *q[0].groups()))
+    say('stored Live Z', cmd('D3 Ax0D66 C2')[:-1]); phase = cmd('D3 Ax0EFB C4'); start = (vz[0], q[0].groups()); say('found: M203 Z%g, M594 E%s Z C%s D%s R%s; kept for the end' % (vz[0], *q[0].groups()))
     for l in ('M84 S3600', 'G90', 'G28 W', 'G1 Z5 F720', 'G1 X100 Y100 F6000', 'M400'): cmd(l)
     say('PINDA height at the start', height())
     for v in (12, 16): say('\nA: G28 Z at %d mm/s' % v); cmd('M203 Z%d' % v); compare('A%d_' % v, v, (200, 180), 3)
@@ -229,7 +229,7 @@ try:
     say('RESULT B at 12 mm/s with that setting against off:', ratio(leg(b, 12), off12))
     if res[b][1] < o[1] * (1 - max(.15, 2 * spread)): say('\nC: G28 Z at 16 mm/s with it'); compare('C', 16, b, 2)
     else: say('no setting clearly less loud than off at 16 mm/s: C left out')
-    if cmd('D3 A0EFB C4') != phase: say('NOTE: the stored X / Y home phases changed during this run (0x0EFB..0x0EFE): compare with the EEPROM backup')
+    if cmd('D3 Ax0EFB C4') != phase: say('NOTE: the stored X / Y home phases changed during this run (0x0EFB..0x0EFE): compare with the EEPROM backup')
     ok = True
 except BaseException as e: say('STOPPED', repr(e))
 finally:
