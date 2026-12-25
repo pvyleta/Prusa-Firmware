@@ -81,8 +81,8 @@ MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGu
 The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the
 thresholds at which home landed 0.3 to 1.3 mm off because the motor slipped.
 
-Status: on the printer with 0.9° motors, cold (2026-12-25); sim only (MK404) with 1.8° motors, warm, and after a crash
-or power panic. Tuning took 19 to 28 s per axis; three rounds gave X -3, -5, -5 and Y -6 each time. Then 40 of 40 X
+Status: on the printer with 0.9° motors and `FTS_HOMING`, cold (2026-12-25). Sim only (MK404): without `FTS_HOMING`, with
+1.8° motors, and no tuning after a crash. Not tested: warm, and power panic recovery. Tuning took 19 to 28 s per axis; three rounds gave X -3, -5, -5 and Y -6 each time. Then 40 of 40 X
 homes ended within 0.03 mm (sheet edge) and 40 of 40 Y homes ended without a slip in time, touch position and phase. A
 home from 60 mm takes about 1.7 s on X (2.4 s before) and 1.8 s on Y (2.5 s before).
 
