@@ -2868,7 +2868,8 @@ static void live_z_save()
  *
  * If menu is left (button pushed or timed out), value is stored to EEPROM and
  * CALIBRATION_STATUS_LIVE_ADJUST is set. During the first layer calibration the
- * button also ends the pattern after the part that is being printed.
+ * button also ends the pattern after the part that is being printed, and only the
+ * button stores the value.
  */
 static void lcd_babystep_z()
 {

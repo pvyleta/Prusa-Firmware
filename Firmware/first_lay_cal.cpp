@@ -31,7 +31,7 @@ static constexpr float stripe_length = 60;
 static constexpr float stripe_pitch = 6;
 static constexpr float patch_width = 3 * stripe_pitch;
 static constexpr float patch_gap = 3;        // between the patch and the stripes behind it
-static constexpr float start_x = 2;          // the first stripe is at start_x + stripe_pitch
+static constexpr float start_x = 5;          // the first stripe is at start_x + stripe_pitch
 static constexpr float patch_y = 10;         // front edge of the patches
 static constexpr uint8_t patch_pairs = 4;    // pairs of lines enqueued at once: 16 commands, what the queue holds
 static constexpr float patch_lines = 2 * patch_pairs * (LAY1CAL_STEPS_PER_GROUP - 1);
@@ -119,11 +119,15 @@ bool lay1cal_load_filament(uint8_t filament)
     return false;
 }
 
-//! @brief Print the purge line along the front edge, from the right to the left where the pattern starts
+//! @brief Print the purge line, up to the front left corner of the pattern
+//!
+//! It runs from the front left corner along the left edge to the back and returns as a line of the normal width.
+//! With an MMU it runs along the front edge.
 //! @param extraPurgeNeeded false if the first MMU-related "G1 E29" have to be skipped because the nozzle is already full of filament
 void lay1cal_intro_line(bool extraPurgeNeeded)
 {
-    static constexpr float thin_x = 44; // from here on the purge line has the normal width
+    static constexpr float purge_x = 1;
+    static constexpr float purge_thin = 60, purge_thick = 130; // mm
     if (MMU2::mmu2.Enabled())
     {
         static const char cmd_intro_mmu_1[] PROGMEM = "G1X55E29F1073";
@@ -132,7 +136,7 @@ void lay1cal_intro_line(bool extraPurgeNeeded)
         static const char cmd_intro_mmu_4[] PROGMEM = "G1Z0.3F1000";
         static const char cmd_intro_mmu_5[] PROGMEM = "G1X240E25F2200";
         static const char cmd_intro_mmu_6[] PROGMEM = "G1Y-2F1000";
-        static const char cmd_intro_mmu_7[] PROGMEM = "G1X44E8F1400"; // to thin_x
+        static const char cmd_intro_mmu_7[] PROGMEM = "G1X44E8F1400";
         static const char * const cmd_intro_mmu[] PROGMEM =
         {
             // first 2 items are only relevant if filament was not loaded - i.e. extraPurgeNeeded == true
@@ -149,17 +153,22 @@ void lay1cal_intro_line(bool extraPurgeNeeded)
     }
     else
     {
-        enquecommand_P(PSTR("G1X234F7200"));
+        enquecommand_P(PSTR("G1X1F7200")); // purge_x
     }
     enquecommand_P(PSTR("G1Z0.2F1080")); // layer_height, and the speed of the whole pattern
     enquecommand_P(MSG_G91); //enable relative XYZ
-    if (!MMU2::mmu2.Enabled())
+    if (MMU2::mmu2.Enabled())
     {
-        lay1cal_line('X', -60, 4);
-        lay1cal_line('X', -(234 - 60 - thin_x), 8);
+        lay1cal_line('X', start_x - 44);
+        lay1cal_line('Y', patch_y + 2);
     }
-    lay1cal_line('X', start_x - thin_x);
-    lay1cal_line('Y', patch_y - Y_MIN_POS);
+    else
+    {
+        lay1cal_line('Y', purge_thin, 4);
+        lay1cal_line('Y', purge_thick, 8);
+        lay1cal_line('X', start_x - purge_x);
+        lay1cal_line('Y', patch_y - (Y_MIN_POS + purge_thin + purge_thick));
+    }
 }
 
 //! @brief Print a part of the pattern, 16 commands at most

@@ -2032,7 +2032,7 @@ def main():
 
     # First layer calibration: one press of the knob saves the height and ends the pattern; without it the pattern goes
     # on to the right edge of the bed and the question waits, with the heaters off
-    for n, xmax in (('daily_lay1press', 26), ('stock_lay1press', 26), ('daily_lay1end', 242)):
+    for n, xmax in (('daily_lay1press', 29), ('stock_lay1press', 29), ('daily_lay1end', 245)):
         if n not in done: continue
         t = log(n)
         stored = re.search(r'000d50  ([0-9a-f]{2}) ([0-9a-f]{2})', t); status = re.search(r'000ca6  1f(?![\s\S]*000ca6)', t)
@@ -2042,10 +2042,10 @@ def main():
         # where E pushes filament, in bed coordinates: the head is parked at X10 Y180 at the end
         r = vcd(n); te = r['E'][0][r['E'][1] == np.sign(r['E'][1].sum())]
         pos = {a: (V.position(r, a, te) - r[a][1].sum()) / V.SPM[a] * sign + park for a, park, sign in (('X', 10, -1), ('Y', 180, 1))}
-        pat = pos['Y'] > 5                                  # without the purge line along the front edge
+        pat = pos['X'] > 7                                  # without the purge line along the left edge
         x, y = pos['X'][pat], pos['Y'][pat]
         got = (x.min(), x.max(), y.min(), y.max())
-        check('gcode', '%s: pattern on the bed' % n, max(abs(a - b) for a, b in zip(got, (2, xmax, 5, 85.3))) < 0.5,
+        check('gcode', '%s: pattern on the bed' % n, max(abs(a - b) for a, b in zip(got, (7, xmax, 10.2, 85.3))) < 0.5,
               'X %.1f to %.1f, Y %.1f to %.1f mm' % got)
 
     # The nozzle diameters of the menu, 0.2 and 0.3 mm too (issue 176)

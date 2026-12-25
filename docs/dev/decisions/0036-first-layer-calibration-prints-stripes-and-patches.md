@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-25
-- **Decided by:** Owner
+- **Decided by:** Owner (issue 277)
 
 ## Context
 
@@ -12,7 +12,8 @@ the square, the part that shows the height best, comes when it is too late to ad
 ## Decision
 
 All builds print groups of 4 stripes along Y, 6 mm apart, with a solid patch in front of them, from the left to the
-right edge of the bed (10 groups, about 8 minutes). "Save and finish?" is on the screen all the time: one press of the
+right edge of the bed (10 groups, about 8 minutes). The purge line
+starts at the front left, runs along the left edge to the back and returns to the front, where the pattern starts. "Save and finish?" is on the screen all the time: one press of the
 knob saves Live Z and ends the pattern. There is no Yes / No menu. The stock pattern is gone, not kept as an option.
 
 ## Consequences
