@@ -47,7 +47,7 @@ decision as noted there.
 | [9](0009-the-daily-build-is-the-only-released-build.md) | The daily build is the owner's build and the only released one | Accepted | 2026-12-23 |
 | [10](0010-work-is-tracked-in-github-issues-with-a-priority.md) | Work is tracked in GitHub issues with a priority label and the issue's own status | Accepted | 2026-12-20 |
 | [11](0011-resonance-calibration-runs-on-the-printer-one-adxl345-software.md) | Resonance calibration runs on the printer: one ADXL345, software I2C, MZV only | Accepted | 2026-12-19 |
-| [12](0012-tone-cancelling-is-on-by-default-on-x-and-y.md) | Tone cancelling is on by default on X and Y, off on Z | Accepted | 2026-12-20 |
+| [12](0012-tone-cancelling-is-on-by-default-on-x-and-y.md) | Tone cancelling is on by default on X and Y, off on Z | Accepted; amended by [ADR 31](0031-z-tone-cancelling-is-on-below-14-mm-s.md) | 2026-12-20 |
 | [13](0013-junction-deviation-is-on-by-default.md) | Junction deviation is on by default | Accepted | 2026-12-20 |
 | [14](0014-g2-g3-arcs-are-cut-by-chord-error-limited.md) | G2/G3 arcs are cut by chord error, limited by what the CPU can plan | Accepted | 2026-12-20 |
 | [15](0015-z-moves-at-up-to-16-mm-s-and.md) | Z moves at up to 16 mm/s, and homing respects M203 | Accepted | 2026-12-20 |
@@ -66,3 +66,4 @@ decision as noted there.
 | [28](0028-a-bug-fix-brings-a-simulator-test.md) | A bug fix brings a simulator test, and tests run on the daily build | Accepted | 2026-12-23 |
 | [29](0029-sound-is-judged-as-people-hear-it.md) | Sound is judged as people hear it | Accepted | 2026-12-24 |
 | [30](0030-decisions-and-lasting-knowledge-are-kept-in-the-repository.md) | Decisions and lasting knowledge are kept in the repository | Accepted | 2026-12-24 |
+| [31](0031-z-tone-cancelling-is-on-below-14-mm-s.md) | Z tone cancelling is on by default, below 14 mm/s | Accepted; amends [ADR 12](0012-tone-cancelling-is-on-by-default-on-x-and-y.md) | 2026-12-25 |
