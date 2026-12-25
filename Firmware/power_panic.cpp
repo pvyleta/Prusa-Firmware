@@ -241,7 +241,7 @@ static void pp_put(const void *data, uint8_t size) {
             xflash_program_begin(PP_RECORD_OFFSET + pp_offset);
         }
         ++pp_offset;
-        const uint8_t b = *src++;
+        const uint8_t b = *src++; // NOSONAR: false positive, the analyzer cannot follow a struct read as bytes
         SPDR = b;
         crc = _crc_ccitt_update(crc, b);
         while (!(SPSR & _BV(SPIF)));
