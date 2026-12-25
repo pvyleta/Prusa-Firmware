@@ -266,6 +266,12 @@ msgstr ""
 msgid "Card removed"
 msgstr "Kartya eltavolitva"
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr "Mentes es vege?"
+
 #. MSG_CNG_SDCARD c=18
 #: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5591
 msgid "Change SD card"
@@ -2156,13 +2162,13 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
-"A nyomtato egy cikk-cakkos vonalat fog nyomtatni. Tekerd a gombot addig, "
-"amig el nem ered az optimalis magassagot. Nezd meg a kepeket a kezikonyv "
-"Kalibracio fejezeteben."
+"A nyomtato balrol jobbra vonalakat es teli foltokat nyomtat. Tekerd a "
+"gombot, amig a foltok jol nem neznek ki, majd nyomd meg a menteshez. Nezd "
+"meg a kepeket a kezikonyv Kalibracio fejezeteben."
 
 #. MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 #: ../../Firmware/messages.cpp:54

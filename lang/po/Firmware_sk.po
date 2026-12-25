@@ -266,6 +266,12 @@ msgstr ""
 msgid "Card removed"
 msgstr "Karta vysunutá"
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr "Uložiť a ukončiť?"
+
 #. MSG_CNG_SDCARD c=18
 #: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5591
 msgid "Change SD card"
@@ -2146,12 +2152,13 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
-"Tlačiareň začne tlačiť lomenú čiaru. Otáčaním tlačidla nastavte optimálnu "
-"výšku. Postupujte podľa obrázku v handbooku (kapitola Kalibrácia)."
+"Tlačiareň bude zľava doprava tlačiť čiary a plné plôšky. Otáčajte tlačidlom,"
+" kým plôšky nevyzerajú dobre, potom ho stlačte na uloženie. Porovnajte s "
+"obrázkami v handbooku (Kalibrácia)."
 
 #. MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 #: ../../Firmware/messages.cpp:54

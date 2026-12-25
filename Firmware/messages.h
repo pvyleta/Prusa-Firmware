@@ -15,6 +15,7 @@ extern const char MSG_ALWAYS[];
 extern const char MSG_AUTO_HOME[];
 extern const char MSG_BABYSTEP_Z[];
 extern const char MSG_BABYSTEP_Z_NOT_SET[];
+extern const char MSG_SAVE_LIVE_Z[];
 extern const char MSG_BED[];
 extern const char MSG_BED_DONE[];
 extern const char MSG_BED_HEATING[];

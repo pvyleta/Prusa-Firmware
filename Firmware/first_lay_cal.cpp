@@ -6,31 +6,55 @@
 #include "first_lay_cal.h"
 #include "Configuration_var.h"
 #include "Marlin.h"
+#include "eeprom.h"
 #include "messages.h"
 #include "cmdqueue.h"
 #include "mmu2.h"
+#include <avr/eeprom.h>
 #include <avr/pgmspace.h>
 #include <math.h>
 
-//! @brief Count extrude length
-//!
-//! @param layer_height layer height in mm
-//! @param extrusion_width extrusion width in mm
-//! @param extrusion_length extrusion length in mm
-//! @return filament length in mm which needs to be extruded to form line
-static constexpr float __attribute__((noinline)) count_e(float layer_height, float extrusion_width, float extrusion_length, float filament_diameter=1.75f)
-{
-    return (extrusion_length * ((M_PI * pow(layer_height, 2)) / 4 + layer_height * (extrusion_width - layer_height))) / ((M_PI * pow(filament_diameter, 2)) / 4);
+// The pattern, seen from the front of the printer (one group of LAY1CAL_GROUPS):
+//
+//    | +---+ +---+      4 stripes along Y, 6 mm apart
+//    | |   | |   |
+//    | |   | |   |
+//    | |   +-+   |
+//    | |         |
+//    | |  #######|      a solid patch in front of them, then on to the next group on the right
+//    +-+  #######+--
+//
+// It is one line from the first group to the last. While the stripes of a group are printed, the bed brings the
+// patches printed before to the front, where the nozzle does not hide them. All moves are relative.
+static constexpr float layer_height = 0.2f;
+static constexpr float stripe_length = 60;
+static constexpr float stripe_pitch = 6;
+static constexpr float patch_width = 3 * stripe_pitch;
+static constexpr float patch_gap = 3;        // between the patch and the stripes behind it
+static constexpr float start_x = 2;          // the first stripe is at start_x + stripe_pitch
+static constexpr float patch_y = 10;         // front edge of the patches
+static constexpr uint8_t patch_pairs = 4;    // pairs of lines enqueued at once: 16 commands, what the queue holds
+static constexpr float patch_lines = 2 * patch_pairs * (LAY1CAL_STEPS_PER_GROUP - 1);
+static_assert(start_x + LAY1CAL_GROUPS * (stripe_pitch + patch_width) <= X_MAX_POS - 5, "the pattern does not fit the bed");
+
+static float __attribute__((noinline)) extrusion_width() {
+    return (eeprom_read_word((uint16_t*)EEPROM_NOZZLE_DIAMETER_uM) + 20) / 1000.f;
 }
 
-//! @brief Extrusion spacing
-//!
-//! @param layer_height layer height in mm
-//! @param extrusion_width extrusion width in mm
-//! @return filament length in mm which needs to be extruded to form line
-static constexpr float spacing(float layer_height, float extrusion_width, float overlap_factor=1.f)
-{
-    return extrusion_width - layer_height * (overlap_factor - M_PI/4);
+//! @brief Enqueue a printed line
+//! @param axis 'X' or 'Y'
+//! @param length in mm, signed
+//! @param flow 1 for a line of the normal width, more to purge
+static void __attribute__((noinline)) lay1cal_line(char axis, float length, uint8_t flow = 1) {
+    constexpr float filament_area = M_PI * 1.75 * 1.75 / 4;
+    const float e = fabs(length) * flow
+        * (extrusion_width() * float(layer_height / filament_area) - float(layer_height * layer_height * (1 - M_PI / 4) / filament_area));
+    enquecommandf_P(PSTR("G1%c%.4fE%.4f"), axis, length, e);
+}
+
+//! @brief Distance of the lines of the patch
+static float patch_spacing() {
+    return extrusion_width() - float(layer_height * (1 - M_PI / 4));
 }
 
 // Common code extracted into one function to reduce code size
@@ -48,27 +72,13 @@ static void lay1cal_common_enqueue_loop(const char * const * cmd_sequence, const
     }
 }
 
-static const char extrude_fmt_X[] PROGMEM = "G1X%.4fE%.4f";
-static const char extrude_fmt_Y[] PROGMEM = "G1Y%.4fE%.4f";
-static const char zero_extrusion[] PROGMEM = "G92E0";
-static const char feedrate_F1080[] PROGMEM = "G1F1080";
-#ifndef NEW_FIRST_LAYER_CAL
-static constexpr int8_t invert = 1;
-static constexpr float short_length = 20;
-static constexpr float square_width = short_length;
-#else
-static constexpr int8_t invert = -1;
-static constexpr float short_length = 13.2812; //max_pos[1]/2 / meander * 2
-static constexpr float square_width = short_length*2;
-#endif //NEW_FIRST_LAYER_CAL
-static constexpr float long_length = 150;
-
 //! @brief Wait for preheat
 void lay1cal_wait_preheat()
 {
     static const char preheat_cmd_2[] PROGMEM = "M190";
     static const char preheat_cmd_3[] PROGMEM = "M109";
     static const char preheat_cmd_4[] PROGMEM = "G28";
+    static const char preheat_cmd_5[] PROGMEM = "M204S1000"; //set acceleration
 
     static const char * const preheat_cmd[] PROGMEM =
     {
@@ -76,7 +86,8 @@ void lay1cal_wait_preheat()
         preheat_cmd_2,
         preheat_cmd_3,
         preheat_cmd_4,
-        zero_extrusion
+        MSG_M83, // use relative distances for extrusion
+        preheat_cmd_5
     };
 
     lay1cal_common_enqueue_loop(preheat_cmd, sizeof(preheat_cmd)/sizeof(preheat_cmd[0]));
@@ -90,7 +101,6 @@ bool lay1cal_load_filament(uint8_t filament)
 {
     if (MMU2::mmu2.Enabled())
     {
-        enquecommand_P(MSG_M83);
         enquecommand_P(PSTR("G1Y-3F1000"));
         enquecommand_P(PSTR("G1Z0.4"));
 
@@ -109,133 +119,74 @@ bool lay1cal_load_filament(uint8_t filament)
     return false;
 }
 
-//! @brief Print intro line
+//! @brief Print the purge line along the front edge, from the right to the left where the pattern starts
 //! @param extraPurgeNeeded false if the first MMU-related "G1 E29" have to be skipped because the nozzle is already full of filament
-//! @param layer_height the height of the calibration layer
-//! @param extrusion_width the width of the extrusion layer
-void lay1cal_intro_line(bool extraPurgeNeeded, float layer_height, float extrusion_width)
+void lay1cal_intro_line(bool extraPurgeNeeded)
 {
-    static const char cmd_intro_mmu_3[] PROGMEM = "G1X55E29F1073";
-    static const char cmd_intro_mmu_4[] PROGMEM = "G1X5E29F1800";
-    static const char cmd_intro_mmu_5[] PROGMEM = "G1X55E8F2000";
-    static const char cmd_intro_mmu_6[] PROGMEM = "G1Z0.3F1000";
-    static const char cmd_intro_mmu_8[] PROGMEM = "G1X240E25F2200";
-    static const char cmd_intro_mmu_9[] PROGMEM = "G1Y-2F1000";
-    static const char cmd_intro_mmu_10[] PROGMEM = "G1X202.5E8F1400";
-    static const char cmd_intro_mmu_11[] PROGMEM = "G1Z0.2";
-    static const char * const cmd_intro_mmu[] PROGMEM =
-    {
-        // first 2 items are only relevant if filament was not loaded - i.e. extraPurgeNeeded == true
-        cmd_intro_mmu_3,
-        cmd_intro_mmu_4,
-        cmd_intro_mmu_5,
-        cmd_intro_mmu_6,
-        zero_extrusion,
-        cmd_intro_mmu_8,
-        cmd_intro_mmu_9,
-        cmd_intro_mmu_10,
-        cmd_intro_mmu_11,
-    };
-
+    static constexpr float thin_x = 44; // from here on the purge line has the normal width
     if (MMU2::mmu2.Enabled())
     {
-        for (uint8_t i = (extraPurgeNeeded ? 0 : 2); i < (sizeof(cmd_intro_mmu)/sizeof(cmd_intro_mmu[0])); ++i)
+        static const char cmd_intro_mmu_1[] PROGMEM = "G1X55E29F1073";
+        static const char cmd_intro_mmu_2[] PROGMEM = "G1X5E29F1800";
+        static const char cmd_intro_mmu_3[] PROGMEM = "G1X55E8F2000";
+        static const char cmd_intro_mmu_4[] PROGMEM = "G1Z0.3F1000";
+        static const char cmd_intro_mmu_5[] PROGMEM = "G1X240E25F2200";
+        static const char cmd_intro_mmu_6[] PROGMEM = "G1Y-2F1000";
+        static const char cmd_intro_mmu_7[] PROGMEM = "G1X44E8F1400"; // to thin_x
+        static const char * const cmd_intro_mmu[] PROGMEM =
         {
-            enquecommand_P(static_cast<char*>(pgm_read_ptr(&cmd_intro_mmu[i])));
-        }
+            // first 2 items are only relevant if filament was not loaded - i.e. extraPurgeNeeded == true
+            cmd_intro_mmu_1,
+            cmd_intro_mmu_2,
+            cmd_intro_mmu_3,
+            cmd_intro_mmu_4,
+            cmd_intro_mmu_5,
+            cmd_intro_mmu_6,
+            cmd_intro_mmu_7,
+        };
+        const uint8_t skip = extraPurgeNeeded ? 0 : 2;
+        lay1cal_common_enqueue_loop(cmd_intro_mmu + skip, sizeof(cmd_intro_mmu)/sizeof(cmd_intro_mmu[0]) - skip);
     }
     else
     {
-        enquecommand_P(feedrate_F1080); //fixed velocity for the intro line
-        enquecommandf_P(extrude_fmt_X, 60.f, count_e(layer_height, extrusion_width * 4.f, 60));
-        enquecommandf_P(extrude_fmt_X, 202.5f, count_e(layer_height, extrusion_width * 8.f, 142.5));
+        enquecommand_P(PSTR("G1X234F7200"));
     }
-}
-
-//! @brief Setup for printing meander
-void lay1cal_before_meander()
-{
-#ifndef NEW_FIRST_LAYER_CAL
-    static const char cmd_pre_meander_4[] PROGMEM = "G1E-1.5F2100";
-    static const char cmd_pre_meander_5[] PROGMEM = "G1Z5F7200";
-#endif //NEW_FIRST_LAYER_CAL
-    static const char cmd_pre_meander_6[] PROGMEM = "M204S1000"; //set acceleration
-
-    static const char * const cmd_pre_meander[] PROGMEM =
-    {
-            zero_extrusion,
-            MSG_G90,
-            MSG_M83, // use relative distances for extrusion
-#ifndef NEW_FIRST_LAYER_CAL
-            cmd_pre_meander_4,
-            cmd_pre_meander_5,
-#endif //NEW_FIRST_LAYER_CAL
-            cmd_pre_meander_6,
-    };
-
-    lay1cal_common_enqueue_loop(cmd_pre_meander, (sizeof(cmd_pre_meander)/sizeof(cmd_pre_meander[0])));
-}
-
-//! @brief Print meander start
-void lay1cal_meander_start(float layer_height, float extrusion_width)
-{
-#ifndef NEW_FIRST_LAYER_CAL
-    enquecommand_P(PSTR("G1X50Y155"));
-#endif //_NEW_FIRST_LAYER_CAL
-    static const char fmt1[] PROGMEM = "G1Z%.2f";
-    enquecommandf_P(fmt1, layer_height);
-    enquecommand_P(feedrate_F1080);
+    enquecommand_P(PSTR("G1Z0.2F1080")); // layer_height, and the speed of the whole pattern
     enquecommand_P(MSG_G91); //enable relative XYZ
-#ifdef NEW_FIRST_LAYER_CAL
-    enquecommandf_P(extrude_fmt_Y, short_length, count_e(layer_height, extrusion_width, short_length));
-    enquecommandf_P(extrude_fmt_X, long_length*invert, count_e(layer_height, extrusion_width, long_length));
-    enquecommandf_P(extrude_fmt_Y, -short_length*invert, count_e(layer_height, extrusion_width, short_length));
-#else
-    enquecommandf_P(extrude_fmt_X, 25.f*invert, count_e(layer_height, extrusion_width * 4.f, 25));
-    enquecommandf_P(extrude_fmt_X, 25.f*invert, count_e(layer_height, extrusion_width * 2.f, 25));
-    enquecommandf_P(extrude_fmt_X, 100.f*invert, count_e(layer_height, extrusion_width, 100));
-    enquecommandf_P(extrude_fmt_Y, -20.f*invert, count_e(layer_height, extrusion_width, 20));
-#endif //_NEW_FIRST_LAYER_CAL
-}
-
-//! @brief Print meander
-//! @param cmd_buffer character buffer needed to format gcodes
-void lay1cal_meander(float layer_height, float extrusion_width)
-{
-    const float long_extrusion = count_e(layer_height, extrusion_width, long_length);
-    const float short_extrusion = count_e(layer_height, extrusion_width, short_length);
-
-    for(int8_t i = 0, xdir = -invert; i <= 4; i++, xdir = -xdir)
+    if (!MMU2::mmu2.Enabled())
     {
-        enquecommandf_P(extrude_fmt_X, xdir * long_length, long_extrusion);
-        enquecommandf_P(extrude_fmt_Y, invert * -short_length, short_extrusion);
+        lay1cal_line('X', -60, 4);
+        lay1cal_line('X', -(234 - 60 - thin_x), 8);
     }
-#ifdef NEW_FIRST_LAYER_CAL
-    constexpr float mid_length = 0.5f * long_length - 0.5f * square_width;
-    const float mid_extrusion = count_e(layer_height, extrusion_width, mid_length);
-    enquecommandf_P(extrude_fmt_X, -mid_length, mid_extrusion); //~Middle of bed X125
-    enquecommandf_P(extrude_fmt_Y, short_length, short_extrusion); //~Middle of bed Y105
-#endif //NEW_FIRST_LAYER_CAL
-
+    lay1cal_line('X', start_x - thin_x);
+    lay1cal_line('Y', patch_y - Y_MIN_POS);
 }
 
-//! @brief Print square
-//!
-//! This function enqueues 4 lines of the square, so it needs to be called multiple times
-//!
-//! @param cmd_buffer character buffer needed to format gcodes
-void lay1cal_square(float layer_height, float extrusion_width)
+//! @brief Print a part of the pattern, 16 commands at most
+//! @param step 0 to LAY1CAL_STEPS - 1
+void lay1cal_pattern(uint8_t step)
 {
-    const float Y_spacing = spacing(layer_height, extrusion_width);
-    const float long_extrusion = count_e(layer_height, extrusion_width, square_width);
-    const float short_extrusion = count_e(layer_height, extrusion_width, Y_spacing);
-
-    for (uint8_t i = 0; i < 4; i++)
+    const float spacing = patch_spacing();
+    if (step % LAY1CAL_STEPS_PER_GROUP == 0)
     {
-        enquecommandf_P(extrude_fmt_X, square_width*invert, long_extrusion);
-        enquecommandf_P(extrude_fmt_Y, -Y_spacing*invert, short_extrusion);
-        enquecommandf_P(extrude_fmt_X, -square_width*invert, long_extrusion);
-        enquecommandf_P(extrude_fmt_Y, -Y_spacing*invert, short_extrusion);
+        // Stripes, from the front right corner of the patch before to the back right corner of the next one
+        constexpr float outer = stripe_length + patch_gap;
+        lay1cal_line('X', stripe_pitch);
+        lay1cal_line('Y', outer + patch_lines * spacing);
+        lay1cal_line('X', stripe_pitch);
+        lay1cal_line('Y', -stripe_length);
+        lay1cal_line('X', stripe_pitch);
+        lay1cal_line('Y', stripe_length);
+        lay1cal_line('X', stripe_pitch);
+        lay1cal_line('Y', -outer);
+    }
+    else
+    {
+        for (uint8_t i = 0; i < 2 * patch_pairs; i++)
+        {
+            lay1cal_line('X', (i & 1) ? patch_width : -patch_width);
+            lay1cal_line('Y', -spacing);
+        }
     }
 }
 
