@@ -841,8 +841,9 @@ void lcd_commands()
 
 	if (lcd_commands_type == LcdCommands::Layer1Cal)
 	{
-        // The pattern goes on before the last moves are done, so that the nozzle does not stop in between
-        if (moves_planned() <= 3 && cmd_buffer_empty() && !saved_printing)
+        // The pattern goes on before the last moves are done, so that the nozzle does not stop in between.
+        // Its end waits for them, so that a press of the knob can still stop them.
+        if (moves_planned() <= (lcd_commands_step == LAY1CAL_STEP_PATTERN ? 0 : 3) && cmd_buffer_empty() && !saved_printing)
         {
             if (lcd_commands_step == 0)
                 lcd_commands_step = LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS + 2;
@@ -2868,8 +2869,7 @@ static void live_z_save()
  *
  * If menu is left (button pushed or timed out), value is stored to EEPROM and
  * CALIBRATION_STATUS_LIVE_ADJUST is set. During the first layer calibration the
- * button also ends the pattern after the part that is being printed, and only the
- * button stores the value.
+ * button also stops the pattern at once, and only the button stores the value.
  */
 static void lcd_babystep_z()
 {
@@ -2913,7 +2913,15 @@ static void lcd_babystep_z()
 	if (LCD_CLICKED || (menu_leaving && !lay1cal))
 	{
 		live_z_save();
-		if (lay1cal && lcd_commands_step > LAY1CAL_STEP_PATTERN) lcd_commands_step = LAY1CAL_STEP_PATTERN;
+		if (lay1cal && lcd_commands_step >= LAY1CAL_STEP_PATTERN)
+		{
+			lcd_commands_step = LAY1CAL_STEP_PATTERN;
+			if (!saved_printing) // after a crash the queue holds the recovery: the part being printed is finished then
+			{
+				planner_abort_hard();
+				cmdqueue_reset();
+			}
+		}
 	}
 	menu_back_if_clicked();
 }

@@ -2030,8 +2030,9 @@ def main():
         check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
-    # First layer calibration: one press of the knob saves the height and ends the pattern; without it the pattern goes
-    # on to the right edge of the bed and the question waits, with the heaters off
+    # First layer calibration: one press of the knob saves the height and stops the pattern at once (here in the last
+    # stripe of the first group, with the first lines of the patch already planned); without it the pattern goes on to
+    # the right edge of the bed and the question waits, with the heaters off
     for n, xmax in (('daily_lay1press', 29), ('stock_lay1press', 29), ('daily_lay1end', 245)):
         if n not in done: continue
         t = log(n)
@@ -2045,6 +2046,11 @@ def main():
         pat = pos['X'] > 7                                  # without the purge line along the left edge
         x, y = pos['X'][pat], pos['Y'][pat]
         got = (x.min(), x.max(), y.min(), y.max())
+        if n.endswith('press'):
+            # the last stripe goes from Y 85.3 to 22.3; a jump of the E position would push filament out fast
+            gap = r['X'][0][r['X'][0] > te[-1]][0] - te[-1]
+            check('gcode', '%s: the press stops the pattern at once' % n, y[-1] > 40 and gap < 1 and te[-1] - te[-50] > 0.2,
+                  'at X %.1f Y %.1f mm, parking %.2f s later, last 50 E steps in %.2f s' % (x[-1], y[-1], gap, te[-1] - te[-50]))
         check('gcode', '%s: pattern on the bed' % n, max(abs(a - b) for a, b in zip(got, (7, xmax, 10.2, 85.3))) < 0.5,
               'X %.1f to %.1f, Y %.1f to %.1f mm' % got)
 
