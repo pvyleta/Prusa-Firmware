@@ -28,6 +28,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 - **A masked interrupt is lost** without `ci/simavr-masked-irq.patch` (the CI and the build steps above apply it; sent
   upstream, fork issue 85): simavr and MK404 never run an interrupt whose flag was set while it was masked. The real
   chip latches it. Symptoms: a dropped INT4 (power panic) edge, lost ticks.
+- **EEPROM writes take no time** in simavr: the firmware never waits its 3.4 ms a byte. The stock power panic handler
+  reports about 150 ms and takes about 1 s with the wait. The external flash does take its (maximum) times.
 - **Writing `TIFR1` clears all of its flags**, and `sbi PINx` is done as read-modify-write and toggles other pins.
   Use `ldi` + `out`.
 - **`Board::WaitMs` counts instructions, not time**: `WaitMs(7000)` was more than 10 s of firmware time. To time
@@ -49,13 +51,16 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   G-code, and for `ok` after each line: `SendGCode` has no flow control.
 - G80 lifts 5 mm per point unless the EEPROM holds a valid skew matrix (the ZCAL pokes in `sim_tests.py`).
 - The stepper type and its thresholds load only at boot: after poking them, `Board::Reset()`.
-- Knob: the first twist after a change of direction is lost, twists in menus need about 100 ms between steps, and
+- Knob: the first twist after a change of direction is mostly lost (it depends on the phase to a few ms: when a
+  language run picks the wrong row after an unrelated change, change its first wait), twists in menus need about 100 ms between steps, and
   a menu row carries over into the next dialog (a "No" may be preselected).
 - `LCD::WaitForText` only sees lines redrawn since the last match: wait on a row right after opening a menu.
 - M600 dialogue: "press the knob to unload", press; "successful", press; "Insert filament", wait 2 s, press;
   "Changed correctly", press.
 - Power panic: action `Power Panic::Press()`; the SD image must be 64 MB FAT; poke file name, extension and
-  directory depth after boot. Time stamps in the trace jump at the reset.
+  directory depth after boot. Time stamps in the trace jump at the reset. `Board::PowerCutUs(n)` right after it cuts
+  the power n us later (`ci/mk404-powercut.patch`): the motors settle on a full electrical period, half of
+  the bytes a flash write was at are lost. `Board::PowerCutAtEEPROM(address)` cuts when that byte changes.
 - SD card: a FAT image named `Prusa_MK3S_SDcard.bin` in the run directory (mtools). Writing needs
   `ci/mk404-sd-write.patch`.
 - The run directory keeps `Prusa_MK3S_eeprom.bin`: delete it between manual runs. `G4` sets the status line and

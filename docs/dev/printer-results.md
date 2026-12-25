@@ -48,11 +48,12 @@ from one microphone position and compare only within a row. How to measure: [pri
 
 ## Power panic (issues 201, 266)
 
-- Not verified on the printer with any build, 2026-12-25. The processor lives 57 ms after the power warning when
-  idle (measured from a serial stream) and about 20 to 25 ms with X/Y moving (from the bytes the save got written),
-  on the old silver Prusa supply switched off at the supply. The handler needs 151 to 164 ms with the stock stepper
-  and 168 ms with the new one (sim). The save stopped inside the E position; at power-up there was nothing to
-  recover. Stock firmware was not run; that it fails too follows from the numbers.
+- `FAST_POWER_PANIC` ([ADR 33](decisions/0033-a-power-panic-cuts-the-power-use-then-saves-to-the.md)), 2026-12-25, old silver
+  Prusa supply, nozzle cold: cuts during X/Y moves, mesh leveling and moves with the bed at 60 C all recovered. Saved
+  after 4 ms, power lasted 59 to 66 ms, bed height kept within 0.005 mm (table in issue 266). Not tested: a print with
+  a hot nozzle and filament.
+- Without it no recovery: the processor lived 57 ms when idle and about 20 to 25 ms with X/Y moving, and the stock save
+  needs about 1 s when the EEPROM holds other values (sim with real EEPROM write times). Stock firmware was not run.
 
 ## Speed and acceleration (issues 126, 131)
 

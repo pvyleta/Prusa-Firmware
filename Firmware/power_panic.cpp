@@ -21,11 +21,332 @@
 #include "tmc2130.h"
 #include "temperature.h"
 #include "ultralcd.h"
+#ifdef FAST_POWER_PANIC
+#ifndef XFLASH
+#error "FAST_POWER_PANIC needs a printer with external flash"
+#endif
+#include <util/crc16.h>
+#include <util/delay.h>
+#include "fancheck.h"
+#include "xflash.h"
+#include "xflash_layout.h"
+#endif //FAST_POWER_PANIC
 
 static const char MSG_INT4[] PROGMEM = "INT4";
 
 static bool recover_machine_state_after_power_panic();
 static void restore_print_from_eeprom(bool mbl_was_active);
+
+#ifdef FAST_POWER_PANIC
+// The processor may live only some 20 ms after the warning, and the EEPROM takes 3.4 ms a byte (issue 266). So the
+// handler first switches everything off that draws power, then programs the state of the print into an erased sector of
+// the external flash (two pages, 0.4 to 2.4 ms each by the datasheets), and lifts the nozzle with what power is left.
+// uvlo_load_record() copies the record to the usual EEPROM places at the next start: the recovery reads it there.
+//
+// The sector, all bytes FFh until written:
+//   0    pp_header_t, the values of pp_fields[] in their order, CRC16
+//   512  byte n is cleared n ms after the panic: how long the save took and the power lasted
+//   768  byte n is cleared when the Z lift is nearer to its (n+1)th electrical period than to the nth. A motor that
+//        loses power there settles on that period, so the height is known wherever the power ends.
+#define PP_ALIVE 512
+#define PP_LIFT  768
+#define PP_END   1024
+#define PP_MAGIC 0x5050
+#define PP_VERSION 1 // with every change of pp_header_t or pp_fields[]
+
+struct pp_header_t {
+    uint16_t magic;
+    uint8_t version;
+    uint8_t state;    // EEPROM_UVLO after the restart
+    float z_period;   // mm per electrical period of Z
+};
+
+struct pp_field_t {
+    const void *ram;
+    uint16_t eeprom;
+    uint8_t size;
+};
+
+static const pp_field_t pp_fields[] PROGMEM = {
+    // Z where the motor settles without power. Alone in the record of uvlo_tiny().
+    { &current_position[Z_AXIS], EEPROM_UVLO_TINY_CURRENT_POSITION_Z, 4 },
+    { &saved_pos[Z_AXIS], EEPROM_UVLO_CURRENT_POSITION_Z, 4 },
+    { &saved_pos[E_AXIS], EEPROM_UVLO_CURRENT_POSITION_E, 4 },
+    { &saved_pos[X_AXIS], EEPROM_UVLO_CURRENT_POSITION, 8 },
+    { &saved_extruder_relative_mode, EEPROM_UVLO_E_ABS, 1 }, // inverted by uvlo_()
+    { &saved_sdpos, EEPROM_FILE_POSITION, 4 },
+    { mbl.z_values, EEPROM_UVLO_MESH_BED_LEVELING_FULL, sizeof(mbl.z_values) },
+    { &saved_feedrate2, EEPROM_UVLO_FEEDRATE, 2 },
+    { &feedmultiply, EEPROM_UVLO_FEEDMULTIPLY, 2 },
+    { &saved_extruder_temperature, EEPROM_UVLO_TARGET_HOTEND, 2 },
+    { &saved_bed_temperature, EEPROM_UVLO_TARGET_BED, 1 },
+    { &saved_fan_speed, EEPROM_UVLO_FAN_SPEED, 1 },
+    { &extruder_multiplier[0], EEPROM_EXTRUDER_MULTIPLIER_0, 4 },
+    { &extrudemultiply, EEPROM_EXTRUDEMULTIPLY, 2 },
+    { &cs.acceleration, EEPROM_UVLO_ACCELL, 4 },
+    { &cs.retract_acceleration, EEPROM_UVLO_RETRACT_ACCELL, 4 },
+    { &cs.travel_acceleration, EEPROM_UVLO_TRAVEL_ACCELL, 4 },
+    { saved_start_position, EEPROM_UVLO_SAVED_START_POSITION, sizeof(saved_start_position) },
+    { &saved_segment_idx, EEPROM_UVLO_SAVED_SEGMENT_IDX, 2 },
+    { &saved_printing_type, EEPROM_UVLO_PRINT_TYPE, 1 },
+#ifdef LIN_ADVANCE
+    { &extruder_advance_K, EEPROM_UVLO_LA_K, 4 },
+#endif
+#ifdef PREVENT_DANGEROUS_EXTRUDE
+    { &extrude_min_temp, EEPROM_UVLO_EXTRUDE_MINTEMP, 2 },
+#endif
+    { cs.max_acceleration_mm_per_s2_normal, EEPROM_UVLO_ACCELL_MM_S2_NORMAL, 16 },
+    { cs.max_acceleration_mm_per_s2_silent, EEPROM_UVLO_ACCELL_MM_S2_SILENT, 16 },
+    { cs.max_feedrate_normal, EEPROM_UVLO_MAX_FEEDRATE_NORMAL, 16 },
+    { cs.max_feedrate_silent, EEPROM_UVLO_MAX_FEEDRATE_SILENT, 16 },
+    { &cs.minimumfeedrate, EEPROM_UVLO_MIN_FEEDRATE, 4 },
+    { &cs.mintravelfeedrate, EEPROM_UVLO_MIN_TRAVEL_FEEDRATE, 4 },
+    { &cs.min_segment_time_us, EEPROM_UVLO_MIN_SEGMENT_TIME_US, 4 },
+    { cs.max_jerk, EEPROM_UVLO_MAX_JERK, 16 },
+    { &did_pause_print, EEPROM_UVLO_Z_LIFTED, 1 },
+};
+#define PP_NUM_FIELDS (sizeof(pp_fields) / sizeof(pp_fields[0]))
+
+// The sector is erased and answers; if not, the state goes to the EEPROM as it did before
+static bool pp_flash_ready;
+
+static uint8_t pp_num_fields(uint8_t state) {
+    return (state == PowerPanic::PENDING_RECOVERY) ? PP_NUM_FIELDS : 1;
+}
+
+static void pp_read(uint16_t offset, void *data, uint8_t size) {
+    xflash_rd_data(PP_RECORD_OFFSET + offset, (uint8_t*)data, size);
+}
+
+// Lowest (first) or highest cleared byte of a page, counted from 1; 0 if there is none
+static uint8_t pp_find_mark(uint16_t page, bool first) {
+    uint8_t found = 0;
+    for (uint8_t i = 0; i < 255; ++i) {
+        uint8_t b;
+        pp_read(page + i, &b, 1);
+        if (!b) {
+            found = i + 1;
+            if (first) break;
+        }
+    }
+    return found;
+}
+
+static bool pp_sector_erased() {
+    for (uint16_t i = 0; i < PP_END; ++i) {
+        uint8_t b;
+        pp_read(i, &b, 1);
+        if (b != 0xFF) return false;
+    }
+    return true;
+}
+
+// Clears one byte of the sector
+static void pp_mark(uint16_t offset) {
+    xflash_program_begin(PP_RECORD_OFFSET + offset);
+    xflash_program_byte(0);
+    xflash_program_end();
+}
+
+static void pp_count_failure() {
+    eeprom_increment_byte((uint8_t*)EEPROM_POWER_COUNT);
+    eeprom_increment_word((uint16_t*)EEPROM_POWER_COUNT_TOT);
+}
+
+void uvlo_load_record() {
+    XFLASH_SPI_ENTER();
+    xflash_wait_busy();
+    pp_flash_ready = pp_sector_erased();
+    if (pp_flash_ready) return;
+
+    pp_header_t h;
+    pp_read(0, &h, sizeof(h));
+    if (h.magic == PP_MAGIC && h.version == PP_VERSION
+        && (h.state == PowerPanic::PENDING_RECOVERY || h.state == PowerPanic::PENDING_RECOVERY_RETRY))
+    {
+        const uint8_t fields = pp_num_fields(h.state);
+        uint16_t size = sizeof(h);
+        for (uint8_t i = 0; i < fields; ++i) size += pgm_read_byte(&pp_fields[i].size);
+        uint16_t crc = 0xFFFF;
+        // over the stored CRC too: the result is 0 if the record is complete
+        for (uint16_t i = 0; i < size + 2; ++i) {
+            uint8_t b;
+            pp_read(i, &b, 1);
+            crc = _crc_ccitt_update(crc, b);
+        }
+        if (!crc) {
+            // A power failure in here does no harm: the record stays valid until the sector is erased below
+            uint16_t offset = sizeof(h);
+            for (uint8_t i = 0; i < fields; ++i) {
+                uint8_t *dst = (uint8_t*)pgm_read_word(&pp_fields[i].eeprom);
+                for (uint8_t n = pgm_read_byte(&pp_fields[i].size); n; --n) {
+                    uint8_t b;
+                    pp_read(offset++, &b, 1);
+                    // Z follows below, with the lift
+                    if (i) eeprom_update_byte_notify(dst, b);
+                    ++dst;
+                }
+            }
+            float z;
+            pp_read(sizeof(h), &z, sizeof(z));
+            const uint8_t lift = pp_find_mark(PP_LIFT, false);
+            eeprom_update_float_notify((float*)EEPROM_UVLO_TINY_CURRENT_POSITION_Z, z + lift * h.z_period);
+            eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO, h.state);
+            pp_count_failure();
+            printf_P(PSTR("UVLO record: saved %u ms, power %u ms, lift %u\n"),
+                pp_find_mark(PP_ALIVE, true), pp_find_mark(PP_ALIVE, false), lift);
+            // The record is used up, also if the erase below fails: it must never overwrite a later state
+            pp_mark(offsetof(pp_header_t, state));
+            xflash_wait_busy();
+        }
+    }
+    xflash_enable_wr();
+    xflash_sector_erase(PP_RECORD_OFFSET);
+    xflash_wait_busy();
+    pp_flash_ready = pp_sector_erased();
+}
+
+// Everything that draws power, except Z: it lifts the nozzle later. Interrupts are off.
+static void pp_cut_power() {
+    WRITE(HEATER_0_PIN, LOW);
+    // the bed's PWM would finish its period first (heatbed_pwm.cpp). It stays off until the restart
+    TIMSK0 &= ~_BV(TOIE0);
+    TCCR0A &= ~(_BV(COM0B1) | _BV(COM0B0));
+    WRITE(HEATER_BED_PIN, LOW);
+    disable_x();
+    disable_y();
+    disable_e0();
+    fanSpeedSoftPwm = 0;
+    WRITE(FAN_PIN, LOW);
+    setExtruderAutoFanState(2); // off
+    WRITE(BEEPER, LOW);
+#ifdef LCD_BL_PIN
+    backlightMode = BACKLIGHT_MODE_DIM;
+    backlightLevel_LOW = 0;
+    backlight_update();
+#endif //LCD_BL_PIN
+
+    // The panic may have come in the middle of a transfer to any of the chips on the SPI bus: release it
+    _delay_us(5); // the byte in transfer
+    WRITE(SDSS, HIGH);
+    WRITE(XFLASH_PIN_CS, HIGH);
+    WRITE(X_TMC2130_CS, HIGH);
+    WRITE(Y_TMC2130_CS, HIGH);
+    WRITE(Z_TMC2130_CS, HIGH);
+    WRITE(E0_TMC2130_CS, HIGH);
+    (void)SPSR; (void)SPDR; // clears a SPIF left behind
+}
+
+static uint16_t pp_offset; // of the next byte of the record
+static uint16_t pp_crc;
+
+// Adds to the record, going on in the next page where one is full. The checksum is worked out during the transfer:
+// 4 us a byte instead of 12 us with xflash_program_byte() and the checksum after it.
+static void pp_put(const void *data, uint8_t size) {
+    const uint8_t *src = (const uint8_t*)data;
+    uint16_t crc = pp_crc;
+    do {
+        if (!(uint8_t)pp_offset) {
+            if (pp_offset) xflash_program_end();
+            xflash_program_begin(PP_RECORD_OFFSET + pp_offset);
+        }
+        ++pp_offset;
+        const uint8_t b = *src++; // NOSONAR: false positive, the analyzer cannot follow a struct read as bytes
+        SPDR = b;
+        crc = _crc_ccitt_update(crc, b);
+        while (!(SPSR & _BV(SPIF)));
+        (void)SPDR;
+    } while (--size);
+    pp_crc = crc;
+}
+
+static uint32_t pp_start;     // time of the panic
+static long pp_z_next;        // Z in steps where the motor comes nearer to the next electrical period
+static uint8_t pp_z_periods;  // passed so far
+
+// Notes that the processor is still alive, and how far Z is
+static void pp_note() {
+    if (!pp_flash_ready) return;
+    static uint8_t last = 0xFF;
+    const uint32_t t = _millis() - pp_start;
+    if (t < 255 && (uint8_t)t != last) {
+        last = t;
+        pp_mark(PP_ALIVE + last);
+    }
+    if (st_get_position(Z_AXIS) >= pp_z_next) {
+        pp_mark(PP_LIFT + pp_z_periods++);
+        pp_z_next += 4 * tmc2130_get_res(Z_AXIS);
+    }
+}
+
+static void pp_finish_moves() {
+    while (blocks_queued()
+#ifdef FTS_STEPPER
+           || st_fts_busy()
+#endif
+           ) pp_note();
+    pp_note();
+}
+
+// Saves the state, then lifts Z by `shift` past the next full electrical period of its motor (not at all if shift is 0)
+// and switches Z off. Without a usable flash sector the lift comes first. The steppers are stopped, the planner is empty.
+static void pp_save_and_lift(uint8_t state, float shift) {
+    // Clean the input command queue, inhibit serial processing using saved_printing
+    cmdqueue_reset();
+    card.sdprinting = false;
+    saved_printing = true;
+    planner_aborted = false;
+    sei();
+
+    // Without power the Z motor settles on the nearest electrical period (MSCNT 0)
+    const uint16_t res = tmc2130_get_res(Z_AXIS); // steps per full step; a period is 4 full steps
+    const uint16_t in_period = tmc2130_rd_MSCNT(Z_AXIS) / (256 / res); // steps
+    const uint16_t period = 4 * res;
+    const bool up = in_period >= period / 2;
+    const float z = current_position[Z_AXIS];
+    current_position[Z_AXIS] = z + (int16_t)((up ? period : 0) - in_period) / cs.axis_steps_per_mm[Z_AXIS];
+    pp_z_next = st_get_position(Z_AXIS) + (up ? period : 0) + period / 2 - in_period;
+
+    const uint8_t fields = pp_num_fields(state);
+    if (pp_flash_ready) {
+        XFLASH_SPI_ENTER();
+        const pp_header_t h = { PP_MAGIC, PP_VERSION, state, period / cs.axis_steps_per_mm[Z_AXIS] };
+        pp_crc = 0xFFFF;
+        pp_put(&h, sizeof(h));
+        for (uint8_t i = 0; i < fields; ++i)
+            pp_put((const void*)pgm_read_word(&pp_fields[i].ram), pgm_read_byte(&pp_fields[i].size));
+        const uint16_t crc = pp_crc;
+        pp_put(&crc, sizeof(crc));
+        xflash_program_end();
+        xflash_wait_busy();
+        pp_note();
+    }
+
+    current_position[Z_AXIS] = z;
+    if (shift) {
+        current_position[Z_AXIS] += (period - in_period) / cs.axis_steps_per_mm[Z_AXIS] + shift;
+        plan_buffer_line_curposXYZE(homing_feedrate[Z_AXIS]/60);
+        pp_finish_moves();
+    }
+    if (!pp_flash_ready) {
+        // About 1 s, so after the lift as in stock: the nozzle is off the print even if the power ends in here
+        for (uint8_t i = 0; i < fields; ++i)
+            eeprom_update_block_notify((const void*)pgm_read_word(&pp_fields[i].ram),
+                (void*)pgm_read_word(&pp_fields[i].eeprom), pgm_read_byte(&pp_fields[i].size));
+        eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO, state);
+        pp_count_failure();
+    }
+}
+
+// Is the nozzle still at the height of the print?
+static bool pp_nozzle_down() {
+    const float x = eeprom_read_float((float*)(EEPROM_UVLO_CURRENT_POSITION + 0));
+    const float y = eeprom_read_float((float*)(EEPROM_UVLO_CURRENT_POSITION + 4));
+    // current_position is the physical Z, and the mesh is the one of the print (zeros if it had none)
+    return current_position[Z_AXIS] - eeprom_read_float((float*)EEPROM_UVLO_CURRENT_POSITION_Z) - mbl.get_z(x, y) < 0.4f;
+}
+#endif //FAST_POWER_PANIC
+
 
 static void uvlo_drain_reset() {
     // burn all that residual power
@@ -45,6 +366,10 @@ void uvlo_() {
     const bool pos_invalid = mesh_bed_leveling_flag || homing_flag;
 
     // Conserve as much power as soon as possible
+#ifdef FAST_POWER_PANIC
+    pp_cut_power();
+    pp_start = time_start;
+#else
     // Turn off the LCD backlight
 #ifdef LCD_BL_PIN
     backlightMode = BACKLIGHT_MODE_DIM;
@@ -55,6 +380,7 @@ void uvlo_() {
     // Disable X and Y motors to conserve power
     disable_x();
     disable_y();
+#endif //FAST_POWER_PANIC
 
     // Minimise Z and E motor currents (Hold and Run)
 #ifdef TMC2130
@@ -119,6 +445,20 @@ void uvlo_() {
         // mesh bed leveling offset value.
         logical_z -= mbl.get_z(saved_pos[X_AXIS], saved_pos[Y_AXIS]);
     }
+#ifdef FAST_POWER_PANIC
+    // The handler never returns: the variables are made what the recovery reads
+    saved_pos[Z_AXIS] = logical_z;
+    saved_extruder_relative_mode = !saved_extruder_relative_mode;
+    if (!mbl_was_active) memset(mbl.z_values, 0, sizeof(mbl.z_values));
+    pp_save_and_lift(PowerPanic::PENDING_RECOVERY, UVLO_Z_AXIS_SHIFT);
+
+    // Retract
+    current_position[E_AXIS] -= default_retraction;
+    plan_buffer_line_curposXYZE(95);
+    pp_finish_moves();
+    disable_e0();
+    poweroff_z();
+#else
     eeprom_update_float_notify((float*)EEPROM_UVLO_CURRENT_POSITION_Z, logical_z);
 
     // Store the print E position before we lose track
@@ -218,6 +558,7 @@ void uvlo_() {
     // Increment power failure counter
     eeprom_increment_byte((uint8_t*)EEPROM_POWER_COUNT);
     eeprom_increment_word((uint16_t*)EEPROM_POWER_COUNT_TOT);
+#endif //FAST_POWER_PANIC
 
     printf_P(_N("UVLO - end %d\n"), _millis() - time_start);
     WRITE(BEEPER,HIGH);
@@ -226,10 +567,16 @@ void uvlo_() {
     poweron_z();
     current_position[X_AXIS] = (current_position[X_AXIS] < 0.5f * (X_MIN_POS + X_MAX_POS)) ? X_MIN_POS : X_MAX_POS;
     plan_buffer_line_curposXYZE(500);
+#ifdef FAST_POWER_PANIC
+    pp_finish_moves();
+    wdt_enable(WDTO_1S);
+    while(1) pp_note();
+#else
     st_synchronize();
 
     wdt_enable(WDTO_1S);
     while(1);
+#endif //FAST_POWER_PANIC
 }
 
 
@@ -237,9 +584,14 @@ static void uvlo_tiny() {
     unsigned long time_start = _millis();
 
     // Conserve power as soon as possible.
+#ifdef FAST_POWER_PANIC
+    pp_cut_power();
+    pp_start = time_start;
+#else
     disable_x();
     disable_y();
     disable_e0();
+#endif //FAST_POWER_PANIC
 
 #ifdef TMC2130
     currents[Z_AXIS].setiHold(20);
@@ -263,6 +615,12 @@ static void uvlo_tiny() {
     st_fts_after_isr_abort();
 #endif
 
+#ifdef FAST_POWER_PANIC
+    // Lift only if Z has moved since the last failure (small roundoffs are ignored)
+    const bool moved = fabs(current_position[Z_AXIS] - eeprom_read_float((float*)(EEPROM_UVLO_TINY_CURRENT_POSITION_Z))) >= 1.f/cs.axis_steps_per_mm[Z_AXIS];
+    pp_save_and_lift(PowerPanic::PENDING_RECOVERY_RETRY, moved ? UVLO_TINY_Z_AXIS_SHIFT : 0);
+    poweroff_z();
+#else
     // Allow for small roundoffs to be ignored
     if(fabs(current_position[Z_AXIS] - eeprom_read_float((float*)(EEPROM_UVLO_TINY_CURRENT_POSITION_Z))) >= 1.f/cs.axis_steps_per_mm[Z_AXIS])
     {
@@ -296,6 +654,7 @@ static void uvlo_tiny() {
     // Increment power failure counter
     eeprom_increment_byte((uint8_t*)EEPROM_POWER_COUNT);
     eeprom_increment_word((uint16_t*)EEPROM_POWER_COUNT_TOT);
+#endif //FAST_POWER_PANIC
 
     printf_P(_N("UVLO_TINY - end %d\n"), _millis() - time_start);
     uvlo_drain_reset();
@@ -322,7 +681,9 @@ void setup_uvlo_interrupt() {
 
 ISR(INT4_vect) {
     EIMSK &= ~(1 << 4); //disable INT4 interrupt to make sure that this code will be executed just once
+#ifndef FAST_POWER_PANIC // half a millisecond; the handler ends with a message of its own
     SERIAL_ECHOLNRPGM(MSG_INT4);
+#endif
     if (eeprom_read_byte((uint8_t*)EEPROM_UVLO) == PowerPanic::NO_PENDING_RECOVERY)
     {
         if(printer_active()) {
@@ -342,6 +703,13 @@ void recover_print(uint8_t automatic) {
     // Recover position, temperatures and extrude_multipliers
     bool mbl_was_active = recover_machine_state_after_power_panic();
 
+#ifdef FAST_POWER_PANIC
+    // True if the last power failure came before the nozzle got clear of the print. The nozzle may have frozen to it:
+    // heat before lifting, or the lift pulls the print off the bed. Also if an earlier recovery ended before its lift.
+    const bool nozzle_down = pp_nozzle_down();
+    if (nozzle_down) eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO_Z_LIFTED, 0);
+#endif //FAST_POWER_PANIC
+
     // Undo PP Z Lift by setting current Z pos to + Z_PAUSE_LIFT
     // With first PP or Pause + PP the Z has been already lift.
     // After a reboot the printer doesn't know the Z height and we have to set its previous value
@@ -351,6 +719,9 @@ void recover_print(uint8_t automatic) {
 
     // Lift the print head ONCE plus Z_PAUSE_LIFT first to avoid collisions with oozed material with the print,
     if(eeprom_read_byte((uint8_t*)EEPROM_UVLO_Z_LIFTED) == 0) {
+#ifdef FAST_POWER_PANIC
+        if (nozzle_down) enquecommandf_P(PSTR("M109 S%d"), target_temperature[active_extruder]);
+#endif //FAST_POWER_PANIC
         enquecommandf_P(PSTR("G1 Z%.3f F800"), current_position[Z_AXIS] + Z_PAUSE_LIFT);
         eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO_Z_LIFTED, 1);
     }

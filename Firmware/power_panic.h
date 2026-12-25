@@ -18,3 +18,9 @@ enum PrintType : uint8_t {
 void uvlo_();
 void recover_print(uint8_t automatic);
 void setup_uvlo_interrupt();
+
+#ifdef FAST_POWER_PANIC
+/// Moves the record of the last power failure from the external flash to the EEPROM and erases the flash
+/// for the next one. Once at start-up, before anything reads EEPROM_UVLO.
+void uvlo_load_record();
+#endif //FAST_POWER_PANIC

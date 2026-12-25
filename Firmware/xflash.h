@@ -42,6 +42,11 @@ extern void xflash_wait_busy(void);
 // write up to a single page of data (256bytes)
 extern void xflash_page_program(uint32_t addr, uint8_t* data, uint16_t cnt);
 
+// the same byte by byte: begin (waits for the chip and enables writes), up to one page of bytes, end
+extern void xflash_program_begin(uint32_t addr);
+extern void xflash_program_byte(uint8_t data);
+extern void xflash_program_end(void);
+
 // write up to a single page of data from program memory
 extern void xflash_page_program_P(uint32_t addr, uint8_t* data, uint16_t cnt);
 

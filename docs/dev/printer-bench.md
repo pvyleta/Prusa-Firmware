@@ -40,7 +40,8 @@ nothing is flashed unless the owner asks, and a claim says whether it was seen o
 - Log the serial port before any hands-on step (M45, selftest, power panic); an unlogged M45 cost a repeat.
 - A power panic test file must be started from the printer's SD menu: a print started over USB does not store the
   file name the recovery needs. To see how long the power lasts, stream memory dumps from the idle printer and
-  count the bytes that arrive after the `INT4` line.
+  count the raw bytes that arrive after the `INT4` line (at 115200 baud 87 us each). Builds with
+  `FAST_POWER_PANIC` print no `INT4` line; their next start prints `UVLO record: ... power N ms` instead.
 - `M960` with no arguments on an event build reports late steps, shifted ticks and the latest tick boundary since
   the last report: the check that the stepper kept up.
 

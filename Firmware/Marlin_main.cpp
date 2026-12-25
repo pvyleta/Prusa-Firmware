@@ -1068,6 +1068,9 @@ void setup()
         boot_app_magic = 0;
 #endif //(LANG_MODE != 0)
 	}
+#ifdef FAST_POWER_PANIC
+	if (xflash_success) uvlo_load_record();
+#endif //FAST_POWER_PANIC
 #else
 	const bool xflash_success = true;
 #endif //XFLASH

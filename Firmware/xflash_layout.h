@@ -33,7 +33,11 @@
 
    It is aligned at the end of xflash, before xflash_dump
 
-  ### 3. xflash_dump (12KB, RW)
+  ### 3. Power panic record (4KB, RW, the last sector of the MMU area; FAST_POWER_PANIC only)
+    The state of the print at a power failure, see power_panic.cpp. Always erased while the printer runs. The MMU
+    files are not used by this firmware.
+
+  ### 4. xflash_dump (12KB, RW)
     The crash dump structure is defined as dump_t.
     It composes of:
      - A header with some information such as crash reason and what info was dumped.
@@ -87,6 +91,7 @@ struct dump_t
 #define DUMP_OFFSET ((XFLASH_SIZE - sizeof(dump_t)) & ~0xFFFul) // dump offset must be aligned to lower 4kb sector boundary
 #define MMU_BOOTLOADER_UPDATE_OFFSET (DUMP_OFFSET - 32768) // 32KB of MMU bootloader self update.
 #define MMU_FW_UPDATE_OFFSET (MMU_BOOTLOADER_UPDATE_OFFSET - 32768) // 32KB of MMU fw.
+#define PP_RECORD_OFFSET (DUMP_OFFSET - 4096) // power panic record (FAST_POWER_PANIC), one sector
 #define LANG_OFFSET 0x0 // offset for language data
 
 #define LANG_SIZE (MMU_FW_UPDATE_OFFSET - LANG_OFFSET) // available language space
