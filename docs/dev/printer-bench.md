@@ -41,7 +41,10 @@ nothing is flashed unless the owner asks, and a claim says whether it was seen o
 - A power panic test file must be started from the printer's SD menu: a print started over USB does not store the
   file name the recovery needs. To see how long the power lasts, stream memory dumps from the idle printer and
   count the raw bytes that arrive after the `INT4` line (at 115200 baud 87 us each). Builds with
-  `FAST_POWER_PANIC` print no `INT4` line; their next start prints `UVLO record: ... power N ms` instead.
+  `FAST_POWER_PANIC` print no `INT4` line; with `-DTEST_LOG=ON` their next start prints
+  `UVLO record: ... power N ms` instead.
+- `-DTEST_LOG=ON` also brings back the line for every slow touch of an X/Y home (`step= mscnt= pos=`), which the
+  homing scripts read. The daily build prints neither.
 - `M960` with no arguments on an event build reports late steps, shifted ticks and the latest tick boundary since
   the last report: the check that the stepper kept up.
 

@@ -24,6 +24,7 @@ title: Build options and combinations
 | `ARC_CHORD_ERROR` (`Firmware/Configuration_adv.h`) | on | G2/G3 pieces from a chord error limit (0.005 mm, longer up to 0.013 mm above ~140 pieces a second on FTS builds, 120 on stock), `M214 E` (issue #152), about 0.4 KB flash and 4 B RAM |
 | `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES`, `MEATPACK` | ON | OFF compiles the stock feature out to save flash |
 | `SKIP_LIVE_Z_NOTICE` | OFF | No first-layer-calibration notice at start-up (test builds) |
+| `TEST_LOG` | OFF | Serial lines that only the tests read (test builds, on in the simulator tests): every slow touch of an X/Y home (`step= mscnt= pos=`), and with `FAST_POWER_PANIC` how long the save took and the power lasted (`UVLO record: ...`). About 0.25 KB flash |
 
 ## Combinations that make sense
 

@@ -45,7 +45,7 @@ static void restore_print_from_eeprom(bool mbl_was_active);
 //
 // The sector, all bytes FFh until written:
 //   0    pp_header_t, the values of pp_fields[] in their order, CRC16
-//   512  byte n is cleared n ms after the panic: how long the save took and the power lasted
+//   512  TEST_LOG builds: byte n is cleared n ms after the panic, for how long the save took and the power lasted
 //   768  byte n is cleared when the Z lift is nearer to its (n+1)th electrical period than to the nth. A motor that
 //        loses power there settles on that period, so the height is known wherever the power ends.
 #define PP_ALIVE 512
@@ -193,8 +193,10 @@ void uvlo_load_record() {
             eeprom_update_float_notify((float*)EEPROM_UVLO_TINY_CURRENT_POSITION_Z, z + lift * h.z_period);
             eeprom_update_byte_notify((uint8_t*)EEPROM_UVLO, h.state);
             pp_count_failure();
+#ifdef TEST_LOG
             printf_P(PSTR("UVLO record: saved %u ms, power %u ms, lift %u\n"),
                 pp_find_mark(PP_ALIVE, true), pp_find_mark(PP_ALIVE, false), lift);
+#endif //TEST_LOG
             // The record is used up, also if the erase below fails: it must never overwrite a later state
             pp_mark(offsetof(pp_header_t, state));
             xflash_wait_busy();
@@ -260,19 +262,23 @@ static void pp_put(const void *data, uint8_t size) {
     pp_crc = crc;
 }
 
+#ifdef TEST_LOG
 static uint32_t pp_start;     // time of the panic
+#endif //TEST_LOG
 static long pp_z_next;        // Z in steps where the motor comes nearer to the next electrical period
 static uint8_t pp_z_periods;  // passed so far
 
-// Notes that the processor is still alive, and how far Z is
+// Notes how far Z is, and in TEST_LOG builds that the processor is still alive
 static void pp_note() {
     if (!pp_flash_ready) return;
+#ifdef TEST_LOG
     static uint8_t last = 0xFF;
     const uint32_t t = _millis() - pp_start;
     if (t < 255 && (uint8_t)t != last) {
         last = t;
         pp_mark(PP_ALIVE + last);
     }
+#endif //TEST_LOG
     if (st_get_position(Z_AXIS) >= pp_z_next) {
         pp_mark(PP_LIFT + pp_z_periods++);
         pp_z_next += 4 * tmc2130_get_res(Z_AXIS);
@@ -368,7 +374,9 @@ void uvlo_() {
     // Conserve as much power as soon as possible
 #ifdef FAST_POWER_PANIC
     pp_cut_power();
+#ifdef TEST_LOG
     pp_start = time_start;
+#endif //TEST_LOG
 #else
     // Turn off the LCD backlight
 #ifdef LCD_BL_PIN
@@ -586,7 +594,9 @@ static void uvlo_tiny() {
     // Conserve power as soon as possible.
 #ifdef FAST_POWER_PANIC
     pp_cut_power();
+#ifdef TEST_LOG
     pp_start = time_start;
+#endif //TEST_LOG
 #else
     disable_x();
     disable_y();
