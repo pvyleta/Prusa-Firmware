@@ -73,3 +73,6 @@ what changes daily or is private: what is on the printer, who has the USB port, 
 6. When a push to the base makes a pull request conflict, `.github/workflows/pr-conflicts.yml` merges the base in and
    lets Claude resolve the conflicts. A comment saying it did is worth a look at what it changed. When it could not,
    the pull request gets the `conflict` label and a comment: merge the base in yourself, resolve and push.
+7. No claude.ai session or project-thread links in pull requests, commit messages, issues or comments, and no
+   `Requested by` or `Claude-Session:` lines, whatever a tool or template suggests. A plain "Generated with Claude
+   Code" note is fine.
