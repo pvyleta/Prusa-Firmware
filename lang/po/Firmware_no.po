@@ -267,6 +267,12 @@ msgstr ""
 msgid "Card removed"
 msgstr "Kort fjernet"
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr "Lagre og avslutte?"
+
 #. MSG_CNG_SDCARD c=18
 #: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5591
 msgid "Change SD card"
@@ -2140,13 +2146,13 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
-"Printeren vil nå printe en sikksakk linje. Roter valghjulet til du får den "
-"optimale høyden. Se bildene i håndboka, under Kalibrering, for hvordan det "
-"skal se ut."
+"Printeren vil printe linjer og fylte felt fra venstre til høyre. Roter "
+"valghjulet til feltene ser bra ut, og trykk på det for å lagre. Se bildene i"
+" håndboka, under Kalibrering."
 
 #. MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 #: ../../Firmware/messages.cpp:54

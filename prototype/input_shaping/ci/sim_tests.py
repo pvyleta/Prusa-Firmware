@@ -73,6 +73,8 @@ and checks what can be checked without a printer:
     (within PACAP_SAME) on the daily build, where the shaped stepper's smoothed pressure advance needs no E jerk cap;
     on stock, and on the daily build with M572 W0 (no smoothing), the cap of linear advance (max E jerk / (K e/D))
     makes them at least PACAP_STOCK slower;
+  - first layer calibration: pressing the knob saves the height and ends the pattern; without it the pattern reaches
+    the right edge of the bed, and the question waits with the heaters off;
   - PID autotune (M303 E0) from a hot nozzle cools it first and does not trip its THERMAL RUNAWAY rise check;
   - M85 (inactivity shutdown, issue 247) longer than the motor timeout M84 S: the motors go off at the motor timeout,
     and the printer is still killed after the M85 time;
@@ -266,6 +268,9 @@ RUNS = {
     'daily_reprint': ('daily', 'sd_reprint', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
+    'daily_lay1press': ('daily', 'lay1cal_press.txt', []),
+    'stock_lay1press': ('stock', 'lay1cal_press.txt', []),
+    'daily_lay1end': ('daily', 'lay1cal_end.txt', []),
     # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
     'stock_nozzle': ('stock', 'nozzle_dia.txt', []),
     'daily_nozzle': ('daily', 'nozzle_dia.txt', []),
@@ -373,7 +378,7 @@ for b in ('stock', 'harm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -2024,6 +2029,30 @@ def main():
         t = log('daily_calib')
         check('gcode', 'M957: menu replaced by "Please wait" while homing', 'Script FINISHED' in t and 'TIMED OUT' not in t,
               'script %s' % ('timed out waiting for the screen' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
+
+    # First layer calibration: one press of the knob saves the height and stops the pattern at once (here in the last
+    # stripe of the first group, with the first lines of the patch already planned); without it the pattern goes on to
+    # the right edge of the bed and the question waits, with the heaters off
+    for n, xmax in (('daily_lay1press', 29), ('stock_lay1press', 29), ('daily_lay1end', 245)):
+        if n not in done: continue
+        t = log(n)
+        stored = re.search(r'000d50  ([0-9a-f]{2}) ([0-9a-f]{2})', t); status = re.search(r'000ca6  1f(?![\s\S]*000ca6)', t)
+        z = int(stored.group(2) + stored.group(1), 16) - 65536 if stored else 0
+        check('gcode', '%s: height saved, heaters off' % n, -5 <= z <= -3 and bool(status) and '/0.0 B:' in t.split('ok T:')[-1]
+              and '/0.0 T0' in t.split('ok T:')[-1], 'Live Z %d steps for 5 turned' % z)
+        # where E pushes filament, in bed coordinates: the head is parked at X10 Y180 at the end
+        r = vcd(n); te = r['E'][0][r['E'][1] == np.sign(r['E'][1].sum())]
+        pos = {a: (V.position(r, a, te) - r[a][1].sum()) / V.SPM[a] * sign + park for a, park, sign in (('X', 10, -1), ('Y', 180, 1))}
+        pat = pos['X'] > 7                                  # without the purge line along the left edge
+        x, y = pos['X'][pat], pos['Y'][pat]
+        got = (x.min(), x.max(), y.min(), y.max())
+        if n.endswith('press'):
+            # the last stripe goes from Y 85.3 to 22.3; a jump of the E position would push filament out fast
+            gap = r['X'][0][r['X'][0] > te[-1]][0] - te[-1]
+            check('gcode', '%s: the press stops the pattern at once' % n, y[-1] > 40 and gap < 1 and te[-1] - te[-50] > 0.2,
+                  'at X %.1f Y %.1f mm, parking %.2f s later, last 50 E steps in %.2f s' % (x[-1], y[-1], gap, te[-1] - te[-50]))
+        check('gcode', '%s: pattern on the bed' % n, max(abs(a - b) for a, b in zip(got, (7, xmax, 10.2, 85.3))) < 0.5,
+              'X %.1f to %.1f, Y %.1f to %.1f mm' % got)
 
     # The nozzle diameters of the menu, 0.2 and 0.3 mm too (issue 176)
     for n in ('stock_nozzle', 'daily_nozzle'):

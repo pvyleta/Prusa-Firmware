@@ -269,6 +269,12 @@ msgstr ""
 msgid "Card removed"
 msgstr "Card scos"
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr "Salvați și gata?"
+
 #. MSG_CNG_SDCARD c=18
 #: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5591
 msgid "Change SD card"
@@ -2159,12 +2165,13 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
-"Imprimanta va printa o linie zig-zag. Rotiți butonul până când ajungeți la "
-"înălțimea optimă. Folosiți pozele din handbook (capitolul Calibration)."
+"Imprimanta va printa linii și zone pline de la stânga la dreapta. Rotiți "
+"butonul până când zonele arată bine, apoi apăsați-l pentru a salva. Folosiți"
+" pozele din handbook (Calibration)."
 
 #. MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 #: ../../Firmware/messages.cpp:54

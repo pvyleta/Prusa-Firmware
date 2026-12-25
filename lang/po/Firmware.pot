@@ -306,6 +306,12 @@ msgstr ""
 msgid "Card removed"
 msgstr ""
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr ""
+
 #. MSG_BED_CARRIAGE c=12
 #: ../../Firmware/messages.cpp:366
 msgid "Carriage"
@@ -2300,9 +2306,9 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
 
 #. MSG_MISSING_FILAMENT c=20 r=3

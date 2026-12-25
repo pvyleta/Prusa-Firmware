@@ -266,6 +266,12 @@ msgstr "Nelze provést akci, filament je zaveden. Nejprve jej vyjměte."
 msgid "Card removed"
 msgstr "Karta vyjmuta"
 
+#. MSG_SAVE_LIVE_Z c=19
+#: ../../Firmware/messages.cpp:23 ../../Firmware/ultralcd.cpp:882
+#: ../../Firmware/ultralcd.cpp:2908
+msgid "Save and finish?"
+msgstr "Uložit a ukončit?"
+
 #. MSG_CNG_SDCARD c=18
 #: ../../Firmware/messages.cpp:387 ../../Firmware/ultralcd.cpp:5591
 msgid "Change SD card"
@@ -2134,12 +2140,13 @@ msgstr ""
 #. MSG_WIZARD_V2_CAL_2 c=20 r=12
 #: ../../Firmware/messages.cpp:311
 msgid ""
-"The printer will start printing a zig-zag line. Rotate the knob until you "
-"reach the optimal height. Check the pictures in the handbook (Calibration "
-"chapter)."
+"The printer will print lines and solid patches from left to right. Rotate "
+"the knob until the patches look right, then press it to save. Check the "
+"pictures in the handbook (Calibration chapter)."
 msgstr ""
-"Tiskárna začne tisknout lomenou caru. Otáčením tlačítka nastavte optimální "
-"výšku. Postupujte podle obrázku v handbooku (kapitola Kalibrace)."
+"Tiskárna bude zleva doprava tisknout čáry a plné plošky. Otáčejte tlačítkem,"
+" dokud plošky nevypadají dobře, pak stiskem uložte. Porovnejte s obrázky v "
+"handbooku (kapitola Kalibrace)."
 
 #. MSG_FOLLOW_Z_CALIBRATION_FLOW c=20 r=8
 #: ../../Firmware/messages.cpp:54

@@ -72,7 +72,6 @@ int8_t SilentModeMenu = SILENT_MODE_OFF;
 
 LcdCommands lcd_commands_type = LcdCommands::Idle;
 static uint8_t lcd_commands_step = 0;
-static bool extraPurgeNeeded = false; ///< lcd_commands - detect if extra purge after MMU-toolchange is necessary or not
 
 CustomMsg custom_message_type = CustomMsg::Status;
 uint8_t custom_message_state = 0;
@@ -90,7 +89,9 @@ BG_LEND static char lcd_status_message[LCD_WIDTH + 1];
 
 /* !Configuration settings */
 
-static uint8_t lay1cal_filament = 0;
+static uint8_t lay1cal_filament = 0; ///< filament to use (MMU); from its load on, whether an extra purge is needed
+static constexpr uint8_t LAY1CAL_STEP_PATTERN = 3; ///< lcd_commands_step of the last part of the pattern, 2 ends the print
+BG_LEND static int16_t live_z; ///< Live adjust Z in steps while its screen is open, and through a first layer calibration
 
 static const char STR_SEPARATOR[] PROGMEM = "--------------------";
 static_assert(sizeof(STR_SEPARATOR) == LCD_WIDTH + 1, "separator length must be updated to match screen width");
@@ -242,6 +243,9 @@ static void lcd_cutter_enabled();
  static void lcd_sort_type_set();
 #endif
 static void lcd_babystep_z();
+static void live_z_load();
+static bool live_z_is_saved();
+static void live_z_save();
 
 static void lcd_sdcard_menu();
 static void lcd_sheet_menu();
@@ -836,45 +840,32 @@ void lcd_commands()
 
 	if (lcd_commands_type == LcdCommands::Layer1Cal)
 	{
-		const uint16_t nozzle_dia = eeprom_read_word((uint16_t*)EEPROM_NOZZLE_DIAMETER_uM);
-		const float extrusion_width = (nozzle_dia + 20)/1000.0f;
-		const float layer_height = 0.2f;
-
-        if (!blocks_queued() && cmd_buffer_empty() && !saved_printing)
+        // The pattern goes on before the last moves are done, so that the nozzle does not stop in between.
+        // Its end waits for them, so that a press of the knob can still stop them.
+        if (moves_planned() <= (lcd_commands_step == LAY1CAL_STEP_PATTERN ? 0 : 3) && cmd_buffer_empty() && !saved_printing)
         {
             if (lcd_commands_step == 0)
-                lcd_commands_step = 12;
+                lcd_commands_step = LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS + 2;
             else
                 lcd_commands_step--;
 
             switch(lcd_commands_step)
             {
-            case 12:
+            case LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS + 2:
                 lay1cal_wait_preheat();
                 break;
-            case 11:
-                extraPurgeNeeded = lay1cal_load_filament(lay1cal_filament);
+            case LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS + 1:
+                lay1cal_filament = lay1cal_load_filament(lay1cal_filament);
                 break;
-            case 10:
+            case LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS:
                 lcd_clear();
                 menu_depth = 0;
+                live_z_load();
                 menu_submenu(lcd_babystep_z, true);
-                lay1cal_intro_line(extraPurgeNeeded, layer_height, extrusion_width);
+                lay1cal_intro_line(lay1cal_filament);
                 break;
-            case 9:
-                lay1cal_before_meander();
-                break;
-            case 8:
-                lay1cal_meander_start(layer_height, extrusion_width);
-                break;
-            case 7:
-                lay1cal_meander(layer_height, extrusion_width);
-                break;
-            case 6:
-            case 5:
-            case 4:
-            case 3:
-                lay1cal_square(layer_height, extrusion_width);
+            default:
+                lay1cal_pattern(LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS - 1 - lcd_commands_step);
                 break;
             case 2:
                 lay1cal_finish();
@@ -884,6 +875,14 @@ void lcd_commands()
                 lcd_commands_step = 0;
                 lcd_commands_type = LcdCommands::Idle;
                 SetPrinterState(PrinterState::Idle);
+                lcd_return_to_status();
+                if (!live_z_is_saved())
+                {
+                    // The pattern ended before the knob was pressed. The heaters are off.
+                    lcd_show_fullscreen_message_and_wait_P(_T(MSG_SAVE_LIVE_Z));
+                    live_z_save();
+                    lcd_update_enable(true);
+                }
                 if (eeprom_read_byte((uint8_t*)EEPROM_WIZARD_ACTIVE))
                     lcd_wizard(WizState::RepeatLay1Cal);
                 break;
@@ -2831,61 +2830,67 @@ void lcd_custom_steppers()
 }
 #endif // TMC2130
 
+static uint16_t* live_z_eeprom()
+{
+	return reinterpret_cast<uint16_t *>(&(EEPROM_Sheets_base->s[eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet))].z_offset));
+}
+
+//! @brief Set live_z to the stored value of the active sheet, 0 when it is not calibrated (as babystep_load())
+static void live_z_load()
+{
+	check_babystep();
+	live_z = 0;
+	if (eeprom_is_sheet_initialized(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))
+	    && calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
+		live_z = eeprom_read_word(live_z_eeprom());
+}
+
+static bool live_z_is_saved()
+{
+	return calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST) && (int16_t)eeprom_read_word(live_z_eeprom()) == live_z;
+}
+
+static void live_z_save()
+{
+	uint8_t active_sheet=eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet));
+	eeprom_update_word_notify(live_z_eeprom(), live_z);
+
+	// NOTE: bed_temp and pinda_temp are not currently read/used anywhere.
+	eeprom_update_byte_notify(&(EEPROM_Sheets_base->s[active_sheet].bed_temp),target_temperature_bed);
+#ifdef PINDA_THERMISTOR
+	eeprom_update_byte_notify(&(EEPROM_Sheets_base->s[active_sheet].pinda_temp),current_temperature_pinda);
+#endif //PINDA_THERMISTOR
+	calibration_status_set(CALIBRATION_STATUS_LIVE_ADJUST);
+}
+
 /**
- * @brief Adjust first layer offset from bed if axis is Z_AXIS
+ * @brief Adjust first layer offset from bed
  *
  * If menu is left (button pushed or timed out), value is stored to EEPROM and
- * if the axis is Z_AXIS, CALIBRATION_STATUS_CALIBRATED is also stored.
- * Purpose of this function for other axis then Z is unknown.
- *
- * @param axis AxisEnum X_AXIS Y_AXIS Z_AXIS
- * other value leads to storing Z_AXIS
- * @param msg text to be displayed
+ * CALIBRATION_STATUS_LIVE_ADJUST is set. During the first layer calibration the
+ * button also stops the pattern at once, and only the button stores the value.
  */
 static void lcd_babystep_z()
 {
-	typedef struct
-	{
-		int8_t status;
-		int16_t babystepMemZ;
-		float babystepMemMMZ;
-	} _menu_data_t;
-	static_assert(sizeof(menu_data)>= sizeof(_menu_data_t),"_menu_data_t doesn't fit into menu_data");
-	_menu_data_t* _md = (_menu_data_t*)&(menu_data[0]);
-	if (_md->status == 0)
+	// Before the pattern (the MMU loads filament) this is the usual screen
+	const bool lay1cal = lcd_commands_type == LcdCommands::Layer1Cal && lcd_commands_step <= LAY1CAL_STEP_PATTERN + LAY1CAL_STEPS;
+	if (menu_data[0] == 0)
 	{
 		// Menu was entered.
 		// Initialize its status.
-		_md->status = 1;
-		check_babystep();
-
-		if(!eeprom_is_sheet_initialized(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))){
-			_md->babystepMemZ = 0;
-		}
-		else{
-			_md->babystepMemZ = eeprom_read_word(reinterpret_cast<uint16_t *>(&(EEPROM_Sheets_base->
-					s[(eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet)))].z_offset)));
-		}
-
-		// same logic as in babystep_load
-	    if (!calibration_status_get(CALIBRATION_STATUS_LIVE_ADJUST))
-			_md->babystepMemZ = 0;
-
-		_md->babystepMemMMZ = _md->babystepMemZ/cs.axis_steps_per_mm[Z_AXIS];
+		menu_data[0] = 1;
+		if (!lay1cal) live_z_load();
 		lcd_draw_update = 1;
-		//SERIAL_ECHO("Z baby step: ");
-		//SERIAL_ECHO(_md->babystepMem[2]);
 	}
 
 	if (lcd_encoder != 0)
 	{
-		_md->babystepMemZ += lcd_encoder;
+		live_z += lcd_encoder;
 
-        if (_md->babystepMemZ < Z_BABYSTEP_MIN) _md->babystepMemZ = Z_BABYSTEP_MIN; //-3999 -> -9.99 mm
-        else if (_md->babystepMemZ > Z_BABYSTEP_MAX) _md->babystepMemZ = Z_BABYSTEP_MAX; //0
+        if (live_z < Z_BABYSTEP_MIN) live_z = Z_BABYSTEP_MIN; //-3999 -> -9.99 mm
+        else if (live_z > Z_BABYSTEP_MAX) live_z = Z_BABYSTEP_MAX; //0
         else babystepsTodoZadd(lcd_encoder);
 
-		_md->babystepMemMMZ = _md->babystepMemZ/cs.axis_steps_per_mm[Z_AXIS];
 		_delay(50);
 		lcd_encoder = 0;
 		lcd_draw_update = 1;
@@ -2897,20 +2902,26 @@ static void lcd_babystep_z()
 	    lcd_home();
 	    lcd_print(buffer.c);
 	    lcd_set_cursor(0, 1);
-		menu_draw_float13(_T(MSG_BABYSTEPPING_Z), _md->babystepMemMMZ);
+		menu_draw_float13(_T(MSG_BABYSTEPPING_Z), live_z/cs.axis_steps_per_mm[Z_AXIS]);
+		if (lay1cal)
+		{
+			lcd_putc_at(0, 3, '>');
+			lcd_puts_P(_T(MSG_SAVE_LIVE_Z));
+		}
 	}
-	if (LCD_CLICKED || menu_leaving)
+	// Only update the EEPROM when leaving the menu. When the pattern ends, lcd_commands() waits for the button.
+	if (LCD_CLICKED || (menu_leaving && !lay1cal))
 	{
-		// Only update the EEPROM when leaving the menu.
-          uint8_t active_sheet=eeprom_read_byte(&(EEPROM_Sheets_base->active_sheet));
-		eeprom_update_word_notify(reinterpret_cast<uint16_t *>(&(EEPROM_Sheets_base->s[active_sheet].z_offset)),_md->babystepMemZ);
-
-        // NOTE: bed_temp and pinda_temp are not currently read/used anywhere.
-		eeprom_update_byte_notify(&(EEPROM_Sheets_base->s[active_sheet].bed_temp),target_temperature_bed);
-#ifdef PINDA_THERMISTOR
-		eeprom_update_byte_notify(&(EEPROM_Sheets_base->s[active_sheet].pinda_temp),current_temperature_pinda);
-#endif //PINDA_THERMISTOR
-		calibration_status_set(CALIBRATION_STATUS_LIVE_ADJUST);
+		live_z_save();
+		if (lay1cal && lcd_commands_step >= LAY1CAL_STEP_PATTERN)
+		{
+			lcd_commands_step = LAY1CAL_STEP_PATTERN;
+			if (!saved_printing) // after a crash the queue holds the recovery: the part being printed is finished then
+			{
+				planner_abort_hard();
+				cmdqueue_reset();
+			}
+		}
 	}
 	menu_back_if_clicked();
 }

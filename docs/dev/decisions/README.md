@@ -71,3 +71,4 @@ decision as noted there.
 | [33](0033-a-power-panic-cuts-the-power-use-then-saves-to-the.md) | A power panic cuts the power use, then saves to the external flash, then lifts | Accepted | 2026-12-25 |
 | [34](0034-test-only-serial-messages-stay-out-of-the-daily.md) | Test-only serial messages stay out of the daily build | Accepted | 2026-12-25 |
 | [35](0035-the-printer-is-not-backed-up-before-flashing.md) | The printer is not backed up before flashing | Accepted | 2026-12-25 |
+| [36](0036-first-layer-calibration-prints-stripes-and-patches.md) | First layer calibration prints stripes and patches from left to right, and the knob ends it | Accepted | 2026-12-25 |
