@@ -21,7 +21,7 @@ Files:
   SD write (also M28) failed in the simulator. Needed for any write test.
 - `mk404-prof.patch`: (on top of the CI patches) cycle profile by GPIOR0 tag, printed as `PROF tag cycles`
   at exit; `bgcode_sd.cpp` tags decoder / input / temp writes / back-reference reads / output / keepalive.
-  Use a build without FTS_EVENT (its interrupts use GPIOR0).
+  Use a build without FTS_STEPPER (its interrupts use GPIOR0).
 
 MK404 notes: its default SD image has 512 B clusters, which makes every write a FAT update; use a FAT16
 image with 32 KB clusters like a real card (`mformat -i img -c 64 -T 524288 -h 32 -s 32 ::`).

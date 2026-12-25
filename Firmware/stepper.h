@@ -24,38 +24,28 @@
 #include "planner.h"
 
 #ifdef FTS_STEPPER
-// Time-sliced stepper with input shaping (fts_core.h). Print moves run on it, homing and
-// probing stay on the stock interrupt (with the build option FTS_HOMING they run on it too, and the
-// stock interrupt is not built). Timer1 then has two users, so enabling and disabling
-// "the stepper interrupt" depends on which of them is active.
+// Time-sliced stepper with input shaping (fts_core.h). Every move runs on it, homing and probing
+// too; the stock stepper interrupt is not built. It uses all three compare interrupts of Timer1.
 void st_isr_enable();
 void st_isr_disable();
 #define ENABLE_STEPPER_DRIVER_INTERRUPT()  st_isr_enable()
 #define DISABLE_STEPPER_DRIVER_INTERRUPT() st_isr_disable()
 
-// Planner: may the block that is being planned right now run on the time-sliced path?
-#ifdef FTS_HOMING
-// (xy: it moves X or Y)
-bool st_fts_block_allowed(bool xy);
-// ... and without delay and shaper on any axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock
-// interrupt ran before: planned while homing, probing or with an end stop checked.
+// Planner: does the block that is being planned right now run without delay and shaper on any
+// axis (BLOCK_FLAG_FTS_DIRECT)? The blocks that the stock interrupt ran before: planned while
+// homing, probing or with an end stop checked.
 bool st_fts_block_direct();
 // homeaxis() is running (returns the previous state): its blocks are direct whoever called it.
 bool st_fts_set_homing(bool on);
 // A block has been planned: if the motors stand still, it is taken now and not at the next 1 ms tick.
 void st_fts_kick();
-#else
-bool st_fts_block_allowed();
-#endif
 // G80: the next planned block is a travel between two probe points and may run on the
 // time-sliced path although bed levelling is in progress.
 void st_fts_set_mbl_travel(bool on);
 // True while steps are still on their way to the motors although the planner is empty.
 bool st_fts_busy();
-#ifdef FTS_EVENT
 // M960: counts since the last report (X / Y steps over 20 us late, time line shifts, ...), then cleared
 void st_fts_ev_report();
-#endif
 // For the power panic handler, which runs from INT4 and may have interrupted the producer:
 // that producer never resumes, so let the next tick start a new one.
 void st_fts_after_isr_abort();

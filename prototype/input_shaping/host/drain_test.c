@@ -1,4 +1,4 @@
-// Host test of the wait at the end of a move with FTS_HOMING: fts_busy() counts a delay line up to the
+// Host test of the wait at the end of a move: fts_busy() counts a delay line up to the
 // longest tap in use, not in full, so motion that every tap has read stays in the line. It must never
 // come out again:
 // - each move ends on the exact step and is over within the longest tap, not after FTS_HIST ticks;
@@ -12,13 +12,18 @@
 #include "fts_shapers.h"
 
 static long pos[4], want[4];
-static int8_t dirs[4];
 static fts_block_t blk;
 static int waiting, fail, pend_at_start; // a live change still waited after the first ticks of a move
 const fts_block_t *fts_hook_next_block(void) { if (!waiting) return 0; waiting = 0; return &blk; }
 void fts_hook_block_done(void) {}
-void fts_hook_set_dir(uint8_t axis, uint8_t negative) { dirs[axis] = negative ? -1 : 1; }
-void fts_hook_step(uint8_t axis) { pos[axis] += dirs[axis]; }
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
+// One tick of the motors: the steps the tick boundary plans (fts_event_boundary) are counted at once.
+static void ev_tick_steps(void)
+{
+    fts_ev_out_t o;
+    if (fts_event_boundary(&o)) return;
+    for (uint8_t a = 0; a < 4; ++a) pos[a] += ((o.dir >> a) & 1) ? -(long)o.n[a] : (long)o.n[a];
+}
 
 // A move of one axis at a constant rate; returns the ticks from the end of the block to rest.
 static int move(uint8_t axis, uint32_t steps, uint32_t rate, uint8_t pa)
@@ -35,8 +40,7 @@ static int move(uint8_t axis, uint32_t steps, uint32_t rate, uint8_t pa)
         while (fts_produce()) {}
         if (!i) pend_at_start = swap_any;
         if (!gen_busy) ++tail;
-        fts_tick_boundary();
-        while (!fts_dda_event()) {}
+        ev_tick_steps();
     }
     return tail;
 }
@@ -46,7 +50,7 @@ static void init(uint8_t ty, float fy)
     fts_taps_t t[FTS_NUM_AXIS];
     fts_init();
     memset(pos, 0, sizeof(pos)); memset(want, 0, sizeof(want));
-    for (int a = 0; a < 4; ++a) { dirs[a] = 1; fts_position[a] = fts_gen_position[a] = 0; }
+    for (int a = 0; a < 4; ++a) { fts_position[a] = fts_gen_position[a] = 0; }
     fts_compute_taps(2, 57, ty, fy, 0.1f, t);
     fts_set_taps(t);
 }

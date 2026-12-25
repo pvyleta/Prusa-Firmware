@@ -1,6 +1,15 @@
 # Input shaping for the 8-bit MK3S: fixed-time-slice stepper prototype
 
-This directory is a self-contained prototype. It does not change the firmware build.
+This directory holds the design notes, the stand-alone harnesses and the simulator tests of the
+stepper behind the build option `FTS_STEPPER`.
+
+**State since issue 201 (December 2026):** `FTS_STEPPER` is one stepper. Every X / Y step is made
+at its exact time by its own timer interrupt ("event-driven stepping", once the option
+`FTS_EVENT`), and every move runs on it: printing, homing, probing, calibration and the moves of a
+power panic (once the option `FTS_HOMING`). Such a build has no stock stepper interrupt. Removed
+with that: the first step stage, a 16 kHz fixed-rate DDA, its refinement `FTS_FINE`, and the
+hand-over between the two steppers. The numbers below that were measured on the grid or with the
+hand-over are kept as the record of how the design got here, and say so.
 
 ## The idea
 
@@ -24,10 +33,11 @@ This prototype turns the stepper around into three small stages:
    sum that cannot be handed on yet is kept for the next millisecond, so the output contains
    exactly the same number of steps as the input. X and Y get their own shaper; Z and E get a
    plain delay equal to the shapers' centre, so all four axes stay in step.
-3. **Step interrupt** (16 kHz while moving, 1 kHz while idle): a tiny fixed-rate DDA that
-   spreads the shaped step count of the current millisecond evenly over 16 slots. It carries
-   the sub-step phase across milliseconds and through direction changes, so it never gains
-   or loses a step.
+3. **Steps** (once per millisecond, then one interrupt per step): the shaped step count of the
+   millisecond is spread evenly over it, each step at its exact time (see "Event-driven
+   stepping" below; the first version used a fixed-rate DDA with 16 slots per millisecond).
+   The sub-step phase is carried across milliseconds and through direction changes, so no step
+   is gained or lost.
 
 Because the shaper works on step counts per millisecond and not on individual steps, its cost
 does not depend on the step rate, and a stronger shaper only costs a few more taps:
@@ -42,15 +52,18 @@ does not depend on the step rate, and a stronger shaper only costs a few more ta
 ## Files
 
 - `../../Firmware/fts_core.[ch]`: the core (generator, delay lines and taps, segment queue,
-  DDA). Plain C, the same source is used on the host, in the AVR harness and in the firmware.
+  the step times of a tick). Plain C, the same source is used on the host, in the AVR harness and in the firmware.
 - `../../Firmware/fts_shapers.[ch]`: shaper definitions (same pulse definitions as Klipper)
   to integer taps.
 - `host/`: block generator that mimics `planner.cpp`, host harness, analysis scripts.
-- `avr/main.c`: ATmega2560 harness with the Timer1 wiring the firmware would use.
+- `../../Firmware/fts_event_avr.h`: the step interrupts, used as they are by the firmware and by the
+  AVR harness.
+- `avr/main.c`: ATmega2560 harness with the firmware's Timer1 wiring.
 - `avr/simrun.c`: simavr runner. Logs every step edge and times the interrupts exactly.
 - `mk404/`: tests of the whole firmware in the MK404 printer simulator (see below).
-- `avr/stock_ref/`: harness around the *unmodified stock stepper interrupt*, cut out of
-  `Firmware/stepper.cpp` at build time, as the reference for CPU load and for the path.
+- `avr/stock_ref/`: harness around the stock stepper interrupt, cut out of
+  `Firmware/stepper.cpp` by line numbers, once the reference for CPU load and for the path. The
+  line numbers no longer match the file: it does not build at present.
 
 ## Running it
 
@@ -60,14 +73,13 @@ Needs `gcc`, `python3` with numpy and scipy, `avr-gcc`, `libsimavr-dev` and `lib
 make                 # host harnesses for the test paths ring, ringxy, square, circle, fast
 make report          # shaper quality tables
 ./run_avr.sh circle 2 57 2 40.4     # AVR run: MZV on X at 57 Hz and on Y at 40.4 Hz
-make out/stock_circle.elf && ./out/simrun out/stock_circle.elf out/stock_circle.csv
 ./out/sim_circle 2 57 2 40.4 out/circle_host.csv
-python3 host/compare_traces.py out/circle_host.csv out/avr_circle.csv
+python3 host/compare_fine.py out/circle_host.csv out/avr_circle.csv 8
 ```
 
 Shaper numbers: 0 none, 1 ZV, 2 MZV, 3 ZVD, 4 EI, 5 2HUMP_EI, 6 3HUMP_EI.
 
-## Results (ATmega2560 at 16 MHz in simavr, avr-gcc 7.3 -Os -flto)
+## Results of the first version, with the 16 kHz DDA (ATmega2560 at 16 MHz in simavr, avr-gcc 7.3 -Os -flto)
 
 CPU time taken by the stepper, interrupt entry to return:
 
@@ -101,15 +113,13 @@ Correctness:
 
 ## In the firmware (build option `FTS_STEPPER`)
 
-`cmake -DFTS_STEPPER=ON` builds the firmware with both steppers. The default is OFF: that
-build has the same size and the same functions as before (only the link order changes).
+`cmake -DFTS_STEPPER=ON` builds the firmware with this stepper in place of the stock one. The
+default is OFF: that build is the stock stepper, with the same code as before.
 
-- Blocks planned while the endstops are off (print moves) are flagged `BLOCK_FLAG_FTS` and run
-  on the time-sliced path. Homing, bed levelling and calibration stay on the stock interrupt
-  (unless built with `FTS_HOMING`, see below).
-- Timer1 is shared: `TIMER1_COMPA` is the stock interrupt, `TIMER1_COMPC` the 16 kHz step
-  interrupt of the new path and `TIMER1_COMPB` its tick boundary and producer. The two paths
-  hand over only when the motors stand still (the pipeline has to run empty first).
+- Every block runs on the time-sliced path. Blocks planned while homing or probing are flagged
+  `BLOCK_FLAG_FTS_DIRECT` and run unshaped and undelayed (see "Homing and probing" below).
+- Timer1 runs free: `TIMER1_COMPA` steps X, `TIMER1_COMPC` steps Y, `TIMER1_COMPB` is the tick
+  boundary with the Z and E steps and the producer.
 - `st_synchronize()` also waits for the pipeline. `quickStop()` drops what is in the pipeline;
   `count_position` stays exact.
 - `M960 [S0|1] [T<type>] [X<Hz>] [Y<Hz>]` sets the shaper (types 0 none, 1 ZV, 2 MZV, 3 ZVD,
@@ -127,8 +137,8 @@ build has the same size and the same functions as before (only the link order ch
   advance is exactly zero again once E stops: net E steps do not change, whatever K was on the
   way. A change of K takes effect when the next block starts, without a stop; the advance moves
   at most 20 steps per ms (what that holds back keeps the
-  pipeline busy until it has come out and passed the segment queue, so `st_synchronize()` and the switch
-  to the stock interrupt wait for it; before #78 the last up to 8 ticks of it could be dropped at a large K). K is capped at 1 s (stock accepts up to 10). Measured: host model
+  pipeline busy until it has come out and passed the segment queue, so `st_synchronize()`
+  waits for it; before #78 the last up to 8 ticks of it could be dropped at a large K). K is capped at 1 s (stock accepts up to 10). Measured: host model
   and simavr exact on every path; lead within 2.75 steps of K x averaged speed (K 0.05); in
   MK404 (print test, K 0.05, MZV) same net E as stock, lead 35 steps against 33 for stock LA
   1.5. Cost: +1.2 KB flash, +96 B RAM (E keeps a 64-tick delay line for the window); the producer takes about 20 us more per ms while it
@@ -203,7 +213,7 @@ from before that, which added 64 B to the static RAM.) `M960` rounds the tap wei
 
 Taps and step traces are identical: `fts_compute_taps` gives the same taps for 7,497 shaper
 configurations (all types, 5 to 500 Hz), and the host model gives identical step traces on all
-5 paths for all shapers, also with FTS_FINE and FTS_HARMONICS. Flash +520 B, producer +1.5 to
+5 paths for all shapers, also with FTS_HARMONICS. Flash +520 B, producer +1.5 to
 1.8 us per tick in the simavr harness (about 1 %).
 
 avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2.26 and avr-libc 2.0.0):
@@ -218,41 +228,14 @@ avr-gcc 15.3 (built from the gcc-15 branch against the distribution's binutils 2
   the step interrupt is unchanged,
 - step traces of `print.gcode` and `home_between.gcode` in MK404 are identical to the 7.3 builds.
 
-## Exact step times (build option `FTS_FINE`, experimental)
+## Exact step times on the grid (`FTS_FINE`, removed)
 
-The DDA works on a 62.5 us grid, so each step is rounded to it. With the tone cancelling of
-`FTS_HARMONICS` (M594) that rounding mixes with the step shifts and makes new tones at low
-speed (438 Hz at 30 mm/s in MK404, 440 Hz on the printer). `-DFTS_FINE=ON` (with
-`FTS_STEPPER`) makes X and Y steps at their exact time instead:
-
-- Timer1 runs free. The DDA event (compare C, every 125 counts) runs one slot ahead and works
-  out where inside the next slot the phase crosses a step: (top - cnt) * 125 / mag with two
-  multiplies and a 256-byte table, error at most 0.88 us (`host/fine_test.c`).
-- It queues the step in an 8-entry queue; compare A (assembler, `Firmware/fts_fine_avr.h`)
-  toggles the step pin and sets the direction pin at that time. In the firmware the vector is
-  shared with the stock stepper interrupt through a jump on `fts_mode`.
-- At 8 kHz and above (mag >= 2048, `FTS_FINE_FAST`) X and Y step on the grid again: one
-  interrupt per step costs too much there (both axes timed up to 16 kHz: a 220 mm/s diagonal
-  took 93 % of the CPU with MZV), and the rounding is a smaller share of the step period.
-- Z and E still step in the DDA event.
-- The DDA event and the tick boundary run with interrupts on (the timed steps must not wait
-  for them). The DDA event masks its own compare meanwhile: after a resync its compare can
-  match again while it runs, and a nested DDA event corrupts the step counts. The temperature manager (about 1.4 ms of CPU every 0.27 s) and the soft PWM also
-  re-enable interrupts, so they are masked during those two; otherwise they hold up the DDA.
-- The segment queue is 8 ticks deep with the option (4 without): with the higher interrupt
-  load the producer can otherwise run dry while the temperature manager preempts it.
-
-Cost (avr-gcc 7.3, MK3S English): +2,340 B flash and +139 B RAM against `FTS_STEPPER` alone.
-CPU in the simavr harness with MZV, worst 10 ms (plain FTS in brackets, roughly): ring 50 % (28),
-circle 72 % (43), fast 63 % (31), diagonal at 220 mm/s with extrusion 67 % (36), fast circle
-(200 mm/s, r 30 mm) 72 % (43). The DDA event takes 20-28 us instead of 8-10 us, mostly saving
-and restoring registers; the timed step interrupt about 7-8 us. The tick boundary has
-interrupts off for only 5.7 us. Next lever: 125 us slots (the DDA event at 8 kHz), which needs
-every step of a slot timed.
-
-Timing in the harness: same steps and directions as the host model, about 1.1 us rms from the
-exact time, at most 7.4 us. In MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.gcode`,
-`mk404/tone.py`, 1/1000 step):
+The DDA worked on a 62.5 us grid, so each step was rounded to it. With the tone cancelling of
+`FTS_HARMONICS` (M594) that rounding mixed with the step shifts and made new tones at low
+speed (438 Hz at 30 mm/s in MK404, 440 Hz on the printer). `FTS_FINE` timed X and Y steps
+below 8 kHz inside their slot. It cost more CPU than event-driven stepping (circle 72 % against
+37 % in the worst 10 ms) and was never tried on the printer; it was removed with the grid. In
+MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.gcode`, `mk404/tone.py`, 1/1000 step):
 
 | steps/s | grid, no M594 | exact, no M594 | grid, M594 C150 | exact, M594 C150 |
 |---|---|---|---|---|
@@ -260,24 +243,20 @@ exact time, at most 7.4 us. In MK404, Y at 2, 3 and 5 kHz (`mk404/tests/tone_y*.
 | 3000 | rms 53.6, 1000 Hz 55.6 | rms 4.2 | rms 54.1, 438 Hz 21.3 | rms 4.5, top tone 1.3 |
 | 5000 | rms 90.2, 1000 Hz 87.3 | rms 7.4 | rms 89.6, 375 Hz 47.0 | rms 7.6, top tone 2.6 |
 
-`ci/proto_tests.sh` step 5 checks the option in simavr (also CPU at most 80 % in the worst
-10 ms); `ci/sim_tests.py` passes all 24 checks
-with an `FTS_FINE` build (with and without `FTS_HARMONICS`). Not tried on the printer.
-
-## Event-driven stepping (build option `FTS_EVENT`, experimental)
+## Event-driven stepping (once the option `FTS_EVENT`, now what `FTS_STEPPER` is)
 
 No fixed-rate DDA at all ("interrupt to interrupt"): once per 1 ms tick, compare B turns the next
 segment into n steps per axis, the first at t1 after the tick start, then every dt (1/256 timer
 count, a reciprocal table, no division), and queues them 1 ms ahead. X steps from compare A, Y from
 compare C, each a hand-written interrupt with one step per entry (5.1 us); Z and E from compare B,
-a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness
-(`AVREXTRA=-DFTS_EVENT`). It replaces `FTS_FINE`; with `FTS_HARMONICS` it shifts every step (M594), see below.
+a few at a time. Code: `Firmware/fts_event_avr.h`, used as is by the firmware and by this harness.
+With `FTS_HARMONICS` it shifts every step (M594), see below.
 
 simavr, MZV, worst 10 ms of stepper CPU: ring 25 %, circle 37 %, fast 44 %, diag 45 %, fast circle
 48 %, 200 mm/s on X and Y with ~4 kHz E (`diagmax`) 54 %, E alone at the unload speed of 32.7 kHz
 (`eunload`) 39 %. Every X / Y step within 0.15-0.9 us rms of its exact time; up to about 10 us when
 X and Y fall due together. Step counts equal to the host model on all paths (`ci/proto_tests.sh`
-step 6).
+steps 1 and 2).
 
 What the firmware part adds (stepper.cpp):
 - A tick is counted into the position when it is planned, 1-2 ms before its steps:
@@ -288,10 +267,9 @@ What the firmware part adds (stepper.cpp):
   held off for as long as compare B is masked: let in earlier, the temperature manager (about 1.4 ms)
   made the next tick late, a pause heard as a click (issue 75). Power panic is held off during the
   tick boundary only.
-- The change back to the stock interrupt (homing, levelling) waits until the event queues are empty
-  too; `st_synchronize` waits for them.
+- `st_synchronize` waits until the event queues are empty too.
 
-Cost against `FTS_STEPPER` alone (avr-gcc 15): +4,002 B flash, +218 B RAM. MK404: all 28 checks of
+Cost against the grid stepper when it was added (avr-gcc 15): +4,002 B flash, +218 B RAM. MK404: all 28 checks of
 `ci/sim_tests.py` pass with it, pressure advance (M900 K) included (1,286 B of stack never touched).
 On the printer since 2026-12-19 (with `FTS_HARMONICS`, test build 12: stepper branch 6bf7d862, avr-gcc 15):
 motion and sound tests without filament, no print yet; see below for the sound results.
@@ -301,10 +279,10 @@ out right after, about 2.5 us apart (`-DEV_STRESS=<us>` tests this). In MK404 pr
 more than 20 us late, time line shifts (of them at a resync), ticks held back, and the latest tick
 boundary and resync. The harness checks that all of these stay 0 (`run_avr.sh` with `EV_REPORT=1`).
 
-### Tone cancelling (M594) with event stepping (`FTS_EVENT` + `FTS_HARMONICS`)
+### Tone cancelling (M594) with event stepping (`FTS_HARMONICS`)
 
 Every X / Y step at the time the ideal position crosses its cell boundary shifted by the M594
-table, the same thing the DDA does in `FTS_DDA_AXIS_HC` but without the 62.5 us grid. Per tick
+table, the same thing the grid DDA did but without the 62.5 us grid. Per tick
 (`ev_hc_axis` in `fts_core.c`): the shifts so far add up to a difference of two table values, so
 the number of steps follows from the phase with one table look-up, and the phase, the electrical
 index, the reversal and the speed band (F/S/H, one axis per tick) carry over exactly as in the DDA.
@@ -417,10 +395,12 @@ Without inlining `ev_recip_norm` it is +134 B and about 0.3 points less.
 Not possible: a compare channel of its own for E. Timers 3, 4 and 5 all drive PWM (fans, heater, beeper,
 motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 has no fourth channel.
 
-## Homing and probing on this path (build option `FTS_HOMING`, with `FTS_EVENT`; issue 201)
+## Homing and probing on this path (issue 201; first behind the option `FTS_HOMING`)
 
-Off by default. With it, blocks planned while the end stops are checked run on the time-sliced path too, so
-`G28`, `G80` and the selftest's axis moves no longer hand over to the stock interrupt. Simulator-tested only.
+Blocks planned while the end stops are checked run on the time-sliced path too:
+`G28`, `G80` and the selftest's axis moves. There is no hand-over to the stock interrupt, which is not built. Simulator-tested. On the printer (issue 201) homing, `G80`, a dry
+print, a crash and the selftest passed with the build that still had the option `FTS_HOMING` and the hand-over code; the tree without them
+has not been on the printer yet, and power panic and `M45` have not been tried on either.
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
@@ -453,7 +433,7 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   - Time: at a start from rest the temperature manager and the soft PWM are held off only while the tick is
     planned (`ev_plan_tick()`), as at every tick boundary. A producer tick with a shaper change pending takes at most 108.5 us
     (101.4 us without one), the start from rest that makes the change 229.9 us, once per change (simavr,
-    `make bench_exch`); interrupts stay on meanwhile.
+    `make bench_exc`); interrupts stay on meanwhile.
   - Cost: about 0.6 KB flash, 1 B RAM.
 - **Homing and probing moves unshaped** (`BLOCK_FLAG_FTS_DIRECT`, `fts_z_direct(3)`): a block planned while
   homing or probing (`st_fts_block_direct()`: the blocks the stock interrupt ran) moves every axis undelayed and
@@ -472,7 +452,7 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   (each move starts a few ms later, as the Z moves above). Whether the capacitors cover that has to be
   shown on the printer.
 - **No stock interrupt:** with every block on this path the stock stepper interrupt is not built
-  (`FTS_NO_STOCK` in `stepper.cpp`: the interrupt, its trapezoid and end stop code and its state), and
+  (`#ifndef FTS_STEPPER` in `stepper.cpp`: the interrupt, its trapezoid and end stop code and its state), and
   Timer1 belongs to this path from `st_init()` on. One thing goes with it: a move of X or Y with
   `enable_z_endstop()` on would not stop on the PINDA, which the X and Y step interrupts do not look at.
   Nothing on the MK3S plans such a move: the search for the calibration points of `M45` steps the motors
@@ -492,14 +472,14 @@ Off by default. With it, blocks planned while the end stops are checked run on t
   - the tick after a stop, in compare B with the motors standing: `fts_ev_flush()` with interrupts off, at
     most 62 us (the call a crash or a pause makes from `quickStop()`), then `fts_flush()` with interrupts
     on except for its own short part; both together at most 373 us.
-- **Tests** (`--dhome`, the daily build with `FTS_HOMING`, against `--daily`): all 44 touches and end positions
+- **Tests** (`--daily`, the daily build, against the stock firmware; until the stock interrupt left the FTS builds, against the same build with homing on it): all 44 touches and end positions
   of the checked homing on X and on Y at the phase and position they have on the stock interrupt; `G80` 7x7
   with the same mesh and the same X, Y and Z step counts; the stock profile print, the `M594 Z` passes with
   `G28 Z`, a crash, a power panic (in a line, in a curve of short moves, in the homing after a crash; its
-  handler at most 25 ms slower), the 300 mm/s passes as on the daily build, and three `G28` with the daily
-  build's steps in at most 0.3 s more. MK404's motor stalls at
+  handler at most 25 ms slower), the 300 mm/s passes, and three `G28` with the reference
+  build's steps in at most 0.5 s more (0.32 s measured against the stock firmware, 0.13 s against the same build while it could home on the stock interrupt). MK404's motor stalls at
   once at a stop, so this says nothing about how StallGuard behaves on the printer. Since the review of
-  issue 254 these run as well, each on both builds with the same result: a power panic 1.8 s into a mid-print
+  issue 254 these run as well, each on the daily build and on the stock firmware with the same result: a power panic 1.8 s into a mid-print
   `G28 X Y` and 7.7 s into a mid-print `G80` (the print recovers and ends where it should), the belt test of
   the menu (the selftest's axis length measurement), `G28 C` (the home phase calibration the selftest runs), a
   `G80` on a printer without its sheet (it fails, runs Z to the top, homes and levels again once the sheet is
@@ -512,13 +492,11 @@ Off by default. With it, blocks planned while the end stops are checked run on t
 call scripts in `ci/`, which also run locally:
 
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
-  in simavr (MZV, same steps in the same order as the host, no slipped ticks; CPU load table;
-  100 us pulses on the stall outputs between ticks all latched for crash detection, step 9).
-- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_FINE`, with
-  `FTS_HARMONICS`, with both (with `FW_SIZE_OPT=1` since junction deviation, issue 141), with `FTS_EVENT`, with `FTS_EVENT` + `FTS_HARMONICS` (with `FW_SIZE_OPT=1`, which it needs to fit), the daily build, the daily build with `FTS_HOMING` (`--dhome`), the daily build with `HOMING_AUTOTUNE` (`--dtune`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+  in simavr (MZV, the firmware's own step interrupts: the host model's steps at their times; CPU
+  load table; 100 us pulses on the stall outputs between ticks all latched for crash detection, step 6).
+- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_HARMONICS` (farm mode off, which it needs to fit), the daily build, the daily build with `HOMING_AUTOTUNE` (`--dtune`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
-- `ci/sim_tests.py --stock <elf> --fts <elf> [--fine <elf>] [--harm <elf>] [--fineharm <elf>]
-  [--event <elf>] [--eventharm <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
+- `ci/sim_tests.py --stock <elf> --fts <elf> [--harm <elf>] [--daily <elf>] [--dailylang <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
   - flash size of every build;
   - FTS without shaper = stock (step counts, XY path within 1 step), FTS with MZV ends where
     stock ends, ringing at 57 / 40.4 Hz below 25 % of stock, pressure advance (M900 K);
@@ -562,19 +540,17 @@ call scripts in `ci/`, which also run locally:
   stall shows, as on the printer; `ClearStops`, `SetMSCNT` and `PrintPos` go with it. `ci/simavr-masked-irq.patch` (applied
   to MK404's simavr) keeps a timer or external interrupt flag that is raised while its enable bit
   is off, and runs the interrupt once the bit is set again, as the chip does. Stock simavr drops
-  it, so the soft PWM, temperature manager and power panic interrupts that `FTS_FINE` and
-  `FTS_EVENT` mask for a moment were lost in MK404 (thermal model errors in the `FTS_FINE` +
-  `FTS_HARMONICS` stock profile print, missed power panics). The harness in `avr/` uses the
-  distribution's simavr unpatched. It masks Timer1 compare B (re-armed 8 counts ahead, so a kept
-  flag would only bring it forward by 4 us) and, in the `FTS_FINE` builds, compare C in every DDA
-  event and compare A when the step queue empties. Their stale-flag path is covered only by the
-  MK404 runs with the patch.
+  it, so the soft PWM, temperature manager and power panic interrupts that the stepper
+  masks for a moment were lost in MK404 (thermal model errors in a stock profile print, missed
+  power panics). The harness in `avr/` uses the distribution's simavr unpatched. It masks Timer1
+  compare B (re-armed 8 counts ahead, so a kept flag would only bring it forward by 4 us). The
+  stale-flag path is covered only by the MK404 runs with the patch.
 
 The stock profile prints start warm: `ci/mk404-heater-settemp.patch` adds the script action
 `Heater_B::SetTemp` / `Heater_H::SetTemp`, which sets the bed (62 C) and nozzle (220 C) before
 the firmware boots, so M190 and M109 return at once and the heater model goes on from there. The
 2.5 minutes of simulated heat-up from cold are tested on their own in `mk404/tests/warmup.gcode`
-(stock, `FTS_FINE` + `FTS_HARMONICS`, `FTS_EVENT` + `FTS_HARMONICS`): heats to 215 / 60 C,
+(stock, `FTS_STEPPER` + `FTS_HARMONICS`): heats to 215 / 60 C,
 homes, no thermal error. A profile run takes about 95 s on 4 busy cores here and 140-190 s on a CI runner (the `ran` lines
 of its log), a warm-up run about 85 s here and 177 s there; the whole `sim_tests.py` takes about 7 minutes on 4 cores. CI splits the runs into 5 parts on
 separate runners (`--shard K/5 --run-only`, longest runs first, split by the times in `COST`),
@@ -595,7 +571,4 @@ not model.
   stock. Only the last 8 such blocks are kept: with blocks shorter than about 4 ms the resume can
   start a few blocks late (a chord across them; with relative E, M83, their E is lost). `fts_freeze()` in the core, a hook for stopping
   at the end of the generated motion instead of at once, is not used.
-- The multi-language build and tests on a real printer. The step interrupt runs on a fixed
-  62.5 us grid, so step timing has up to +-31 us of jitter; that is the same order as the
-  stock firmware's double and quad stepping above 10 kHz, but how it sounds on the TMC2130
-  has to be heard on hardware.
+- On the printer: power panic and `M45` on this stepper, and a print with filament.

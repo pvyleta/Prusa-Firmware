@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""FTS_FINE: compares the AVR (simavr) step trace with the host model's exact step times.
+"""Compares the AVR (simavr) step trace with the host model's exact step times.
 Same steps per axis in the same order, and how far each AVR step is from its exact time.
-Steps on the grid (host column 4 = 1: axis at FTS_FINE_FAST or faster) are not timed and are left
+Steps marked in host column 4 (= 1) are not timed and are left
 out of the timing figures."""
 import sys, numpy as np
 def load(path):

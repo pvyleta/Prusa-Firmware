@@ -1,4 +1,4 @@
-// Event-driven stepping for the time-sliced stepper (build option FTS_EVENT, experimental):
+// Event-driven stepping for the time-sliced stepper (build option FTS_STEPPER):
 // every step of every axis at its exact time, no fixed-rate DDA ("interrupt to interrupt").
 //
 // Once per 1 ms tick, compare B turns the next segment into, per axis, n steps: the first t1
@@ -14,8 +14,6 @@
 // Used by the firmware (stepper.cpp) and by the simulator harness (prototype/input_shaping),
 // so that the harness runs this very code. The includer defines, before including it:
 //   FTS_EVENT_IMPLEMENTATION       in one file: the data and the C part
-//   FTS_EVENT_SHARED_COMPA         compare A is shared with the stock stepper interrupt: X
-//                                  steps only while fts_mode is set, __vector_fts_stock else
 //   EV_STEP_Z, EV_STEP_E           PINC bits of the Z and E step pins (X, Y: PC0, PC1)
 //   EV_DIR_Z, EV_DIR_E             PORTL bits of the Z and E direction pins (X, Y: PL0, PL1)
 //   EV_DIR_XOR                     PORTL bits that are high for a positive move
@@ -82,7 +80,7 @@ void fts_ev_start(void);            // fresh start, the timer runs free (interru
 void fts_ev_resync(void);           // after the step interrupts were masked (interrupts off)
 #ifdef EV_ENDSTOPS
 void fts_ev_kick(void);             // a block waits and nothing moves: take it now, not at the next tick
-// A move that ends at an end stop (FTS_HOMING). The step that sees it stops X, Y and Z at once, with
+// A move that ends at an end stop. The step that sees it stops X, Y and Z at once, with
 // interrupts off: the steps left in the ticks of X and Y are set aside (ev_cut), their interrupts and
 // Z take nothing more, no tick is planned (ev_stop). E runs out what it has queued (a few steps at
 // most; such moves do not extrude). What is dropped is counted back into the position at the next
@@ -114,15 +112,9 @@ extern uint8_t ev_pink[2];          // PINK as read before the last step of X / 
 // Registers: r24 and SREG on the stack, r22, r23, r25 in GPIOR0-2 (I/O 0x1E, 0x2A, 0x2B: unused
 // elsewhere in the firmware; X, Y and the compare B fast path never nest, as all run with interrupts
 // off), Z in the refill. One step per entry: 82 cycles with the interrupt
-// response (5.1 us; 3 of them count steps made over 20 us late), 8 more where compare A is
-// shared with the stock interrupt, 4 more for the stall latch (EV_STALL_LATCH), 4 more with
+// response (5.1 us; 3 of them count steps made over 20 us late), 4 more for the stall latch (EV_STALL_LATCH), 4 more with
 // FTS_HARMONICS, and about 37 more (2.3 us) for a step the M594 table shifts (12 more again
 // below 7.8 kHz, where q needs 16 bits).
-#ifdef FTS_EVENT_SHARED_COMPA
-#define EV_ASM_SHARED "1"
-#else
-#define EV_ASM_SHARED "0"
-#endif
 #define EV_STR_(x) #x
 #define EV_STR(x) EV_STR_(x)
 #ifdef EV_STALL_LATCH
@@ -163,23 +155,13 @@ __asm__(R"(
 .equ EV_DIREN, )" EV_STR(EV_DIR_E) R"(
 .equ EV_LATE_STEP, 40                ; 20 us: only when interrupts were off that long
 .equ EV_ENDSTOP, )" EV_ASM_ENDSTOP R"(
-.macro EVAXIS k, vect, ocrl, ocrh, shared, stall
+.macro EVAXIS k, vect, ocrl, ocrh, stall
     .section .text.\vect, "ax", @progbits
     .global \vect
 \vect:
     push  r24
     in    r24, 0x3f
     push  r24
-.if \shared
-    lds   r24, fts_mode             ; compare A belongs to the stock interrupt unless set
-    tst   r24
-    brne  .Lown\k
-    pop   r24
-    out   0x3f, r24
-    pop   r24
-    jmp   __vector_fts_stock
-.Lown\k:
-.endif
     out   0x1e, r25                 ; GPIOR0-2 as save slots (1 cycle, push 2), see EV_GPIOR
     out   0x2a, r22
     out   0x2b, r23
@@ -469,8 +451,8 @@ ev_stall_call:
     ret
 .endif
 
-EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_SHARED R"(, )" EV_ASM_STALL_X R"(
-EVAXIS 1, __vector_19, 0x8c, 0x8d, 0, )" EV_ASM_STALL_Y R"(
+EVAXIS 0, __vector_17, 0x88, 0x89, )" EV_ASM_STALL_X R"(
+EVAXIS 1, __vector_19, 0x8c, 0x8d, )" EV_ASM_STALL_Y R"(
 
 ; Compare B (tick boundary, Z and E steps, producer): the frame around ev_compb(). Compare B is
 ; masked at once, and with it the two long interrupts that run with interrupts on: the temperature
@@ -672,7 +654,7 @@ BG_LEND __attribute__((used)) fts_evax_t ev_act[4];
 BG_LEND __attribute__((used)) fts_evax_t ev_q[4][EV_Q];
 __attribute__((used)) uint8_t ev_qh[4], ev_qt[4];
 __attribute__((used)) uint16_t fts_ev_late_steps;
-__attribute__((used)) volatile uint8_t ev_compb_on; // compare B is ours (fts_mode)
+__attribute__((used)) volatile uint8_t ev_compb_on; // compare B runs (set by fts_ev_start())
 __attribute__((used)) uint16_t ev_tick; // (the compare B fast path reads it)
 volatile uint8_t ev_producing, ev_in_b;
 volatile uint8_t fts_ev_stat[4];

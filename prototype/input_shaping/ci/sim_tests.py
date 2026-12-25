@@ -14,7 +14,7 @@ and checks what can be checked without a printer:
     stopped (step trace), the print recovers on its own after the reset and ends where it should;
   - a G-code from the stock PrusaSlicer MK3S profile (start G-code with M862, G28 W, G80, M900 K,
     200 mm/s infill), printed from the SD card with a blank EEPROM, as the printer comes (but warm:
-    the heat-up from cold is a run of its own, stock, --fineharm and --eventharm): every
+    the heat-up from cold is a run of its own, stock and --harm): every
     FTS build makes the X, Y and Z steps of stock (XY path within one step) and exactly the E
     steps the G-code asks for;
   - M960 S0 (Shaper off): no shaping, XY follows stock, and pressure advance still works, also after M74 (daily build);
@@ -31,25 +31,24 @@ and checks what can be checked without a printer:
     values are applied, an out-of-range one and a blank EEPROM give the compile-time defaults;
   - the RAM-only test commands TMC_SET_CUR_<axis>, the sync field of TMC_SET_CHOP_<axis> and
     TMC_SET_CRASH change what they should and refuse an out-of-range current;
-  - tone cancelling (--harm, --fineharm, --eventharm): the M594 table stays in line with the
+  - tone cancelling (--harm): the M594 table stays in line with the
     motor's electrical angle (MSCNT) over moves and over G28 X Y (issue 27); at 16 microsteps
     (stock 1.8 degree motors) too, where M594 A is refused and C gives the same shift in electrical
     angle as at 8 microsteps; a stepper type changed in Settings > HW Setup > Custom steppers
     builds the table again for the new microsteps;
-  - M594 settings (--harm, --eventharm): M500 / M501, values clamped, kept over a reset, the
-    Settings > Input shaping > Tone cancel toggle; blank EEPROM: on (event builds; off on the grid) with the measured defaults,
+  - M594 settings (--harm): M500 / M501, values clamped, kept over a reset, the
+    Settings > Input shaping > Tone cancel toggle; blank EEPROM: on with the measured defaults,
     garbage: defaults for the bad values only;
-  - the 1 ms tick is never held up (issue 75): 33 Y passes (tone cancelling in the *harm builds),
-    on the event builds M960 after each pass reports no time line shift and the latest boundary
-    within 100 us; on the event and fine builds the step trace has no gap more than 300 us over
-    the step period in the steady part of any pass;
+  - the 1 ms tick is never held up (issue 75): 33 Y passes (--fts, and --harm with tone cancelling):
+    M960 after each pass reports no time line shift and the latest boundary within 100 us, and the
+    step trace has no gap more than 300 us over the step period in the steady part of any pass;
   - G80 7x7 (Z calibrated, flat bed): with the shaper the travel between the probe points is
     shaped and faster; the mesh and the X, Y steps where it probes are those of stock, and it
     finishes at least MBL_SAVE seconds sooner;
   - fast travel (issue 126): M203 X/Y is capped at 300 mm/s on the FTS_STEPPER builds (200 on stock);
-    passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on fineharm and
-    daily) reach that speed, end where stock ends (same extent and net steps per axis), and on the
-    event builds hold the 1 ms tick (no time line shift);
+    passes at 300 mm/s (30 kHz) on X, Y and the diagonal with MZV (and tone cancelling on harm and
+    daily) reach that speed, end where stock ends (same extent and net steps per axis), and the
+    daily build holds the 1 ms tick (no time line shift);
   - curves as short G1 moves (issue 131), as a slicer writes them with arc fitting off, printed from the
     SD card with MZV, tone cancelling and PA: r30 in 1.73 mm moves, r10 in 1 mm and r3 in 0.3 mm moves keep
     the speed the CPU and the joint limit (junction deviation) allow (at least 145, 100 and 42 mm/s) and end
@@ -81,10 +80,10 @@ and checks what can be checked without a printer:
     in the electrical period the motor stalls at the end stop, home is the same place; a touch one period off, or a
     stall in the middle of the axis, is touched again; a motor phase that changed for good is learned; touches that
     never agree end the homing with a message; a good home still takes one slow touch;
-  - homing and probing on the new stepper (issue 201, --dhome: the daily build with FTS_HOMING): X and Y homing
+  - homing and probing on the new stepper (issue 201: the daily build against the stock firmware): X and Y homing
     stop at an end stop with the motor at the very phase and counted position it has with the stock stepper
     interrupt, in every case of the checked homing; G80 7x7 gives the same mesh from the same X, Y and Z steps and
-    takes at most MBL_HOME_EXTRA seconds longer; three G28 (hc_home.gcode) make the daily build's steps in at
+    takes at most MBL_HOME_EXTRA seconds longer; three G28 (hc_home.gcode) make the stock firmware's steps in at
     most G28_HOME_EXTRA seconds more (homing moves run unshaped); the stock profile print (G28 W, G80), the Z passes of M594 Z with
     G28 Z, a crash (which homes X and Y again), a power panic (which homes on recovery) and the 300 mm/s passes
     pass as on the daily build; so do the paths found without a run in the review of issue 254: a power panic
@@ -99,16 +98,13 @@ and checks what can be checked without a printer:
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
-usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--fine <.elf>] [--harm <.elf>]
-                    [--fineharm <.elf>] [--event <.elf>] [--eventharm <.elf>] [--daily <.elf>] [--dhome <.elf>]
+usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--harm <.elf>] [--daily <.elf>] [--dailylang <.elf>]
                     [--dtune <.elf>]
                     [--mk404 MK404] [--jobs N]
                     [--only REGEX] [--shard K/N] [--run-only | --check-only]
---fine, --harm, --fineharm, --event, --eventharm: FTS_STEPPER builds with FTS_FINE, FTS_HARMONICS,
-FTS_FINE + FTS_HARMONICS, FTS_EVENT, FTS_EVENT + FTS_HARMONICS (stock profile print only).
---daily: the owner's daily build (FTS_EVENT + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off):
-stock profile print and the ADXL345 pins at start-up. --dhome: the daily build with FTS_HOMING.
---dtune: the daily build with HOMING_AUTOTUNE (homing runs only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
+--harm: FTS_STEPPER + FTS_HARMONICS (farm mode off).
+--daily: the owner's daily build (FTS_STEPPER + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off);
+--dailylang: its MK3S_lang_base, the release image. --dtune: the daily build with HOMING_AUTOTUNE (homing runs only). Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
 The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
 (prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
@@ -141,15 +137,18 @@ GARBAGE = ['EEPROM::Poke(3086,90)', 'EEPROM::Poke(3085,195)', 'EEPROM::Poke(3083
 ZCAL = ['EEPROM::Poke(%d,%d)' % (4037 + i, b) for i, b in
         enumerate([0] * 16 + [0, 0, 0, 0, 0, 0, 0x80, 0x3f] + [0, 0, 0x80, 0x3f, 0, 0, 0, 0] + [0] * 8)]
 MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this much faster than stock
-# s, G80 7x7 may take this much longer with the probing on the new stepper (FTS_HOMING) than with it on the stock
+# s, G80 7x7 may take this much longer with the probing on the new stepper than with it on the stock
 # interrupt. MK404: 38.5 s against 37.6 s. The 0.2 mm lifts follow the exact ramp, which the stock interrupt runs
 # ahead of (8 ms each), and every Z move starts about 3 ms later (its first step comes after half a step of distance);
 # the travel gives 33 ms a point back (its end is waited for up to the longest tap of the shaper, not for the whole
 # delay line). Without that and the start from rest at once (ev_produce(), fts_ev_kick()): 40.7 s.
 MBL_HOME_EXTRA = 1.5
+MBL_STOCK_PROBING = 37.6      # s, the daily build's G80 7x7 in MK404 while it probed on the stock interrupt (before issue 201)
 PP_HOME_EXTRA = 25    # ms
-G28_HOME_EXTRA = 0.3  # s, over the three G28 of hc_home.gcode
-VARIANTS = ('fts', 'fine', 'harm', 'fineharm', 'event', 'eventharm', 'daily', 'dhome', 'dtune', 'dailylang')
+G28_HOME_EXTRA = 0.5  # s, over the three G28 of hc_home.gcode against the stock firmware (MK404: 17.88 s against
+# 17.56 s; 0.13 s of it is the homing, measured against the same build homing on the stock interrupt while there
+# was one, the rest the shaper's delay in the moves between the homes). Shaped homing moves took 1.6 s more.
+VARIANTS = ('fts', 'harm', 'daily', 'dtune', 'dailylang')
 
 # name -> (build, test file, setup G-code[, name on the SD card: print the file from the card])
 DAILY_PRINT = [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1']
@@ -213,12 +212,9 @@ RUNS = {
     'daily_m600':  ('daily', 'm600_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     # G80 on the daily build, with the PINDA temperature calibration on as on a printer from the factory
     'daily_mbl':   ('daily', 'mbl.gcode', ZCAL + ['EEPROM::Poke(4015,1)', 'EEPROM::Poke(4006,1)', MZV]),
-    # homing and probing on the new stepper (issue 201): the daily build with FTS_HOMING against the daily build
-    'dhome_mbl':   ('dhome', 'mbl.gcode', ZCAL + ['EEPROM::Poke(4015,1)', 'EEPROM::Poke(4006,1)', MZV]),
-    'dhome_crash': ('dhome', 'crash.txt', DAILY_PRINT),
-    'dhome_pp':    ('dhome', 'power_panic.txt', DAILY_PRINT),
-    'dhome_pparc': ('dhome', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
-    'dhome_crarc': ('dhome', 'crash_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    # homing and probing on the new stepper (issue 201): against the stock firmware, which makes them in
+    # its stepper interrupt
+    'stock_mblt':  ('stock', 'mbl.gcode', ZCAL + ['EEPROM::Poke(4015,1)', 'EEPROM::Poke(4006,1)']),
     'stock_tmcee': ('stock', 'tmc_eeprom.txt', []),
     'fts_tmcee':   ('fts', 'tmc_eeprom.txt', []),
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
@@ -272,10 +268,8 @@ RUNS = {
     'daily_fanff': ('daily', 'fan_ff.txt', []),
     'stock_travel': ('stock', 'travel_fast.gcode', []),
     'fts_travel':  ('fts', 'travel_fast.gcode', [MZV]),
-    'fineharm_travel': ('fineharm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
+    'harm_travel': ('harm', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     'daily_travel': ('daily', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
-    # FTS_HOMING: 4 cycles more in every X and Y step (the stall output read before the step)
-    'dhome_travel': ('dhome', 'travel_fast.gcode', [MZV, 'M594 Y C100 D8 R0']),
     # M214 E0: the stock 1 mm arc pieces, 150 a second, as a load test of the main loop
     'daily_arc':   ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M214 E0']),
     'daily_arcla': ('daily', 'arc_speed.gcode', [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05', 'M214 E0']),
@@ -314,7 +308,7 @@ SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_
 # that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
 # these runs: MK404's hotend loses heat faster than the firmware's default model expects, so every
 # profile print (stock too) logs ~250 "TM: error" warnings, and whether they add up to "TM: error
-# triggered" (heaters off, print stopped) depends on the binary's timing: fineharm_profile tripped on
+# triggered" (heaters off, print stopped) depends on the binary's timing: the profile print of one FTS build tripped on
 # a version-number-only change. The thermal runaway and min/max temperature checks stay on; the
 # warmup runs keep the model on and count its warnings.
 # G75 after M861 !: Z shift in steps at 40, 41, ... C (the log keeps the first 200 characters of a line).
@@ -329,42 +323,42 @@ WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
 for ax in 'XY':
     RUNS['stock_hchk' + ax] = ('stock', 'homecheck_' + ax, [])
+    RUNS['stock_hchk9' + ax] = ('stock', 'homecheck_%s_0.9' % ax, [])
     RUNS['daily_hchk' + ax] = ('daily', 'homecheck_%s_0.9' % ax, [])
-    RUNS['dhome_hchk' + ax] = ('dhome', 'homecheck_%s_0.9' % ax, [])
     for deg in ('0.9', '1.8'):  # tuned homing (issue 250)
         RUNS['dtune_tune%s%s' % (ax, deg)] = ('dtune', 'hometune_%s_%s' % (ax, deg), [])
 RUNS['dtune_crash'] = ('dtune', 'tune_crash', DAILY_PRINT)
 for b in ('stock',) + VARIANTS[:-2]:  # not dtune and dailylang: their runs are the homing and the language ones
     RUNS[b + '_profile'] = (b, 'stock_profile.gcode', WARM, 'profile.gco')
-for b in ('stock', 'fineharm', 'eventharm'):
+for b in ('stock', 'harm'):
     RUNS[b + '_warmup'] = (b, 'warmup.gcode', [], 'warmup.gco')
-for b in ('fine', 'fineharm', 'event', 'eventharm'):
+for b in ('fts', 'harm'):
     RUNS[b + '_pause'] = (b, 'tick_pause.gcode', [])
-for b in ('harm', 'fineharm', 'eventharm'):
+for b in ('harm',):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
     RUNS[b + '_hc16'] = (b, 'hc_16.gcode', [])
     RUNS[b + '_hcmenu'] = (b, 'hc_menu16.txt', [])
 # X/Y homing on the new stepper takes the time it takes on the stock interrupt (issue 201)
-for b in ('daily', 'dhome'):
+for b in ('stock', 'daily'):
     RUNS[b + '_hchome'] = (b, 'hc_home.gcode', [])
-# Paths that home or probe and had no run (review of the FTS_HOMING code, issue 254): a power panic during a
+# Paths that home or probe and had no run (review of the homing code, issue 254): a power panic during a
 # mid-print G28 X Y and during a mid-print G80, the belt test of the menu (the selftest's axis length check),
 # the home phase calibration (G28 C), a G80 that fails and recovers by running Z to the top, a Z stall
-# while Z homes, and the XYZ calibration (M45). Each on the daily build (stock interrupt) and with FTS_HOMING.
+# while Z homes, and the XYZ calibration (M45). Each on the daily build and on the stock firmware.
 HOME_GAPS = {'homepp': 'home_pp.txt', 'mblpp': 'mbl_pp.txt', 'belt': 'belt_test.txt', 'homecal': 'home_cal.txt',
              'mblfail': 'mbl_fail.txt', 'zcrash': 'z_crash.txt', 'm45': 'm45.txt'}
-for b in ('daily', 'dhome'):
+for b in ('stock', 'daily'):
     for k, f in HOME_GAPS.items():
         RUNS['%s_%s' % (b, k)] = (b, f, DAILY_PRINT if k.endswith('pp') else [])
-for b in ('harm', 'eventharm'):
+for b in ('harm',):
     RUNS[b + '_hcset'] = (b, 'hc_settings.txt', [])
-# Z at its exact step times and M594 Z (issue 69): event stepping builds, stock for the positions
-for b in ('stock', 'eventharm', 'daily', 'dhome'):
+# Z at its exact step times and M594 Z (issue 69), stock for the positions
+for b in ('stock', 'harm', 'daily'):
     RUNS[b + '_hcz'] = (b, 'hc_z.gcode', [])
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -758,7 +752,7 @@ def isr_saves(elf):
     """(symbol, pushes in the prologue) of the stock stepper interrupt."""
     nm = subprocess.run([tool('nm'), elf], capture_output=True, text=True).stdout
     syms = {n: int(a, 16) for a, n in re.findall(r'^([0-9a-f]+) [Tt] (\w+)$', nm, re.M)}
-    sym = '__vector_fts_stock' if '__vector_fts_stock' in syms else '__vector_17'
+    sym = '__vector_17'
     a = syms[sym]
     out = subprocess.run([tool('objdump'), '-d', '--start-address=0x%x' % a, '--stop-address=0x%x' % (a + 0x80), elf],
                          capture_output=True, text=True).stdout
@@ -796,7 +790,7 @@ def main():
     mk404 = a.mk404 if os.path.sep not in a.mk404 else os.path.abspath(a.mk404)
 
     # --- size and static RAM ---
-    heap, flash_of = {}, {}
+    heap = {}
     for b, e in elfs.items():
         out = subprocess.run([tool('size'), '-A', e], capture_output=True, text=True).stdout
         sec = {l.split()[0]: int(l.split()[1]) for l in out.splitlines() if l.startswith('.') and len(l.split()) >= 2}
@@ -810,17 +804,15 @@ def main():
         if m:  # address of the text, for EEPROM_KILL_MESSAGE (lang_kill.txt)
             symbols[b].update(kill_lo=int(m.group(1), 16) & 0xFF, kill_hi=int(m.group(1), 16) >> 8 & 0xFF)
         # daily: its English build is for the simulator only (SIM_ENGLISH_256K), the release image is dailylang
-        # dhome, dtune: simulator only as well
-        limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b in ('dhome', 'dtune') else FLASH_LIMIT
+        # dtune: simulator only as well
+        limit = 256 * 1024 if (b == 'daily' and 'dailylang' in elfs) or b == 'dtune' else FLASH_LIMIT
         check('size', '%s flash <= %d B' % (b, limit), flash <= limit,
               'flash %d B (%d B free), static RAM %d B' % (flash, limit - flash, ram))
-        if b == 'dhome':
-            # FTS_HOMING: every block runs on the time-sliced path and the stock interrupt is not built
-            check('size', 'dhome: the stock stepper interrupt is not built',
-                  not re.search(r' __vector_fts_stock$', nm, re.M) and flash < flash_of.get('daily', flash + 1),
-                  'flash %d B, daily %s B' % (flash, flash_of.get('daily', '?')))
+        if b != 'stock':
+            # every block runs on the new stepper: the stock interrupt and its speed tables are not built
+            check('size', '%s: the stock stepper interrupt is not built' % b,
+                  not re.search(r' (__vector_fts_stock|speed_lookuptable_fast)$', nm, re.M), 'flash %d B' % flash)
             continue
-        flash_of[b] = flash
         sym, saves = isr_saves(e)
         check('size', '%s: stock stepper interrupt saves <= %d registers' % (b, ISR_SAVES_MAX), saves <= ISR_SAVES_MAX,
               '%s pushes %d' % (sym, saves))
@@ -1080,7 +1072,7 @@ def main():
         check('tcal', '%s: G75 uses at most %d B of stack' % (n, TCAL_STACK_MAX), used <= TCAL_STACK_MAX, '%d B' % used)
 
     # --- heat-up from cold (the profile prints start warm) ---
-    for b in ('stock', 'fineharm', 'eventharm'):
+    for b in ('stock', 'harm'):
         n = b + '_warmup'
         if n not in done: continue
         L = log(n)
@@ -1096,7 +1088,7 @@ def main():
                   ', ' + ', '.join(sorted(set(bad))) if bad else ''))
 
     # --- the 1 ms tick is never held up (issue 75) ---
-    for b in ('fine', 'fineharm', 'event', 'eventharm'):
+    for b in ('fts', 'harm'):
         n = b + '_pause'
         if n not in done: continue
         # in the step trace: each pass (separated by 20 ms without a Y step), its middle 70 %
@@ -1110,7 +1102,6 @@ def main():
             npass += 1; bad += x > PAUSE_GAP; worst = max(worst, x)
         check('tick', '%s: no step gap over %d us in %d passes' % (b, PAUSE_GAP * 1e6, npass), npass == 33 and not bad,
               '%d passes with a pause, longest gap %.0f us over the step period' % (bad, worst * 1e6))
-        if not b.startswith('event'): continue
         reps = [tuple(map(int, r)) for r in re.findall(
             r'Event stepping: late steps (\d+), shifts (\d+) \(resync \d+\), held ticks \d+, latest boundary (\d+) us', log(n))]
         want = open(os.path.join(MK, 'tests', 'tick_pause.gcode')).read().count('\nM960')
@@ -1118,7 +1109,7 @@ def main():
         # Late steps (an X / Y step over 20 us late) are reported, not checked: they are not a pause,
         # and the runners sometimes show one (CI on #94: 1 in 33 passes on event, 0 locally).
         # The boundary limit is 100 us for the passes; the first report also covers homing, the change
-        # to the time-sliced path and the setup commands (171 us there on eventharm, cause not
+        # to the time-sliced path and the setup commands (171 us there with tone cancelling, cause not
         # traced, no shift): 300 us for it.
         worst = max([r[2] for r in reps[1:]] or [0])
         check('tick', '%s: no pause in %d passes' % (b, want - 1), len(reps) == want and shifts == 0 and worst <= 100 and reps[0][2] <= 300,
@@ -1126,7 +1117,7 @@ def main():
               % (len(reps), shifts, late, worst, reps[0][2] if reps else 0))
 
     # --- M594 keeps its table in line with the motor over homing (issue 27) ---
-    for b in ('harm', 'fineharm', 'eventharm'):
+    for b in ('harm',):
         n = b + '_hchome'
         if n not in done: continue
         reps = re.findall(r'M594 E\d ([XY]) .*? MSCNT (\d+) I(\d+)/(\d+)', log(n))
@@ -1149,7 +1140,7 @@ def main():
         M = np.array([t, np.ones_like(t), np.sin(phi), np.cos(phi)]).T
         c, *_ = np.linalg.lstsq(M, k, rcond=None)
         return np.hypot(c[2], c[3]) * 1000 * 8 / res, np.degrees(np.arctan2(c[3], c[2]))
-    for b in ('harm', 'fineharm', 'eventharm'):
+    for b in ('harm',):
         n = b + '_hc16'
         if n not in done: continue
         L = log(n)
@@ -1162,7 +1153,8 @@ def main():
               % (len(reps), L.count('M594 A needs 8 microsteps on Y'), nc))
         # the three Y passes at 50 mm/s: 16 microsteps on, 16 off, 8 on (18000, 18000, 9000 steps)
         ts, sg = vcd(n)['Y']
-        cut = np.where((np.diff(ts) > 0.15) | (np.diff(sg) != 0))[0]
+        # (a pause of 0.1 s: the first pass starts 0.145 s after the last Y step of the move to its start)
+        cut = np.where((np.diff(ts) > 0.1) | (np.diff(sg) != 0))[0]
         segs = [(x, y) for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))
                 if sg[x] > 0 and y - x in (18000, 9000)]
         m0 = [int(r[1]) for r in reps if r[0] == 'Y']
@@ -1183,7 +1175,7 @@ def main():
         # (20 ms: a first step from rest comes within 5 ms)
         cut = np.where((np.diff(ts) > 0.02) | (np.diff(sg) != 0))[0]
         ps = [ts[x:y] for x, y in zip(np.concatenate([[0], cut + 1]), np.concatenate([cut + 1, [len(ts)]]))]
-        # With FTS_HOMING the pass after the combined move (7940 steps, the same way) follows it closely (5 ms
+        # The pass after the combined move (7940 steps, the same way) follows it closely (5 ms
         # between the steps): two moves, split at the longest pause between them.
         out = []
         for p in ps:
@@ -1200,7 +1192,7 @@ def main():
         c, *_ = np.linalg.lstsq(M, t, rcond=None)
         res = (t - M @ c) * 1e6
         return np.std(res), np.abs(res).max(), int((np.abs(res) > 20).sum()), np.hypot(c[2], c[3]) / c[0] * 500  # steps; C is 1/1000 of 2 steps
-    for b in ('eventharm', 'daily', 'dhome'):
+    for b in ('harm', 'daily'):
         n = b + '_hcz'
         if n not in done: continue
         L = log(n)
@@ -1239,7 +1231,7 @@ def main():
             diff = ['%s %d vs %d' % (ax, rs[ax][1].sum(), r[ax][1].sum()) for ax in 'XYZ' if rs[ax][1].sum() != r[ax][1].sum()]
             check('harm', '%s: M594 Z run ends where stock does' % b, not diff, '; '.join(diff) or 'X, Y, Z net steps equal')
 
-    for b in ('harm', 'fineharm', 'eventharm'):
+    for b in ('harm',):
         # Settings > HW Setup > Custom steppers: Y from Prusa (16 microsteps) to Moons (8); the
         # table must be built again for 8 microsteps (before, the 16 microstep one stayed).
         # M594 Y C100 D8 R0 gives a shift of 100 at 8 - 180 degrees (as in the hc16 passes).
@@ -1254,13 +1246,13 @@ def main():
                   'C100 asked: %.1f at %.1f deg after Prusa -> Moons' % sh if ok else '%d reports, %d Y steps' % (len(m0), len(ts)))
 
     # --- M594 settings: EEPROM (M500 / M501), Settings menu, blank and garbage EEPROM ---
-    for b in ('harm', 'eventharm'):
+    for b in ('harm',):
         n = b + '_hcset'
         if n not in done: continue
         L = log(n)
         rep = re.findall(r'M594 (E\d [XY] A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
         dx, dy = 'X A0 B0 C99 D171 R0', 'Y A0 B0 C100 D8 R1'
-        e0 = 'E1 ' if 'event' in b else 'E0 '  # blank EEPROM: on with FTS_EVENT only
+        e0 = 'E1 '  # blank EEPROM: on
         want = [(e0 + dx, e0 + dy), ('E1 ' + dx, 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C60 D90 R0', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
                 ('E1 X A0 B0 C400 D-360 R1', 'E1 ' + dy), ('E1 X A0 B0 C50 D90 R0', 'E1 ' + dy),
@@ -1268,7 +1260,7 @@ def main():
                 ('E1 X A0 B0 C99 D90 R0', 'E1 ' + dy)]
         want = [w for p in want for w in p]
         rep += [''] * (len(want) - len(rep))
-        for what, i in (('blank EEPROM: on with FTS_EVENT, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
+        for what, i in (('blank EEPROM: on, measured defaults', [0, 1]), ('E1, X C50 D90, M500, change, M501 restores', range(2, 10)),
                         ('C500 D-400 clamped to C400 D-360', [10, 11]), ('stored settings kept over a reset', [12, 13]),
                         ('Settings menu: Tone cancel off, stored', [14, 15, 16, 17]),
                         ('garbage EEPROM: defaults for the bad values only', [18, 19])):
@@ -1368,33 +1360,33 @@ def main():
               len(md) == 49 and 'leveling failed' not in L.lower(), '%d mesh values' % len(md))
 
     # --- homing and probing on the new stepper (issue 201): G80 as with the probing on the stock interrupt ---
-    if 'dhome_mbl' in done and 'daily_mbl' in done:
+    if 'daily_mbl' in done and 'stock_mblt' in done:
         def mesh_of(n):
             L = log(n); i = L.rfind('Measured points:')
             return [float(v) for v in re.findall(r'-?\d+\.\d+', L[i:].split('ok')[0])] if i >= 0 else []
-        mh, md = mesh_of('dhome_mbl'), mesh_of('daily_mbl')
-        rh, rd = vcd('dhome_mbl'), vcd('daily_mbl')
+        mh, md = mesh_of('daily_mbl'), mesh_of('stock_mblt')
+        rh, rd = vcd('daily_mbl'), vcd('stock_mblt')
         bad = ['%s net %d vs %d, count %d vs %d' % (ax, rd[ax][1].sum(), rh[ax][1].sum(), len(rd[ax][0]), len(rh[ax][0]))
                for ax in 'XYZ' if rd[ax][1].sum() != rh[ax][1].sum() or len(rd[ax][0]) != len(rh[ax][0])]
         if len(mh) != 49 or mh != md: bad.append('mesh differs (%d values)' % len(mh))
-        if 'leveling failed' in log('dhome_mbl').lower(): bad.append('leveling failed')
-        check('mbl', 'FTS_HOMING: G80 7x7 gives the mesh and the X, Y, Z steps of the daily build', not bad,
+        if 'leveling failed' in log('daily_mbl').lower(): bad.append('leveling failed')
+        check('mbl', 'new stepper: G80 7x7 gives the mesh and the X, Y, Z steps of the stock firmware', not bad,
               '; '.join(bad) or '49 mesh values and every step count equal')
         th, td = (r['Z'][0].max() - r['Z'][0].min() for r in (rh, rd))
-        check('mbl', 'FTS_HOMING: G80 7x7 takes at most %g s longer' % MBL_HOME_EXTRA, th - td <= MBL_HOME_EXTRA,
-              'daily %.1f s, FTS_HOMING %.1f s' % (td, th))
+        check('mbl', 'new stepper: G80 7x7 takes at most %g s longer than the %g s with the probing on the stock interrupt' % (MBL_HOME_EXTRA, MBL_STOCK_PROBING),
+              th <= MBL_STOCK_PROBING + MBL_HOME_EXTRA, 'daily %.1f s (stock firmware, unshaped travel: %.1f s)' % (th, td))
 
     # The other paths that home or probe end as they do on the stock interrupt (HOME_GAPS)
     def home_gap(k, what, facts, want=None):
-        nd, nh = 'daily_' + k, 'dhome_' + k
+        nd, nh = 'stock_' + k, 'daily_' + k
         if nd not in done or nh not in done: return
         fd, fh = facts(log(nd)), facts(log(nh))
         for n, L in ((nd, log(nd)), (nh, log(nh))):
             if k != 'zcrash' and 'Script FINISHED' not in L and 'Calibration success' not in L:
                 fd = None  # a script that timed out proves nothing
         ok = bool(fd) and fd == fh and (want is None or want(fh))
-        check('homing', 'FTS_HOMING: %s as on the daily build' % what, ok,
-              (('both: %s' % (fh,)) if fd == fh else 'daily %s, FTS_HOMING %s' % (fd, fh))[:400])
+        check('homing', 'new stepper: %s as on the stock firmware' % what, ok,
+              (('both: %s' % (fh,)) if fd == fh else 'stock %s, daily %s' % (fd, fh))[:400])
     pos = lambda L: [int(v) for v in re.findall(r'[XYZ] position (-?\d+)', L)]
     last_count = lambda L: re.findall(r'Count X: ?(-?\d+\.\d+) Y:(-?\d+\.\d+) Z:(-?\d+\.\d+) E:(-?\d+\.\d+)', L)[-1:]
     pp_facts = lambda L: (len(re.findall(r'UVLO - end \d+', L)), 'Done printing file' in L, last_count(L), pos(L))
@@ -1417,22 +1409,22 @@ def main():
              lambda L: ('All 4 calibration points found' in L, re.findall(r'Measured skews: (\S+) (\S+)', L), 'Calibration success' in L),
              lambda f: f[0] and len(f[1]) == 1 and f[2])
     # A Z stall while Z homes: stopped at once (the heights differ, the travel before it takes other times) and killed
-    for n in [n for n in ('daily_zcrash', 'dhome_zcrash') if n in done]:
+    for n in [n for n in ('stock_zcrash', 'daily_zcrash') if n in done]:
         L = log(n); p = pos(L)
         ok = len(p) == 3 and abs(p[0] - p[1]) <= 32 and p[0] > 30000 and 'Bed leveling failed' in L and 'kill() called' in L
         check('homing', '%s: a Z stall while Z homes stops Z and halts the printer' % n, ok,
               'Z at %s (simulator units) at the stall and after' % p[:2] if len(p) == 3 else 'see out/%s/clean.log' % n)
 
     # Homing moves run unshaped and undelayed, as the stock interrupt made them (shaped: 1.6 s longer here)
-    if 'dhome_hchome' in done and 'daily_hchome' in done:
-        rh, rd = vcd('dhome_hchome'), vcd('daily_hchome')
+    if 'daily_hchome' in done and 'stock_hchome' in done:
+        rh, rd = vcd('daily_hchome'), vcd('stock_hchome')
         th, td = (max(r[ax][0].max() for ax in 'XYZ') - min(r[ax][0].min() for ax in 'XYZ') for r in (rh, rd))
         same = all(len(rh[ax][0]) == len(rd[ax][0]) and rh[ax][1].sum() == rd[ax][1].sum() for ax in 'XYZ')
-        check('homing', 'FTS_HOMING: G28 W, G28 X Y, G28 X make the steps of the daily build, at most %g s longer' % G28_HOME_EXTRA,
-              same and th - td <= G28_HOME_EXTRA, 'daily %.2f s, FTS_HOMING %.2f s%s' % (td, th, '' if same else ', step counts differ'))
+        check('homing', 'new stepper: G28 W, G28 X Y, G28 X make the steps of the stock firmware, at most %g s longer' % G28_HOME_EXTRA,
+              same and th - td <= G28_HOME_EXTRA, 'stock %.2f s, daily %.2f s%s' % (td, th, '' if same else ', step counts differ'))
 
     # --- crash detection ---
-    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash', 'dhome_crash', 'dtune_crash') if n in runs]:
+    for n in [n for n in ('stock_crash', 'fts_crash', 'daily_crash', 'dtune_crash') if n in runs]:
         L = log(n)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         ok = 'CRASH_DETECTEDX' in L and 'CRASH_RECOVER' in L and counts and \
@@ -1462,7 +1454,7 @@ def main():
     # firmware saved shows up in the recovery's 'G1 X.. Y..' and 'G92 E..'; the trace says where
     # the motors stopped after the panic. They must agree to the step (100 steps/mm X/Y, 280 E).
     uvlo_ms = {}
-    for n in [n for n in ('stock_pp', 'fts_pp', 'daily_pp', 'dhome_pp') if n in minsp]:
+    for n in [n for n in ('stock_pp', 'fts_pp', 'daily_pp') if n in minsp]:
         L = log(n)
         sv = re.search(r'enqueing "G1 X([-\d.]+) Y([-\d.]+) F', L)
         se = re.search(r'enqueing "G92 E([-\d.]+)"', L)
@@ -1488,12 +1480,12 @@ def main():
         check('power', '%s: recovered, print finished' % n, ok,
               'final X%s Y%s Z%s E%s' % counts[-1] if counts else 'no position reported')
         if ue: uvlo_ms[n] = int(ue.group(1))
-    # With FTS_HOMING the retract and the Z lift of the power panic run on the time-sliced path, without
+    # The retract and the Z lift of the power panic run on the time-sliced path, without
     # the shaper delay. They may not hold the handler up: it has to finish on the capacitors.
-    if 'daily_pp' in uvlo_ms and 'dhome_pp' in uvlo_ms:
-        check('power', 'FTS_HOMING: the power panic handler takes at most %d ms longer' % PP_HOME_EXTRA,
-              uvlo_ms['dhome_pp'] <= uvlo_ms['daily_pp'] + PP_HOME_EXTRA,
-              'daily %d ms, FTS_HOMING %d ms' % (uvlo_ms['daily_pp'], uvlo_ms['dhome_pp']))
+    if 'stock_pp' in uvlo_ms and 'daily_pp' in uvlo_ms:
+        check('power', 'new stepper: the power panic handler takes at most %d ms longer' % PP_HOME_EXTRA,
+              uvlo_ms['daily_pp'] <= uvlo_ms['stock_pp'] + PP_HOME_EXTRA,
+              'stock %d ms, daily %d ms' % (uvlo_ms['stock_pp'], uvlo_ms['daily_pp']))
 
     # Power panic on a circle of 0.4 mm moves at 45 mm/s (absolute E, G92 E0 every 4 moves), and
     # a crash there with a power panic during the re-homing that follows (it saves the print as
@@ -1501,7 +1493,7 @@ def main():
     # position in 'M26 S..'), as stock does: not from one that the input shaper had taken already
     # but not stepped (that cuts a chord), nor from one that was finished. The saved E must be in
     # that move's E frame.
-    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'dhome_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'dhome_crarc', 'stock_pparck') if n in minsp]:
+    for n in [n for n in ('stock_pparc', 'fts_pparc', 'daily_pparc', 'stock_crarc', 'fts_crarc', 'daily_crarc', 'stock_pparck') if n in minsp]:
         L = log(n)
         sd = open(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'), 'rb').read()
         moves, off, pos, ef = {}, 0, None, 0.0  # file offset -> (start XY, end XY, start E, end E)
@@ -1653,7 +1645,7 @@ def main():
                   'script %s' % ('timed out' if 'TIMED OUT' in t else 'did not finish' if 'Script FINISHED' not in t else 'ok'))
 
     # --- checked homing (issue 206): where every home of HOMECHECK ended, and after how many slow touches
-    for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'daily_hchkX', 'daily_hchkY', 'dhome_hchkX', 'dhome_hchkY') if n in done]:
+    for n in [n for n in ('stock_hchkX', 'stock_hchkY', 'stock_hchk9X', 'stock_hchk9Y', 'daily_hchkX', 'daily_hchkY') if n in done]:
         got = [(int(p), len(re.findall(r'mscnt=', t)), t) for t, p in re.findall(r'(.*?)[XY] position (-?\d+)', log(n), re.S)]
         bad = ['%d homes' % len(got)] if len(got) != len(HOMECHECK) else []
         new = [h[0] for h in HOMECHECK].index('new motor phase')  # learns the mean of its 8 touches, 562 (+-64)
@@ -1696,12 +1688,12 @@ def main():
     # Homing on the new stepper (issue 201): every touch of every home stops with the motor at the phase (MSCNT)
     # and the counted position it has when the stock interrupt makes the move, i.e. at the very same step.
     for ax in 'XY':
-        nh, nd = 'dhome_hchk' + ax, 'daily_hchk' + ax
+        nh, nd = 'daily_hchk' + ax, 'stock_hchk9' + ax
         if nh in done and nd in done:
             # (and each home ends with the motor where it ends there: PrintPos, 1/256 full step)
             th, td = (re.findall(r'mscnt=\s*(\d+) pos=(-?\d+)|[XY] position (-?\d+)', log(n)) for n in (nh, nd))
             diff = [i for i, (x, y) in enumerate(zip(th, td)) if x != y]
-            check('homing', 'FTS_HOMING: %s touches stop at the step the stock interrupt stops at' % ax,
+            check('homing', 'new stepper: %s touches stop at the step the stock interrupt stops at' % ax,
                   len(th) == len(td) >= 2 * len(HOMECHECK) and not diff,
                   '%d touches and end positions, all equal' % len(th) if not diff and len(th) == len(td) else
                   '%d vs %d touches, first difference at touch %s' % (len(th), len(td), diff[:1]))
@@ -1782,7 +1774,7 @@ def main():
             return (np.searchsorted(t, t + 0.010) - np.arange(len(t))).max() / 0.010 / V.SPM[ax]
         def extent(r, ax):
             p = np.cumsum(r[ax][1]); return int(p.max() - p.min()) if len(p) else 0
-        for n, cap in (('stock_travel', 200), ('fts_travel', 300), ('fineharm_travel', 300), ('daily_travel', 300), ('dhome_travel', 300)):
+        for n, cap in (('stock_travel', 200), ('fts_travel', 300), ('harm_travel', 300), ('daily_travel', 300)):
             if n not in done: continue
             r = vcd(n); L = log(n)
             got = [tuple(map(int, m)) for m in re.findall(r'M203 X(\d+)(?:\.\d+)? Y(\d+)', L)][-2:-1]  # M503: normal, then silent mode
@@ -1793,7 +1785,7 @@ def main():
                     for ax in 'XY' if (extent(r, ax), r[ax][1].sum()) != (extent(ref, ax), ref[ax][1].sum()) or extent(r, ax) != 23000 - 4000 * (ax == 'Y')]
             reps = [tuple(map(int, x)) for x in re.findall(r'Event stepping: late steps (\d+), shifts (\d+)', L)]
             # late steps (over 20 us) are reported, not checked, as in the tick test
-            if n in ('daily_travel', 'dhome_travel') and (len(reps) < 2 or reps[-1][1]):
+            if n == 'daily_travel' and (len(reps) < 2 or reps[-1][1]):
                 bad.append('M960 event reports %s (want the last one with no time line shift)' % reps)
             check('travel', '%s: M203 cap %d, passes at %d mm/s end where stock ends' % (n, cap, cap), not bad,
                   '; '.join(bad) or 'top X %.0f / Y %.0f mm/s, extent X %d Y %d steps, net as stock%s'

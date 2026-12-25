@@ -48,13 +48,10 @@ enum BlockFlag {
     BLOCK_FLAG_DDA_LOWRES = 8,
     // Block starts with Zeroed E counter
     BLOCK_FLAG_E_RESET = 16,
-    // Block runs on the time-sliced stepper (FTS_STEPPER builds): planned with endstops off.
-    BLOCK_FLAG_FTS = 32,
     // The block's trapezoid has been computed: calculate_trapezoid_for_block() may skip the
     // computation when the rates come out the same as stored (optimization only).
     BLOCK_FLAG_TRAPEZOID_SET = 64,
-    // FTS_HOMING: the block runs with no axis delayed or shaped (planned while homing or probing, the
-    // moves the stock interrupt made before).
+    // FTS_STEPPER: the block runs with no axis delayed or shaped (planned while homing or probing).
     BLOCK_FLAG_FTS_DIRECT = 128,
 };
 

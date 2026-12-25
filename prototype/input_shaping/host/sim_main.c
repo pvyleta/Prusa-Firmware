@@ -12,33 +12,15 @@
 
 static unsigned blk_idx;
 static FILE *out;
-static unsigned long now; // in DDA event periods (1/16 ms)
+#define SUB 16u // time unit of the trace: 1/16 ms
+static unsigned long now; // in 1/16 ms
 static long steps_out[4];
 
 const fts_block_t *fts_hook_next_block(void) { return blk_idx < TEST_NBLOCKS ? &test_blocks[blk_idx] : 0; }
 void fts_hook_block_done(void) { ++blk_idx; }
 
-static uint8_t dirs;
-void fts_hook_set_dir(uint8_t axis, uint8_t negative) { if (negative) dirs |= 1 << axis; else dirs &= ~(1 << axis); }
-void fts_hook_step(uint8_t axis)
-{
-    int d = (dirs >> axis) & 1 ? -1 : 1;
-    steps_out[axis] += d;
-    fprintf(out, "%lu,%u,%d\n", now, axis, d);
-}
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
 
-#ifdef FTS_FINE
-// times in DDA event periods with a fraction: the step falls in the slot after this event.
-// Fourth column: 1 for a step on the grid (axis at FTS_FINE_FAST or faster), 0 for a timed one.
-static void fine_step(uint8_t axis, uint8_t off, uint8_t n, uint8_t direct)
-{
-    int d = (fts_dda.dir >> axis) & 1 ? -1 : 1;
-    for (uint8_t i = 0; i < n; ++i) {
-        steps_out[axis] += d;
-        fprintf(out, "%.4f,%u,%d,%u\n", now + 1 + off / 125.0, axis, d, direct);
-    }
-}
-#endif
 
 int main(int argc, char **argv)
 {
@@ -69,15 +51,13 @@ int main(int argc, char **argv)
     }
     out = fopen(argv[5], "w");
     unsigned idle = 0;
-    // Same schedule as the AVR wiring: an event every 1/16 ms while moving; at the end of a
-    // tick the next slice is loaded, and an idle tick waits a whole millisecond.
+    // One tick boundary per millisecond, as on the AVR: it plans the steps of the next tick.
     while (idle < 200) {
         while (fts_produce()) { if (pa_at && ++nt == pa_at) fts_set_pa_half((uint8_t)pa_h1); }
-#ifdef FTS_EVENT
         {
-            // event-driven: the steps of a whole tick at their exact times (in DDA periods)
+            // the steps of a whole tick at their exact times (in 1/16 ms)
             fts_ev_out_t o;
-            if (fts_event_boundary(&o)) { now += FTS_SUB; idle = (fts_busy() || blk_idx < TEST_NBLOCKS) ? 0 : idle + 1; continue; }
+            if (fts_event_boundary(&o)) { now += SUB; idle = (fts_busy() || blk_idx < TEST_NBLOCKS) ? 0 : idle + 1; continue; }
             idle = 0;
             for (uint8_t a = 0; a < 4; ++a) {
                 const int d = (o.dir >> a) & 1 ? -1 : 1;
@@ -96,26 +76,9 @@ int main(int argc, char **argv)
 #endif
                 }
             }
-            now += FTS_SUB;
+            now += SUB;
             continue;
         }
-#endif
-#ifdef FTS_FINE
-        // exact step times: the DDA event works one slot ahead (see fts_core.h)
-        fts_fine_out_t fo; fo.mask = fo.dmask = 0;
-        const uint8_t end = fts_dda_event_fine(&fo);
-        for (uint8_t a = 0; a < 2; ++a) {
-            if (fo.mask & (1 << a)) fine_step(a, fo.off[a], fo.n[a], 0);
-            if (fo.dmask & (1 << a)) fine_step(a, 0, fo.n[a], 1);
-        }
-        if (end) {
-#else
-        if (fts_dda_event()) {
-#endif
-            if (fts_tick_boundary()) { now += FTS_SUB; idle = (fts_busy() || blk_idx < TEST_NBLOCKS) ? 0 : idle + 1; continue; }
-            idle = 0;
-        }
-        now += 1;
     }
     fclose(out);
     int bad = 0;

@@ -1,4 +1,4 @@
-// Host test of the harmonic compensation with event-driven stepping (FTS_EVENT, fts_core.c).
+// Host test of the harmonic compensation with event-driven stepping (fts_core.c).
 // Random speeds and reversals on X, as hc_test.c: each tick goes through fts_event_boundary()
 // and the steps get their times as the step interrupt makes them (fts_event_avr.h). Every step
 // must fall where the ideal position crosses the cell boundary, the boundaries shifted by the
@@ -7,7 +7,7 @@
 // before the tick start) and are counted apart. Between runs the axis is moved outside, as the
 // stock interrupt does. Now and then a babystep moves the motor a step that the plan does not
 // know of (fts_hc_move_idx): the steps after it must still fall on the shifted boundaries.
-// Build and run: make evhc_test (needs -DFTS_EVENT -DFTS_HARMONICS)
+// Build and run: make evhc_test (needs -DFTS_HARMONICS)
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -16,7 +16,6 @@
 const fts_block_t *fts_hook_next_block(void) { return 0; }
 void fts_hook_block_done(void) {}
 void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
-void fts_hook_step(uint8_t axis) { (void)axis; }
 
 static int8_t tab[32];
 static long base, pos, bs; // bs: babysteps, the motor's lead over the plan

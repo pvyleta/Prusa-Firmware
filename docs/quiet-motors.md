@@ -13,11 +13,11 @@ Measured with a microphone next to the author's printer with 0.9° motors; dB va
 See [0.9° steppers and driver tuning](steppers.md#linearity-correction): constant torque at 25 made a
 40 mm/s diagonal 5 dB quieter than no correction.
 
-## Exact step timing (`FTS_EVENT`)
+## Exact step timing
 
-The plain new stepper makes steps on a 62.5 µs grid. `FTS_EVENT` drops the grid: every X and Y step comes
+The new stepper first made its steps on a 62.5 µs grid. Since issue #201 it has no grid: every X and Y step comes
 from its own timer interrupt at its exact time (within about 1 µs, up to 10 µs when X and Y fall due
-together). It also uses less CPU than the earlier `FTS_FINE` option. On the author's printer since 2026-12-19
+together). On the author's printer since 2026-12-19
 (test build 12, together with `FTS_HARMONICS`): motion and sound tests without filament, no print yet.
 
 ## Tone cancelling (`FTS_HARMONICS`, `M594`)
@@ -38,12 +38,12 @@ M500                        ; store E, A, B, C, D and R (not F, S, H)
 ```
 
 It can also be switched on and off in Settings > Input shaping > Tone cancel, which stores the choice
-right away. On a blank EEPROM (and after `M502`) it is on in `FTS_EVENT` builds (off without), with the values measured on the author's printer as defaults
+right away. On a blank EEPROM (and after `M502`) it is on, with the values measured on the author's printer as defaults
 (`X C99 D171 R0`, `Y C100 D8 R1`, OMC 0.9° motors).
 
 Results on Y, 2nd harmonic only:
 
-| Y speed | grid build (`M594 Y C150 D11 R1`) | `FTS_EVENT` build (`M594 Y C100 D8 R1`) |
+| Y speed | the earlier grid build (`M594 Y C150 D11 R1`) | exact step timing (`M594 Y C100 D8 R1`) |
 |---|---|---|
 | 30 mm/s | 9.8 dB louder | 0.8 dB quieter |
 | 40 mm/s | 0.3 dB quieter | 4.8 dB quieter |
@@ -53,9 +53,8 @@ Results on Y, 2nd harmonic only:
 | 100 mm/s | 0.7 dB quieter | 1.8 dB quieter |
 | 130 mm/s | 2.4 dB louder | 0.3 dB louder |
 
-On the plain 62.5 µs grid the shifted steps get rounded and make new tones at low speed. With `FTS_EVENT`,
-which makes every shifted step at its exact time, those are gone. That is why `FTS_HARMONICS` belongs
-together with `FTS_EVENT`. The two columns were measured on different days with different settings.
+On the 62.5 µs grid of the earlier builds the shifted steps got rounded and made new tones at low speed. With
+every shifted step at its exact time those are gone. The two columns were measured on different days with different settings.
 
 Limits: the defaults have no speed band (on at every speed); the CPU numbers in the prototype README
 (`diagmax`, up to 71 % stepper CPU) are with it on at every speed, and a band (H) only saves CPU. Finding the amplitude
@@ -88,7 +87,7 @@ harmonic 6 dB louder). So try it at the loudest speed, and keep it only if it is
 nothing else got louder. To tune: find the loudest Y (or X) speed, then step `D` in 30° steps at
 `C100`, take the quietest, then try `C` 50 to 200.
 
-### Z (`FTS_EVENT` builds)
+### Z
 
 `M594 Z` works the same way on the two Z motors (stock 1.8°, 16 microsteps, one driver, 6.25 electrical
 periods per mm). Event stepping makes every Z step at its own time for this (before, Z steps close to
@@ -104,7 +103,7 @@ the 1 ms tick went out together with it, up to 190 µs early). Measured on the a
 | `D180`: `C50` / `C100` / `C200` | -61.7 / -65.9 / -69.1 dB |
 
 `M594 Z` is off by default (`C0 D180 R0`; `M594 Z C200` turns on the values above), since Z runs at 16 mm/s now (below). At 6.7 mm/s the loud tone is the 4th harmonic (167 Hz),
-which `M594` does not have. Homing still runs on the stock stepper, without `M594` (issue 134).
+which `M594` does not have. Homing runs without `M594` (issue 134).
 Cost: about 1.1 KB of flash and 98 B of RAM; a Z move alone takes about 11 points more stepper CPU
 (simavr: 28.5 to 39.6 %), a travel with a Z lift about 4.5.
 

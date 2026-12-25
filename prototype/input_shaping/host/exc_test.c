@@ -13,19 +13,23 @@
 #include "fts_shapers.h"
 
 static long pos[4];
-static int8_t dirs[4] = {1, 1, 1, 1};
 const fts_block_t *fts_hook_next_block(void) { return 0; }
 void fts_hook_block_done(void) {}
-void fts_hook_set_dir(uint8_t axis, uint8_t negative) { dirs[axis] = negative ? -1 : 1; }
-void fts_hook_step(uint8_t axis) { pos[axis] += dirs[axis]; }
+void fts_hook_set_dir(uint8_t axis, uint8_t negative) { (void)axis; (void)negative; }
+// One tick of the motors: the steps the tick boundary plans (fts_event_boundary) are counted at once.
+static void ev_tick_steps(void)
+{
+    fts_ev_out_t o;
+    if (fts_event_boundary(&o)) return;
+    for (uint8_t a = 0; a < 4; ++a) pos[a] += ((o.dir >> a) & 1) ? -(long)o.n[a] : (long)o.n[a];
+}
 
 static long maxrate; // most steps in one tick
 static void tick(void)
 {
     while (fts_produce()) {}
     long p0 = pos[0];
-    fts_tick_boundary();
-    while (!fts_dda_event()) {}
+    ev_tick_steps();
     if (labs(pos[0] - p0) > maxrate) maxrate = labs(pos[0] - p0);
 }
 
