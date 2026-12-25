@@ -33,14 +33,14 @@ less sensitive; see [Crash detection tuning](crash-detection.md).
 
 ## Checked X/Y homing
 
-After a passed selftest (and a restart, the first time) the firmware knows the motor phase (the driver's position within one electrical period:
-0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines the axis up with it, so home
-is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the phase must be within a third
-of a period of the stored one, and the axis must have stopped about where the touch before did (at most 0.3 mm earlier
-or 3 mm later, 1.5 mm on 0.9° motors). Otherwise it touches again, up
-to 8 slow touches. A good home takes as long as before. If all 8 touches agree with each other but not with the stored
-phase (a new motor, a moved pulley), the new phase is stored. If they never agree, homing ends as it did before, with
-`homing X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
+After a passed selftest (and a restart, the first time) the firmware knows the motor phase (the driver's position
+within one electrical period: 0.64 mm on 1.8° motors, 0.32 mm on 0.9° ones) at the X and Y end stops, and homing lines
+the axis up with it, so home is the same place every time. Homing now checks itself, like Prusa's MK3.5 firmware: the
+phase must be within a third of a period of the stored one, and the axis must have stopped about where the touch before
+did (at most 0.3 mm earlier or 3 mm later, 1.5 mm on 0.9° motors). Otherwise it touches again, up to 8 slow touches. A
+good home takes as long as before. If all 8 touches agree with each other but not with the stored phase in three homes
+in a row (a new motor, a moved pulley), the new phase is stored. Until then, or if they never agree, homing ends as it did before, with `homing
+X: touches differ` on the serial line. 0.9° motors are now lined up as well; before, most were not.
 
 Measured on an MK3S with 0.9° motors, 21 cold homes per axis. Before, X stalled at three spots and Y at two, 0.08 mm (one
 full motor step) apart, and X was not lined up. With the check, every home ended at the stored phase: X took one slow
@@ -56,6 +56,35 @@ of the touches shows the slips. With the new values 40 of 40 X homes landed with
 touch without the steady two-period slip of before (cold printer). 1.8° motors are unchanged and were not measured.
 
 Status: on the printer with 0.9° motors; sim only (MK404) with 1.8° motors.
+
+## Faster, self-tuning X/Y homing
+
+Build option `HOMING_AUTOTUNE`, off by default. X and Y home at the speeds of Prusa's MK3.5 (70 mm/s, 1.8° motors) and
+MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGuard threshold itself:
+
+- The first home of each axis touches the end stop with the thresholds 4 down to -8, up to 5 times each, and stores
+  the middle of the range that works in the EEPROM. The display says "Calibrating home" meanwhile.
+- A threshold is good if the touches stop where the last one did. A slip that is the same every time counts as bad too,
+  because each slip makes the next touch go one electrical period further. A threshold that always stops a little before
+  the end stop shows in the comparison with the higher ones.
+- Lower thresholds report the stall a little earlier: 0.25 mm between 2 and -8 on X of the owner's printer. Home then
+  goes to the calibrated motor phase next to the stop, so with a calibrated phase the middle is taken of the thresholds
+  that stop within a third of an electrical period of it.
+- The axis is tuned again when the motor type changes, or when three touches of one home slip. Never while a print is
+  recovered after a crash or a power panic: an axis without a stored value then homes the old way.
+- The home that tunes never changes the stored motor phase; a later one still can, as described above. The phase
+  calibration (`G28 X C`, selftest) never tunes.
+- If fewer than two thresholds in a row work, homing stays as in a build without the option until the next restart, and
+  a stored value is forgotten.
+- `M924` prints the tuned values (127: none), `M924 T` forgets them, `M924 X<n> Y<n>` sets fixed ones until the restart.
+
+The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the
+thresholds at which home landed 0.3 to 1.3 mm off because the motor slipped.
+
+Status: on the printer with 0.9° motors and `FTS_HOMING`, cold (2026-12-25). Sim only (MK404): without `FTS_HOMING`, with
+1.8° motors, and no tuning after a crash. Not tested: warm, and power panic recovery. Tuning took 19 to 28 s per axis; three rounds gave X -3, -5, -5 and Y -6 each time. Then 40 of 40 X
+homes ended within 0.03 mm (sheet edge) and 40 of 40 Y homes ended without a slip in time, touch position and phase. A
+home from 60 mm takes about 1.7 s on X (2.4 s before) and 1.8 s on Y (2.5 s before).
 
 ## Linearity correction
 

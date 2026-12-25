@@ -1,5 +1,5 @@
 diff --git a/parts/components/TMC2130.cpp b/parts/components/TMC2130.cpp
-index 1f1d6ad..ca3ec0f 100644
+index 1f1d6ad..2747d97 100644
 --- a/parts/components/TMC2130.cpp
 +++ b/parts/components/TMC2130.cpp
 @@ -184,6 +184,10 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
@@ -13,7 +13,7 @@ index 1f1d6ad..ca3ec0f 100644
      if (m_bDir)
  	{
          m_iCurStep-=m_uiStepIncrement;
-@@ -192,8 +196,40 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
+@@ -192,8 +196,48 @@ void TMC2130::OnStepIn(struct avr_irq_t * irq, uint32_t value)
  	{
          m_iCurStep+=m_uiStepIncrement;
  	}
@@ -24,12 +24,12 @@ index 1f1d6ad..ca3ec0f 100644
 +    if (bStops)
 +    {
 +        const int32_t iStop = m_vStops.front();
++        const int32_t iSGT = (static_cast<int32_t>((m_regs.raw[0x6D] >> 16U) & 0x7FU) ^ 64) - 64;
 +        if (m_bTouched && !m_bDir && !m_bRebound)
 +        {
 +            // Leaving the stop after a stall that was reported late (SetRebound): the motor is periods away from it
 +            m_bRebound = true;
-+            const int32_t iSGT = static_cast<int32_t>((m_regs.raw[0x6D] >> 16U) & 0x7FU);
-+            if ((iSGT ^ 64) - 64 > m_iReboundSGT) m_iCurStep += 1024 * m_iRebound;
++            if (m_iTouchSGT > m_iReboundSGT) m_iCurStep += 1024 * m_iRebound;
 +        }
 +        if (m_iCurStep < iStop - 512)
 +        {
@@ -41,7 +41,11 @@ index 1f1d6ad..ca3ec0f 100644
 +        {
 +            m_iCurStep = iStop;
 +            m_bTouched = true;
-+            if (m_bDir) m_bRebound = false;
++            if (m_bDir)
++            {
++                m_bRebound = false;
++                m_iTouchSGT = iSGT; // home_exit changes it before the axis leaves the stop
++            }
 +            bStall = m_bDir && m_iSlips >= m_iStallSlips; // stepping away from the stop is no stall
 +        }
 +        else if (m_bTouched && m_iField > std::max(iStop, m_vStops.size() > 1 ? m_vStops[1] : iStop) + 2048)
@@ -50,12 +54,16 @@ index 1f1d6ad..ca3ec0f 100644
 +            m_iSlips = 0;
 +            if (m_vStops.size() > 1) m_vStops.erase(m_vStops.begin());
 +        }
++        for (const auto &early : m_vEarly)
++        {
++            if (m_bDir && iSGT <= early.first && m_iField < iStop + early.second) bStall = true;
++        }
 +    }
 +    else if (!cfg.bHasNoEndStops)
      {
          if (m_iCurStep<0)
          {
-@@ -259,6 +295,12 @@ TMC2130::TMC2130(char cAxis):Scriptable(std::string("") + cAxis),GLMotor(cAxis)
+@@ -259,6 +303,13 @@ TMC2130::TMC2130(char cAxis):Scriptable(std::string("") + cAxis),GLMotor(cAxis)
  	RegisterActionAndMenu("ToggleStall","Toggles the stallguard condition on the next step.",ActToggleStall);
  	RegisterActionAndMenu("Stall","Sets the diag flag immediately.",ActSetDiag);
  	RegisterActionAndMenu("Reset","Clears the diag flag immediately",ActResetDiag);
@@ -63,12 +71,13 @@ index 1f1d6ad..ca3ec0f 100644
 +	RegisterAction("ClearStops","Back to the simple end stop at 0",ActClearStops);
 +	RegisterAction("SetSlips","How many electrical periods the motor slips at an AddStop stop before it reports the stall (default 0)",ActSetSlips,{ArgType::Int});
 +	RegisterAction("SetRebound","With a StallGuard threshold (SGT) above the first value, the motor ends this many electrical periods away from an AddStop stop (default 0)",ActSetRebound,{ArgType::Int,ArgType::Int});
++	RegisterAction("AddEarly","With a StallGuard threshold (SGT) of the first value or below, the stall shows this far (1/256 full steps) before an AddStop stop",ActAddEarly,{ArgType::Int,ArgType::Int});
 +	RegisterAction("SetMSCNT","Sets the motor's microstep counter, 0-1023 (which phase the end stop is at)",ActSetMSCNT,{ArgType::Int});
 +	RegisterAction("PrintPos","Prints the axis position in 1/256 full steps from the end stop",ActPrintPos);
  }
  
  TMC2130::~TMC2130()
-@@ -266,7 +308,7 @@ TMC2130::~TMC2130()
+@@ -266,7 +317,7 @@ TMC2130::~TMC2130()
  	CancelTimer(m_fcnStandstill,this);
  }
  
@@ -77,7 +86,7 @@ index 1f1d6ad..ca3ec0f 100644
  {
  	switch (iAct)
  	{
-@@ -279,6 +321,28 @@ Scriptable::LineStatus TMC2130::ProcessAction (unsigned int iAct, const std::vec
+@@ -279,6 +330,32 @@ Scriptable::LineStatus TMC2130::ProcessAction (unsigned int iAct, const std::vec
  		case ActResetDiag:
  			RaiseIRQ(DIAG_OUT,0);
  			return LineStatus::Finished;
@@ -87,6 +96,7 @@ index 1f1d6ad..ca3ec0f 100644
 +			return LineStatus::Finished;
 +		case ActClearStops:
 +			m_vStops.clear();
++			m_vEarly.clear();
 +			m_bTouched = false;
 +			m_iSlips = 0;
 +			return LineStatus::Finished;
@@ -96,6 +106,9 @@ index 1f1d6ad..ca3ec0f 100644
 +		case ActSetRebound:
 +			m_iReboundSGT = std::stoi(vArgs.at(0));
 +			m_iRebound = std::stoi(vArgs.at(1));
++			return LineStatus::Finished;
++		case ActAddEarly:
++			m_vEarly.emplace_back(std::stoi(vArgs.at(0)), std::stoi(vArgs.at(1)));
 +			return LineStatus::Finished;
 +		case ActSetMSCNT:
 +			m_regs.raw[0x6A] = std::stoi(vArgs.at(0)) & 1023;
@@ -107,10 +120,10 @@ index 1f1d6ad..ca3ec0f 100644
  	return LineStatus::Unhandled;
  }
 diff --git a/parts/components/TMC2130.h b/parts/components/TMC2130.h
-index 9a7bbab..8fe6555 100644
+index 9a7bbab..8aee32f 100644
 --- a/parts/components/TMC2130.h
 +++ b/parts/components/TMC2130.h
-@@ -82,8 +82,21 @@ class TMC2130: public SPIPeripheral, public Scriptable, public GLMotor
+@@ -82,8 +82,24 @@ class TMC2130: public SPIPeripheral, public Scriptable, public GLMotor
  			ActToggleStall,
  			ActSetDiag,
  			ActResetDiag,
@@ -118,14 +131,17 @@ index 9a7bbab..8fe6555 100644
 +			ActClearStops,
 +			ActSetSlips,
 +			ActSetRebound,
++			ActAddEarly,
 +			ActSetMSCNT,
 +			ActPrintPos,
  		};
  
 +        std::vector<int32_t> m_vStops; // end stop positions of the next touches (AddStop)
++        std::vector<std::pair<int, int32_t>> m_vEarly; // AddEarly
 +        int32_t m_iField = 0; // position of the motor's field, past the stop when the motor is held there
 +        bool m_bTouched = false;
 +        bool m_bRebound = false;
++        int m_iTouchSGT = 0; // threshold when the motor was last driven against the stop
 +        int m_iReboundSGT = 63, m_iRebound = 0; // SetRebound
 +        int m_iSlips = 0, m_iStallSlips = 0; // electrical periods slipped in this touch, and before a stall shows
 +
