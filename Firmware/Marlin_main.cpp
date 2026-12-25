@@ -8403,11 +8403,10 @@ void process_commands()
     uint8_t iSel = 0;
 	int16_t zraw = 0;
 	float z_val = 0;
-	char strLabel[8];
+	char strLabel[8] = ""; // stays empty if L has no text
 	uint8_t iBedC = 0;
 	uint8_t iPindaC = 0;
 	bool bIsActive=false;
-	strLabel[7] = '\0'; // null terminate.
 	size_t max_sheets = sizeof(EEPROM_Sheets_base->s)/sizeof(EEPROM_Sheets_base->s[0]);
 
 	if (code_seen('S')) {
@@ -11555,13 +11554,18 @@ void stop_and_save_print_to_ram(float z_move, float e_move)
 void restore_file_from_sd()
 {
     char filename[FILENAME_LENGTH];
-    char dir_name[9];
+    char dir_name[FILENAME_LENGTH];
     char extension_ptr[5];
     uint8_t depth = eeprom_read_byte((uint8_t*)EEPROM_DIR_DEPTH);
 
+    if (depth >= MAX_DIR_DEPTH) depth = 0; // nothing stored yet
+
+    card.cdroot(false); // the names are from the root; "Reprint" can come from another folder
     for (uint8_t i = 0; i < depth; i++) {
         eeprom_read_block(dir_name, (const char *)EEPROM_DIRS + 8 * i, 8);
-        dir_name[8] = '\0';
+        eeprom_read_block(dir_name + 8, (const char *)EEPROM_DIRS_TAIL + 4 * i, 4);
+        if (dir_name[8] == '\xff') dir_name[8] = '\0'; // stored by an older firmware
+        dir_name[12] = '\0';
         card.chdir(dir_name, false);
     }
 

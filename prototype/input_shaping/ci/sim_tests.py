@@ -252,6 +252,8 @@ RUNS = {
     'dailylang_xtext_stale': ('dailylang', 'xtext_stale.txt', []),
     'stock_sddeep': ('stock', 'sd_deep', []),
     'daily_sddeep': ('daily', 'sd_deep', []),
+    'stock_reprint': ('stock', 'sd_reprint', []),
+    'daily_reprint': ('daily', 'sd_reprint', []),
     'daily_adxl':  ('daily', 'adxl_boot.txt', []),
     'daily_calib': ('daily', 'calib_screen.txt', []),
     # HW Setup > Nozzle d.: 0.20 to 0.80 in turn, kept over a reset, then no M862.1 warning (issue 176)
@@ -358,7 +360,7 @@ for b in ('stock', 'harm', 'daily'):
 # Seconds a run takes on a 4-core CI runner with 4 runs side by side (the 'ran' lines of the CI log
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
-COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
+COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
@@ -458,6 +460,32 @@ def sd_deep_list(lfn):
         if lfn: out.append('DIR_ENTER: %s "%s"' % (path, name)); tail.insert(0, 'DIR_EXIT')
         if k < 6: out.append('%sFILE_%d.GCO 7%s' % (path, k, ' "FILE_%d.GCO"' % k if lfn else ''))
     return out + tail + ['AFTER.GCO 7' + (' "AFTER.GCO"' if lfn else '')]
+
+REPRINT_FILE = '/BENCHY.V2/12345678/PARTS.NEW/PART.GCO'
+
+def sd_reprint_script(d, mk404):
+    """Reprint and power panic open the file by the path in the EEPROM. Folder names with an extension, longer than
+    8 characters, were cut there. Prints a file three folders deep, goes back to the root (M21), then picks Reprint.
+    M850 L without a text stored 7 bytes of the stack as the name of the sheet."""
+    t0 = 1700000000
+    parts = REPRINT_FILE[1:].split('/')
+    files = {'/'.join(parts[:k]) + '/': ('', t0) for k in range(1, len(parts))}
+    files[REPRINT_FILE[1:]] = ('M118 E1 part printed\nM400\nM84\n', t0)
+    sd_image(d, files, mk404)
+    into = []
+    for k, n in enumerate(parts[:-1]):  # below the root the list starts with ".."
+        into += ['Encoder::TwistCW()'] * (1 + (k > 0)) + ['LCD::WaitForText(%s,%d)' % (n, 1 + (k > 0)), 'Encoder::PressAndRelease()', 'Board::WaitMs(1000)']
+    return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
+        ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)',
+         'Serial0::SendGCode(M850 S2 LABCDEFG)', 'Serial0::WaitForLineContains(LABCDEFG)',
+         'Serial0::SendGCode(M850 S1 L)', 'Serial0::WaitForLineContains(A0)'] + SD_MENU + into + \
+        ['Encoder::TwistCW()', 'Encoder::TwistCW()', 'LCD::WaitForText(>PART.GCO,-1)', 'Encoder::PressAndRelease()',
+         'Serial0::WaitForLineContains(Done printing file)', 'Board::WaitMs(2000)',
+         'Serial0::SendGCode(M21)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1000)',
+         'Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()',
+         'LCD::WaitForText(>Reprint,-1)', 'Encoder::PressAndRelease()',
+         'Serial0::WaitForLineContains(Done printing file)', 'Board::WaitMs(500)',
+         'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']
 
 def sd_bgcode_script(d, mk404):
     """Issue 178: a .bgcode file was missing from the 'Print from SD' menu without a word. It must be
@@ -631,6 +659,7 @@ SCRIPTS = {'sd_bgcode': sd_bgcode_script,
            'sd_bgmenu_only': lambda d, mk404: sd_bgmenu_script(d, mk404, True),
            'sd_many': sd_many_script,
            'sd_deep': sd_deep_script,
+           'sd_reprint': sd_reprint_script,
            'sd_m32': sd_m32_script,
            'homecheck_X': lambda d, mk404: home_check_script('X', False),
            'homecheck_Y': lambda d, mk404: home_check_script('Y', False),
@@ -1321,6 +1350,15 @@ def main():
         got = [[l.rstrip('.') for l in x.strip('.\n').splitlines()] for x in re.findall(r'Begin file list(.*?)End file list', log(n), re.S)]
         want = [sd_deep_list(False), sd_deep_list(True)]
         check('sd', '%s: M20 lists nested folders' % n, got == want, '%s lines' % [len(x) for x in got] if got == want else str(got))
+
+    for n in [n for n in runs if RUNS[n][1] == 'sd_reprint']:
+        L = log(n)
+        opened = re.findall(r'File opened: (\S+)', L)  # checked, printed, printed again
+        check('sd', '%s: Reprint finds a file in folders with an extension' % n,
+              n in done and opened == [REPRINT_FILE] * 3 and L.count('part printed') == 2 and 'Cannot enter' not in L,
+              ' '.join(opened) or 'nothing opened')
+        label = re.search(r'Sheet 1.*? L(.*?) B', L, re.S)
+        check('sd', '%s: M850 L without a text leaves the sheet name empty' % n, label and not label[1], repr(label and label[1]))
 
     for n in [n for n in runs if RUNS[n][1].startswith('sd_bgmenu')]:
         L = log(n); p = os.path.join(MK, 'out', n, 'sd.txt')

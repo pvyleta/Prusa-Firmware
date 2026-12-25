@@ -620,7 +620,7 @@ void CardReader::checkautostart(bool force)
   bool found=false;
   while (root.readDir(p, NULL) > 0)
   {
-    for(int8_t i=0;i<(int8_t)strlen((char*)p.name);i++)
+    for(uint8_t i=0;i<sizeof(p.name);i++) // the name in a directory entry has no terminating null
     p.name[i]=tolower(p.name[i]);
     //Serial.print((char*)p.name);
     //Serial.print(" ");

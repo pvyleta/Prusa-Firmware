@@ -3166,11 +3166,8 @@ static const char* lcd_display_message_fullscreen_nonBlocking_P(const char *msg)
 
         // Previous row ended with a complete word, so the first character in the
         // next row is a whitespace. We can skip the whitespace on a new line.
-        if (pgm_is_whitespace(msg) && ++msg == nullptr)
-        {
-            // End of the message.
-            break;
-        }
+        if (pgm_is_whitespace(msg))
+            ++msg;
 
         uint8_t linelen = 0;
         while (linelen < LCD_WIDTH && txt_rd(msg + linelen) != 0)
@@ -7562,6 +7559,7 @@ static void lcd_print_sdfile(const char* filename, bool check)
 
     for (uint_least8_t i = 0; i < depth; i++) {
         eeprom_update_block_notify(card.dir_names[i], (uint8_t*)EEPROM_DIRS + 8 * i, 8);
+        eeprom_update_block_notify(card.dir_names[i] + 8, (uint8_t*)EEPROM_DIRS_TAIL + 4 * i, 4);
     }
 
   if (check && !check_file(selected_filename)) {

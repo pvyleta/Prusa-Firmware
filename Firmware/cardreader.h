@@ -122,7 +122,7 @@ public:
 #ifdef SDCARD_SORT_ALPHA
   bool presort_flag;
 #endif // SDCARD_SORT_ALPHA
-  char dir_names[MAX_DIR_DEPTH][9];
+  char dir_names[MAX_DIR_DEPTH - 1][FILENAME_LENGTH]; // chdir() goes MAX_DIR_DEPTH - 1 deep; a folder can have an extension
 private:
   SdFile root,*curDir,workDir,workDirParents[MAX_DIR_DEPTH];
   uint8_t workDirDepth;
