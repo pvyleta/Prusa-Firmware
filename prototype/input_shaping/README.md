@@ -494,7 +494,7 @@ call scripts in `ci/`, which also run locally:
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
   in simavr (MZV, the firmware's own step interrupts: the host model's steps at their times; CPU
   load table; 100 us pulses on the stall outputs between ticks all latched for crash detection, step 6).
-- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_HARMONICS` (farm mode off, which it needs to fit), the daily build, the daily build with `HOMING_AUTOTUNE` (`--dtune`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_HARMONICS` (farm mode off, which it needs to fit), the daily build, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--harm <elf>] [--daily <elf>] [--dailylang <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
   - flash size of every build;
@@ -504,7 +504,7 @@ call scripts in `ci/`, which also run locally:
     profiles (MK3S, 0.20mm SPEED, Prusament PLA: M862 checks, heating, G28 W, G80, intro line,
     M221 S95, M900 K0.05, 200 mm/s solid infill, retractions, end G-code), printed from the SD card
     with a blank EEPROM: every FTS build makes the X, Y and Z steps of stock (XY path within 1
-    step) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
+    step; the daily build, which tunes its homing in that G28, compared from the end of the X/Y homing on) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
     16 steps, 0.06 mm, ahead);
   - `mk404/tests/m960_settings.txt`: M960 on a blank EEPROM, M500 / M501, values out of range
     refused, a stored S0 kept over a reset, the Settings > Input shaping menu (type and X Hz)
@@ -514,10 +514,10 @@ call scripts in `ci/`, which also run locally:
     case) in shuffled directory order; the 'Print from SD' menu must list them in order, by name
     and by time, on both builds. The list is identical, screen by screen, to the one of the
     firmware before the sort speed-ups (#35, #36);
-  - checked X/Y homing (`stock_hchk*`, `daily_hchk*`, issue 206): stalls at different points of the electrical period, one
+  - checked X/Y homing (`stock_hchk*`, `fts_hchk*`, issue 206): stalls at different points of the electrical period, one
     period off and in mid-axis all end at the same home, a changed motor phase is learned; on 0.9 degree motors the homing
     threshold must be low enough that the motor doesn't end whole periods away from the stop (issue 239);
-  - tuned X/Y homing (`dtune_*`, the daily build with `HOMING_AUTOTUNE`, issue 250), on 0.9 and 1.8 degree motors: a motor
+  - tuned X/Y homing (`daily_tune*`, `HOMING_AUTOTUNE`, issue 250), on 0.9 and 1.8 degree motors: a motor
     that slips above one threshold and stops early below another; the middle is found, tuned again when that
     value slips, home stays in place, and nothing is tuned after a crash;
   - crash detection on a stalled X motor (detected, recovered, final position right);
