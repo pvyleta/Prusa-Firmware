@@ -209,6 +209,10 @@ extern void tmc2130_check_overtemp();
 extern void tmc2130_home_enter(uint8_t axes_mask);
 //exit homing (called from homeaxis after homing ends)
 extern void tmc2130_home_exit();
+#ifdef HOMING_AUTOTUNE
+//set the stallguard threshold (signed) of an axis that is homing, until tmc2130_home_exit
+extern void tmc2130_home_set_sgt(uint8_t axis, int8_t sgt);
+#endif
 
 //start stallguard measuring for single axis
 extern void tmc2130_sg_measure_start(uint8_t axis);

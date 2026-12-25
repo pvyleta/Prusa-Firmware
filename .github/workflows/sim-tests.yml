@@ -103,6 +103,8 @@ jobs:
             grep -q "option(PRINTF_SMALL" CMakeLists.txt && daily="$daily,-DPRINTF_SMALL=ON"
             grep -q "option(XFLASH_DATA" CMakeLists.txt && daily="$daily,-DXFLASH_DATA=ON"
             builds="$builds daily:$daily"
+            # the daily build with tuned X/Y homing (issue 250), simulator only for now
+            grep -q "option(HOMING_AUTOTUNE" CMakeLists.txt && builds="$builds dtune:$daily,-DHOMING_AUTOTUNE=ON"
           fi
           [ "$PART" = 1 ] && builds="$builds lean:-DFTS_STEPPER=ON,-DMMU_SUPPORT=OFF,-DFARM_MODE=OFF,-DCRASH_DUMP=OFF,-DMEMORY_DCODES=OFF,-DMEATPACK=OFF"
         elif [[ "$TARGET" == MK3 || "$TARGET" == MK3_* ]]; then
@@ -176,7 +178,7 @@ jobs:
     - name: Simulator runs (part ${{ matrix.part }})
       run: |
         fts=""
-        for b in fts harm daily; do
+        for b in fts harm daily dtune; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"
@@ -225,7 +227,7 @@ jobs:
         tar -xf parts/builds.tar
         for t in parts/sim-out-*.tar; do tar -xf "$t" -C prototype/input_shaping/mk404; done
         fts=""
-        for b in fts harm daily; do
+        for b in fts harm daily dtune; do
           [ -d build_$b ] && fts="$fts --$b build_$b/build_gen/MK3S/MK3S_ENGLISH"
         done
         [ -d build_daily ] && fts="$fts --dailylang build_daily/build_gen/MK3S/MK3S_lang_base"

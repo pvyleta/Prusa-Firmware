@@ -91,7 +91,7 @@ BG_LEND uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
 // dividing (four float divides per move, ~1.3k cycles). Can differ from the quotient in the last bit.
 BG_LEND static float mm_per_step[NUM_AXIS];
 #endif
-#ifdef FTS_STEPPER
+#if defined(FTS_STEPPER) || defined(HOMING_AUTOTUNE)
 float plan_travel_accel_override;
 #endif
 
@@ -1290,7 +1290,7 @@ Having the real displacement of the head, we can calculate the total movement le
   else
   {
     accel = ceil_u32((block->steps[E_AXIS].wide ? cs.acceleration : cs.travel_acceleration) * steps_per_mm); // convert to: acceleration steps/sec^2
-#ifdef FTS_STEPPER
+#if defined(FTS_STEPPER) || defined(HOMING_AUTOTUNE)
     const bool accel_override = plan_travel_accel_override > 0 && !block->steps[E_AXIS].wide;
     if (accel_override)
       accel = ceil_u32(plan_travel_accel_override * steps_per_mm);
@@ -1357,7 +1357,7 @@ Having the real displacement of the head, we can calculate the total movement le
     // Limit acceleration per axis
     for (uint8_t axis = 0; axis < NUM_AXIS; axis++)
     {
-#ifdef FTS_STEPPER
+#if defined(FTS_STEPPER) || defined(HOMING_AUTOTUNE)
       if (accel_override && axis <= Y_AXIS) continue;
 #endif
       if(block->steps[axis].wide && max_acceleration_steps_per_s2[axis] < accel)

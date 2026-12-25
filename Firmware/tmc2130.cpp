@@ -615,6 +615,13 @@ void tmc2130_home_enter(uint8_t axes_mask)
 #endif //TMC2130_SG_HOMING
 }
 
+#ifdef HOMING_AUTOTUNE
+void tmc2130_home_set_sgt(uint8_t axis, int8_t sgt)
+{
+	tmc2130_wr(axis, TMC2130_REG_COOLCONF, (uint32_t)(sgt & 0x7f) << 16);
+}
+#endif
+
 void tmc2130_home_exit()
 {
 	printf_P(XSTR("tmc2130_home_exit tmc2130_sg_homing_axes_mask=0x%02x\n"), tmc2130_sg_homing_axes_mask);

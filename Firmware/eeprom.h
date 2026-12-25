@@ -159,7 +159,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0F72 3954 | uint8   | EEPROM_UVLO_E_ABS                     | ???          | ffh 0                 | E axis was in relative mode (M83)                 | Power Panic  | D3 Ax0f72 C1
 | 0x0F72 3954 | uint8   | ^                                     | ???          | ffh 1                 | E axis was in absolute mode (M82)                 | Power Panic  | ^
 | 0x0F6E 3950 | float   | EEPROM_UVLO_CURRENT_POSITION_E        | ???          | ff ff ff ffh          | Saved machine position (E axis)                   | Power Panic  | D3 Ax0f6e C4
-| 0x0F6C 3948 | uint16  | EEPROM_UVLO_SAVED_SEGMENT_IDX         | all          | ff ffh 65535          | Saved index of multi-segment move                 | Power Panic  | D3 Ax0f6c C2
+| 0x0F6C 3948 | uint16  | EEPROM_UVLO_SAVED_SEGMENT_IDX         | all          | ff ffh 65535          | Interrupted move: G1 segment, or arc place /65535 | Power Panic  | D3 Ax0f6c C2
 | 0x0F6B 3947 | ???     | _EEPROM_FREE_NR4_                     | ???          | ffh 255               | _Free EEPROM space_                               | _free space_ | D3 Ax0f6b C1
 | 0x0F6A 3946 | ???     | _EEPROM_FREE_NR5_                     | ???          | ffh 255               | _Free EEPROM space_                               | _free space_ | D3 Ax0f6a C1
 | 0x0F69 3945 | uint8   | EEPROM_CRASH_DET                      | ffh 255      | ffh 255               | Crash detection: __enabled__                      | LCD menu     | D3 Ax0f69 C1
@@ -437,6 +437,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0BF4 3060 | uint8   | EEPROM_FTS_HC_REV_Z                   | 00h - 01h    | ffh 255 (= R0)        | Tone cancelling R flag of Z (M594 Z R)            | M500         | D3 Ax0bf4 C1
 | 0x0BEC 3052 | int16   | EEPROM_FTS_HC_PAR_Z                   | see M594     | ff ffh (= default)    | Tone cancelling Z A B C D, sign flipped           | M500         | D3 Ax0bec C8
 | 0x0BEA 3050 | uint16  | EEPROM_LANG_CODE                      | see language.h | ff ffh (= none)     | Language set, kept after a firmware update        | LCD menu     | D3 Ax0bea C2
+| 0x0BE8 3048 | uint8   | EEPROM_HOMING_SGT                     | see homing_sgt_load() | ffh 255 (= not tuned) | X, Y homing StallGuard threshold (HOMING_AUTOTUNE) | G28, M924 T | D3 Ax0be8 C2
 
 
 |Address begin|Bit/Type | Name                                  | Valid values | Default/FactoryReset  | Description                                       |Gcode/Function| Debug code
@@ -705,7 +706,7 @@ static Sheets * const EEPROM_Sheets_base = (Sheets*)(EEPROM_SHEETS_BASE);
 #define EEPROM_FTS_SHAPER_X (EEPROM_FTS_SHAPER_TYPE - 2) // uint16: X frequency in 0.1 Hz, 0 or 50 to 5000
 #define EEPROM_FTS_SHAPER_Y (EEPROM_FTS_SHAPER_X - 2) // uint16: Y frequency in 0.1 Hz, 0 or 50 to 5000
 // Tone cancelling M594 (FTS_HARMONICS builds only use these)
-#define EEPROM_FTS_HC_ENABLE (EEPROM_FTS_SHAPER_Y - 1) // uint8: 0/1, else off
+#define EEPROM_FTS_HC_ENABLE (EEPROM_FTS_SHAPER_Y - 1) // uint8: 0/1, else the default (on in FTS_STEPPER builds)
 #define EEPROM_FTS_HC_REV (EEPROM_FTS_HC_ENABLE - 1) // uint8: R of X in bit 0, of Y in bit 1
 #define EEPROM_FTS_HC_PAR (EEPROM_FTS_HC_REV - 16) // 8 x int16 with the sign bit flipped: X A B C D, Y A B C D; A, C -400..400, B, D -360..360
 #define EEPROM_FTS_CARRIAGE_G (EEPROM_FTS_HC_PAR - 2) // uint16: bed carriage mass in g for M74, 300 to 5000, else the default
@@ -718,8 +719,11 @@ static_assert(EEPROM_TMC2130_IRUN_IHOLD == 0x0C0F, "Motor currents must stay whe
 static_assert(EEPROM_FTS_SHAPER_ENABLE < EEPROM_TMC2130_IRUN_IHOLD, "FTS shaper settings overlap the motor currents.");
 #endif
 
+// HOMING_AUTOTUNE builds: homing StallGuard threshold of X, Y, 2 x uint8, see homing_sgt_load() in Marlin_main.cpp
+#define EEPROM_HOMING_SGT (EEPROM_LANG_CODE - 2)
+
 //This is supposed to point to last item to allow EEPROM overrun check. Please update when adding new items.
-#define EEPROM_LAST_ITEM EEPROM_LANG_CODE
+#define EEPROM_LAST_ITEM EEPROM_HOMING_SGT
 // !!!!!
 // !!!!! this is end of EEPROM section ... all updates MUST BE inserted before this mark !!!!!
 // !!!!!

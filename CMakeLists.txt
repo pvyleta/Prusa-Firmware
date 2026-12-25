@@ -81,7 +81,10 @@ option(XFLASH_DATA "Diagnostic serial texts and rarely read tables in the extern
 if(XFLASH_DATA AND NOT PRINTF_SMALL)
   message(FATAL_ERROR "XFLASH_DATA needs PRINTF_SMALL=ON")
 endif()
-foreach(opt FTS_STEPPER FTS_HARMONICS FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
+# X and Y home at about the speed of Prusa's MK3.5 and MK4, with a StallGuard threshold each printer finds for itself at
+# its first home (HOMING_AUTOTUNE in Firmware/Marlin_main.cpp, issue 250)
+option(HOMING_AUTOTUNE "Faster X/Y homing with a stall threshold tuned by the printer (experimental)" OFF)
+foreach(opt HOMING_AUTOTUNE FTS_STEPPER FTS_HARMONICS FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
   if(${opt})
     add_compile_definitions(${opt})
   endif()

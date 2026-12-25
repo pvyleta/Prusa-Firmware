@@ -174,6 +174,7 @@ Results, stock firmware against the `FTS_STEPPER` build:
 | `crash.txt` (X stall in the middle of a move) | crash detection, re-homing and recovery run as on stock |
 | `power_panic.txt` (SD print of `power_panic.sd.gcode` at 80-100 mm/s, power cut, reset, automatic recovery), with MZV | saved X/Y/E = where the motors stopped, to the step, on stock, FTS and FTS_FINE; the print recovers and ends where it should; the handler takes 164 ms as on stock |
 | `power_panic_arc.txt` (power cut on a circle of 0.4 mm moves at 45 mm/s, absolute E with a `G92 E0` every 4 moves), with MZV | the print resumes from the move the motors were in (file position in the recovery's `M26`), with E in that move's frame, as on stock. Before the fix FTS resumed 0.7-1.0 mm (2-3 moves) further on, with E up to 0.35 mm off |
+| `arc_resume.txt` (two crashes in a chain of r = 5 `G2`/`G3` arcs with another `M204` behind each), stock | the resumed arc goes on where it stopped, cut into other pieces (9 instead of 14): motors within 0.026 mm of the path. Before the fix (issue 262) they skipped part of the arc and cut across it, 0.117 mm off |
 | `tmc_eeprom.txt` (motor currents and X chopper config poked into EEPROM at 0x0C0F and 0x0C18 before boot), `tmc_blank.txt` (none) | `M913` and the chopper config in RAM show the stored X 22/20, Y 24/24 and sync 5; Z and E currents the menu cannot write (iRun 40, iRun 0) and a blank EEPROM give the compile-time defaults |
 | `ring_x.gcode` (60 mm at 150 mm/s, 2500 mm/s^2), ringing left at 57 Hz | stock 45 um, new path without shaper 27 um, ZV 1.2, MZV 0.6, ZVD 1.4, EI 3.1, 2HUMP_EI 1.5, 3HUMP_EI 3.9 um |
 | `ring_y.gcode`, ringing left at 40.4 Hz | stock 76 um, without shaper 54 um, MZV 0.3 um |
@@ -493,7 +494,7 @@ call scripts in `ci/`, which also run locally:
 - `ci/proto_tests.sh`: the core on the host (every path, all 7 shapers, exact step counts) and
   in simavr (MZV, the firmware's own step interrupts: the host model's steps at their times; CPU
   load table; 100 us pulses on the stall outputs between ticks all latched for crash detection, step 6).
-- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_HARMONICS` (farm mode off, which it needs to fit), the daily build, and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
+- The firmware job builds stock, `FTS_STEPPER`, `FTS_STEPPER` with `FTS_HARMONICS` (farm mode off, which it needs to fit), the daily build, the daily build with `HOMING_AUTOTUNE` (`--dtune`), and a "lean" `FTS_STEPPER` build with `MMU_SUPPORT`,
   `FARM_MODE`, `CRASH_DUMP`, `MEMORY_DCODES` and `MEATPACK` off (built and size-checked only).
 - `ci/sim_tests.py --stock <elf> --fts <elf> [--harm <elf>] [--daily <elf>] [--dailylang <elf>] --mk404 <MK404>` runs the MK404 runs in parallel (`--only <regex>` picks some), then checks:
   - flash size of every build;
@@ -516,6 +517,9 @@ call scripts in `ci/`, which also run locally:
   - checked X/Y homing (`stock_hchk*`, `daily_hchk*`, issue 206): stalls at different points of the electrical period, one
     period off and in mid-axis all end at the same home, a changed motor phase is learned; on 0.9 degree motors the homing
     threshold must be low enough that the motor doesn't end whole periods away from the stop (issue 239);
+  - tuned X/Y homing (`dtune_*`, the daily build with `HOMING_AUTOTUNE`, issue 250), on 0.9 and 1.8 degree motors: a motor
+    that slips above one threshold and stops early below another; the middle is found, tuned again when that
+    value slips, home stays in place, and nothing is tuned after a crash;
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);

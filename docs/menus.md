@@ -92,8 +92,8 @@ Settings
 
 ## Settings > Input shaping (new)
 
-Needs the new stepper (`FTS_STEPPER`; the release build has it). Every change is applied at once and stored
-in the EEPROM, no `M500` needed. More in [Input shaping](input-shaping.md).
+Needs the new stepper (`FTS_STEPPER`; the release build has it). Every change is applied and stored in
+the EEPROM, no `M500` needed: `X Hz` and `Y Hz` when you leave this menu, the others at once. More in [Input shaping](input-shaping.md).
 
 <img src="img/menus/input-shaping-1.png" width="320" alt="Input shaping: Shaper, Type, X Hz">
 <img src="img/menus/input-shaping-2.png" width="320" alt="Input shaping: Y Hz, Tone cancel">
@@ -104,7 +104,7 @@ in the EEPROM, no `M500` needed. More in [Input shaping](input-shaping.md).
 | Shaper | Turns the shaping on or off. Print moves stay on the new stepper, and pressure advance works with both | On (default) / Off | `M960 S1` / `S0` |
 | Type | The shaper. A click moves to the next one, from 3HUMP back to ZV | ZV, MZV, ZVD, EI, 2HUMP, 3HUMP. None (the default on a fresh EEPROM) only with `M960 T0` or `M502` | `M960 T1`…`T6` |
 | X Hz, Y Hz | Resonance frequency per axis. 0 = no shaping on that axis; 0.1 to 4.9 is raised to 5 | 0.0 - 200.0 Hz, default 0 | `M960 X… Y…` |
-| Tone cancel | Cancels the motors' hum at the speeds where it is loudest. Only in builds with `FTS_HARMONICS` | Off (default) / On | `M594 E1` / `E0` |
+| Tone cancel | Cancels the motors' hum at the speeds where it is loudest. Only in builds with `FTS_HARMONICS` | On (default in builds with `FTS_STEPPER`, such as the release build) / Off | `M594 E1` / `E0` |
 | Calibrate | ADXL345 wizard: homes, lifts to 50 mm, measures X (sensor on the extruder), then Y (sensor on the bed), shows the MZV frequencies and stores them if you confirm. About 3 minutes | | `M957` |
 | Calibrate X, Calibrate Y | The same for one axis; the other keeps its frequency | | `M957 X`, `M957 Y` |
 
@@ -181,7 +181,7 @@ These are set by G-code, usually from the slicer's start G-code. Details in the 
 | Junction deviation | `M205 J<mm>`, 0 - 0.5; `J0` = stock jerk at corners | 0.013 | No |
 | Max acceleration X / Y | `M201 X Y`, up to 4000 mm/s² | 1000 | `M500` |
 | Max travel speed X / Y | `M203 X Y`, up to 300 mm/s | 200 | `M500` |
-| Tone cancel values | `M594 X|Y|Z A B C D R`, speed band `F S H` | measured on 0.9° OMC motors; Z off | `M500` (not `F S H`) |
+| Tone cancel values | `M594 X\|Y\|Z A B C D R`, speed band `F S H` | measured on 0.9° OMC motors; Z off | `M500` (not `F S H`) |
 | Print weight on the bed | `M74 W<g>`, lowers the Y shaper frequency as the print gets heavier | 0 | No |
 | Bed carriage mass | `M74 M<g>` or `M957 W<g>` | 1200 g | `M500` |
 | Driver timing / current for a test | `TMC_SET_CHOP_<axis>`, `TMC_SET_CUR_<axis>`, `TMC_SET_WALG`, `TMC_SET_CRASH` | | No (RAM only) |

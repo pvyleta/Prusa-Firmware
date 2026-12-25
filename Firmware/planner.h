@@ -140,7 +140,7 @@ typedef struct {
 
   // Save/recovery state data
   float gcode_start_position[NUM_AXIS]; // Start (abs mm) of the original Gcode instruction
-  uint16_t segment_idx;             // The index of the for loop that generates segments
+  uint16_t segment_idx;             // The segment of a line split for mesh leveling, or the place on an arc (mc_arc)
   uint16_t gcode_feedrate;          // Default and/or move feedrate
   uint16_t sdlen;                   // Length of the Gcode instruction
 #ifdef FTS_STEPPER
@@ -190,10 +190,12 @@ extern float* max_feedrate;
 // Use M201 to override by software
 extern uint32_t* max_acceleration_mm_per_s2;
 extern uint32_t max_acceleration_steps_per_s2[NUM_AXIS];
-#ifdef FTS_STEPPER
+#if defined(FTS_STEPPER) || defined(HOMING_AUTOTUNE)
 // mm/s^2, 0 = off. Set: moves without E use it instead of M204 T, and X and Y are not capped
-// by M201 (Z and E still are). Only for shaped travel (G80 between probe points).
+// by M201 (Z and E still are). For shaped travel (G80 between probe points) and HOMING_AUTOTUNE homing.
 extern float plan_travel_accel_override;
+#endif
+#ifdef FTS_STEPPER
 // The trapezoid of a block the time-sliced stepper takes (busy set): computed from the block's
 // initial and final rate, which the planner no longer changes, or read from the block.
 void planner_fts_trapezoid(block_t *block, uint32_t *accelerate_until, uint32_t *decelerate_after);

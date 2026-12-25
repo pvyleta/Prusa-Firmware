@@ -39,6 +39,23 @@ The user interface (LCD menus, messages, G-code behaviour) stays as in stock unl
   `prototype/input_shaping/ci/sim_tests.py` (MK404, a few minutes); see `prototype/input_shaping/README.md`. CI runs
   both on every pull request (`.github/workflows/sim-tests.yml`).
 
+## Where knowledge lives
+
+Read [docs/dev/README.md](docs/dev/README.md) at the start of a session: it says which page holds what. Before
+offering an idea or starting an optimisation, search `docs/dev/dead-ends.md` and `docs/dev/decisions/`.
+
+Keep it current in the same pull request as the change:
+
+- The owner decided something that binds later work: a new record in `docs/dev/decisions/`. A decision that replaces
+  an older one sets that record's status; records are not rewritten.
+- An approach was tried and given up, or the owner turned an idea down: one line in `docs/dev/dead-ends.md`.
+- A simulator pitfall, a rule for flash, RAM or texts, a bench method, a lasting result from the printer: the page
+  of its topic in `docs/dev/`, replacing what it makes out of date.
+- Findings and progress of the task at hand go into its GitHub issue, not into the docs.
+
+The pages say how things are now and have size limits (in the README there). Notes outside the repository hold only
+what changes daily or is private: what is on the printer, who has the USB port, paths on the owner's PC.
+
 ## Git workflow
 
 1. Work on a branch; open a pull request into `MK3` or into the branch the owner named.
