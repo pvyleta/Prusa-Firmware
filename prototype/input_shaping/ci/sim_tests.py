@@ -1306,6 +1306,7 @@ def main():
               st[-1] == 'E1 Z A0 B0 C200 D180 R0' and spd[-2:] == ['F0 S0 H0', 'F0 S0 H14'], '%s, %s after %s' % (st[-1], spd[-1], spd[-2]))
         if 'stock_hcz' in done:
             rs = vcd('stock_hcz')
+            if b == 'daily': rs, r = after_xy_home(rs), after_xy_home(r)  # HOMING_AUTOTUNE tunes X and Y in the G28
             diff = ['%s %d vs %d' % (ax, rs[ax][1].sum(), r[ax][1].sum()) for ax in 'XYZ' if rs[ax][1].sum() != r[ax][1].sum()]
             check('harm', '%s: M594 Z run ends where stock does' % b, not diff, '; '.join(diff) or 'X, Y, Z net steps equal')
 

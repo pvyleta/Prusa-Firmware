@@ -18,5 +18,5 @@ The daily build has `HOMING_AUTOTUNE=ON`. The option itself stays off by default
 ## Consequences
 
 The first home of each axis after the update tunes it, about 20 to 30 s, unless a value for the same motor type is
-stored. `M924 T` tunes again. The simulator compares the homing steps with the stock firmware on the `FTS_STEPPER`
-build, since the daily build homes at another speed.
+stored. `M924 T` forgets it, and the next home tunes. The simulator compares the homing steps with the stock
+firmware on the `FTS_STEPPER` build, since the daily build homes at another speed.

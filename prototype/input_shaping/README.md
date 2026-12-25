@@ -504,7 +504,7 @@ call scripts in `ci/`, which also run locally:
     profiles (MK3S, 0.20mm SPEED, Prusament PLA: M862 checks, heating, G28 W, G80, intro line,
     M221 S95, M900 K0.05, 200 mm/s solid infill, retractions, end G-code), printed from the SD card
     with a blank EEPROM: every FTS build makes the X, Y and Z steps of stock (XY path within 1
-    step) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
+    step; the daily build, which tunes its homing in that G28, compared from the end of the X/Y homing on) and exactly the E steps the G-code asks for (36,836; the stock build with LA 1.5 ends
     16 steps, 0.06 mm, ahead);
   - `mk404/tests/m960_settings.txt`: M960 on a blank EEPROM, M500 / M501, values out of range
     refused, a stored S0 kept over a reset, the Settings > Input shaping menu (type and X Hz)
