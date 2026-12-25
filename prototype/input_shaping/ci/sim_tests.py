@@ -465,24 +465,29 @@ REPRINT_FILE = '/BENCHY.V2/12345678/PARTS.NEW/PART.GCO'
 
 def sd_reprint_script(d, mk404):
     """Reprint and power panic open the file by the path in the EEPROM. Folder names with an extension, longer than
-    8 characters, were cut there. Prints a file three folders deep, goes back to the root (M21), then picks Reprint.
+    8 characters, were cut there. Prints a file three folders deep, goes to another folder, then picks Reprint.
     M850 L without a text stored 7 bytes of the stack as the name of the sheet."""
     t0 = 1700000000
     parts = REPRINT_FILE[1:].split('/')
     files = {'/'.join(parts[:k]) + '/': ('', t0) for k in range(1, len(parts))}
+    files['OTHER/'] = ('', t0)
     files[REPRINT_FILE[1:]] = ('M118 E1 part printed\nM400\nM84\n', t0)
     sd_image(d, files, mk404)
     into = []
     for k, n in enumerate(parts[:-1]):  # below the root the list starts with ".."
         into += ['Encoder::TwistCW()'] * (1 + (k > 0)) + ['LCD::WaitForText(%s,%d)' % (n, 1 + (k > 0)), 'Encoder::PressAndRelease()', 'Board::WaitMs(1000)']
     return ['ScriptHost::SetTimeoutMs(10000)', 'ScriptHost::SetQuitOnTimeout(1)'] + WIZARD_OFF + \
-        ['Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)',
+        ['EEPROM::Poke(3849,1)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(2000)',
          'Serial0::SendGCode(M850 S2 LABCDEFG)', 'Serial0::WaitForLineContains(LABCDEFG)',
          'Serial0::SendGCode(M850 S1 L)', 'Serial0::WaitForLineContains(A0)'] + SD_MENU + into + \
         ['Encoder::TwistCW()', 'Encoder::TwistCW()', 'LCD::WaitForText(>PART.GCO,-1)', 'Encoder::PressAndRelease()',
          'Serial0::WaitForLineContains(Done printing file)', 'Board::WaitMs(2000)',
          'Serial0::SendGCode(M21)', 'Serial0::WaitForLineContains(SD card ok)', 'Board::WaitMs(1000)',
-         'Encoder::PressAndRelease()', 'Board::WaitMs(500)', 'Encoder::TwistCW()',
+         'Encoder::PressAndRelease()', 'Board::WaitMs(500)'] + ['Encoder::TwistCW()'] * 3 + \
+        ['LCD::WaitForText(>Print from SD,-1)', 'Encoder::PressAndRelease()', 'Board::WaitMs(500)',
+         'Encoder::TwistCW()', 'Encoder::TwistCW()', 'LCD::WaitForText(OTHER,2)',
+         'Encoder::PressAndRelease()', 'Board::WaitMs(1000)', 'Encoder::PressAndRelease()',
+         'LCD::WaitForText(>Print from SD,-1)', 'Encoder::TwistCCW()', 'Encoder::TwistCCW()',
          'LCD::WaitForText(>Reprint,-1)', 'Encoder::PressAndRelease()',
          'Serial0::WaitForLineContains(Done printing file)', 'Board::WaitMs(500)',
          'Serial0::SendGCode(M114)', 'Serial0::WaitForLineContains(Count)', 'Board::Quit()']

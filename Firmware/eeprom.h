@@ -178,7 +178,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 | 0x0F5B 3931 | uint16  | EEPROM_BELTSTATUS_Y                   | ???          | ff ffh                | Y Beltstatus                                      | ???          | D3 Ax0f5b C2
 | 0x0F5A 3930 | uint8   | EEPROM_DIR_DEPTH                      | 00h-ffh 0-255| ffh 255               | Directory depth                                   | ???          | D3 Ax0f5a C1
 | 0x0F32 3890 | char[4] | EEPROM_DIRS_TAIL                      | ???          | ffh 255               | 5 folder names, characters 9 to 12 of each        | Power Panic  | D3 Ax0f32 C20
-| 0x0F0A 3850 | char[8] | EEPROM_DIRS                           | ???          | ffh 255               | 5 folder names, characters 1 to 8 of each         | Power Panic  | D3 Ax0f0a C80
+| 0x0F0A 3850 | char[8] | EEPROM_DIRS                           | ???          | ffh 255               | 5 folder names, characters 1 to 8 of each         | Power Panic  | D3 Ax0f0a C40
 | 0x0F09 3849 | uint8   | EEPROM_SD_SORT                        | 00h 0        | ffh 255               | SD card sort by:     __time__                     | LCD menu     | D3 Ax0f09 C1
 | ^           | ^       | ^                                     | 01h 1        | ^                     | SD card sort by:     __alphabet__                 | LCD menu     | ^
 | ^           | ^       | ^                                     | 02h 2        | ^                     | SD card:            __not sorted__                | LCD menu     | ^
@@ -530,7 +530,7 @@ static_assert(sizeof(Sheets) == EEPROM_SHEETS_SIZEOF, "Sizeof(Sheets) is not EEP
 #define EEPROM_BELTSTATUS_Y (EEPROM_BELTSTATUS_X - 2)                           // uint16
 
 #define EEPROM_DIR_DEPTH        (EEPROM_BELTSTATUS_Y-1)
-#define EEPROM_DIRS  (EEPROM_DIR_DEPTH-80) //8 chars for each dir name, max 10 levels
+#define EEPROM_DIRS  (EEPROM_DIR_DEPTH-80) //8 chars for each dir name, 5 levels at most (room for 10)
 #define EEPROM_DIRS_TAIL (EEPROM_DIRS + 8 * 5) // in the unused half of EEPROM_DIRS (5 levels at most): characters 9 to 12 of each dir name, for a folder with an extension
 #define EEPROM_SD_SORT (EEPROM_DIRS - 1) //0 -time, 1-alpha, 2-none
 #define EEPROM_SECOND_SERIAL_ACTIVE (EEPROM_SD_SORT - 1)
