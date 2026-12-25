@@ -9,7 +9,7 @@ For people and agents who change this firmware. The pages for users of the firmw
 | [dead-ends.md](dead-ends.md) | What was tried or offered and dropped | before starting an optimisation or offering an idea |
 | [simulator.md](simulator.md) | Running MK404 and simavr, and where they differ from the printer | before writing or debugging a simulator test |
 | [flash-and-ram.md](flash-and-ram.md) | The budget, the rules for texts, static RAM and stack, what features cost | before adding code, a buffer or a text |
-| [printer-bench.md](printer-bench.md) | Flashing both chips, backups, how to measure position and sound | before a session on the printer |
+| [printer-bench.md](printer-bench.md) | Flashing both chips, how to measure position and sound | before a session on the printer |
 | [printer-results.md](printer-results.md) | What was measured on the printer and still holds; what is simulator-only | before claiming or re-measuring something |
 | [accelerometer.md](accelerometer.md) | Wiring of the ADXL345 to the Einsy, and its limits | before touching the sensor code or cable |
 | [ci.md](ci.md) | What is not obvious about the workflows, reviews and repository settings | before changing a workflow or when CI behaves oddly |
