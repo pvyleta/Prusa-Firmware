@@ -27,8 +27,8 @@ menu stores the same settings.
 G-code sliced with Prusa's stock MK3.5 printer profile also passes the checks at its start: `M862.3`
 accepts "MK3", "MK3S" and "MK3.5" (not with the MMU on), the G-code level is 2 (`M862.5 P2`), and
 `M115 U` with a version of 4 or more (Buddy firmware) asks for no upgrade. Binary G-code (`.bgcode`)
-is not supported: untick Printer Settings > General > Binary G-code. The SD menu lists such a file, but picking it
-only shows a message.
+needs a build with `BGCODE`, such as the release build: picking such a file in the SD menu offers to convert it first.
+Other builds only show a message; untick Printer Settings > General > Supports binary G-code for them.
 
 ## Motor drivers
 
