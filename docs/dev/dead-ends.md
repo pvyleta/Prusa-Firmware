@@ -19,7 +19,8 @@ again unasked. Add a line whenever an approach is given up.
 - 16 microsteps on 0.9 degree motors: issue 64 closed as not planned (12-24).
 - Cancelling the 1x motor tone with `M594`: its best phase swings about 100 degrees along the Y travel, so no fixed
   value works (12-19). A 4x term: feasible, at most 1.2 dBA, not built (issue 67).
-- Homing that ignores a lower `M203 Z`: Owner (12-20). A speed band for Z tone cancelling: not asked.
+- Homing that ignores a lower `M203 Z`: Owner (12-20). Tone cancelling Z at 16 mm/s: 14 pairs of `C` and
+  `D` tried, none sounds quieter than off (12-25, issue 139); it acts below 14 mm/s.
 - Reserving registers (`-ffixed-r2` and more) for the step interrupt: 3 to 7 points of CPU, but avr-libc's `printf`
   and `strtol` use them and would need rebuilding; Owner: too fragile (12-20, issue 130).
 - 16 microsteps on X/Y for sound: no audible difference to 8 (under 1 dB) and arcs get slower (12-20, issue 64).

@@ -1,6 +1,6 @@
 # 12. Tone cancelling is on by default on X and Y, off on Z
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [ADR 31](0031-z-tone-cancelling-is-on-below-14-mm-s.md)
 - **Date:** 2026-12-20
 - **Decided by:** Owner
 

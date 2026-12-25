@@ -1204,7 +1204,7 @@ def main():
 
     # --- M594 Z, every Z step at its own time (issue 69) ---
     def z_passes(r):
-        # constant speed Z passes of 16000 steps (40 mm at 12 mm/s), in order
+        # constant speed Z passes of 16000 steps (40 mm at 12 mm/s, at the end at 16), in order
         ts, sg = np.asarray(r['Z'][0]), np.asarray(r['Z'][1])
         # (20 ms: a first step from rest comes within 5 ms)
         cut = np.where((np.diff(ts) > 0.02) | (np.diff(sg) != 0))[0]
@@ -1235,12 +1235,13 @@ def main():
         ps = z_passes(r)
         full = [p for p in ps if len(p) == 16000]
         first = [p for p in ps if len(p) == 7940]
-        if len(full) != 4 or len(reps) != 9 or not first:
+        if len(full) != 8 or len(reps) != 12 or not first:
             check('harm', '%s: M594 Z passes' % b, False, '%d passes, %d Z reports' % (len(full), len(reps)))
             continue
         m0 = int(reps[1][0])
         off = [z_resid(p, m0) for p in full[:2]]
-        on = [z_resid(p, m0) for p in full[2:]]
+        on = [z_resid(p, m0) for p in full[2:4]]
+        fast = [z_resid(p, m0)[3] for p in full[4:]]
         mix = z_resid(first[0], m0)
         # before issue 69 Z steps went out with the 1 ms tick when close to it: 34 us rms, up to 190 us
         check('harm', '%s: Z steps at their own time' % b,
@@ -1252,14 +1253,20 @@ def main():
         check('harm', '%s: M594 Z C100 shifts Z steps as asked' % b,
               all(abs(o[3] - 100) < 15 for o in on) and all(o[3] < 5 for o in off),
               'C100: %.1f / %.1f, off: %.1f / %.1f' % (on[0][3], on[1][3], off[0][3], off[1][3]))
+        check('harm', '%s: M594 Z acts below 14 mm/s only, unless H0 (issue 139)' % b,
+              all(x < 5 for x in fast[:2]) and all(abs(x - 100) < 15 for x in fast[2:]),
+              'C100 at 16 mm/s: %.1f / %.1f, with H0 %.1f / %.1f' % tuple(fast))
         bad = [x for x in reps[2:6] if x[1] != x[2]]
         check('harm', '%s: M594 Z: C > 240 refused, index follows MSCNT over G28 Z' % b,
               L.count('M594 C above 240 needs 8 microsteps on Z, 240 used') == 1 and not bad,
               '; '.join('index %s, MSCNT gives %s' % x[1:] for x in bad) or 'index = MSCNT in all %d reports after moves' % len(reps[2:6]))
         st = re.findall(r'M594 (E\d Z A-?\d+ B-?\d+ C-?\d+ D-?\d+ R\d) F', L)
-        check('eeprom', '%s: M594 Z: blank EEPROM C0 D180 R0, M500 / M501 keep Z' % b,
-              len(st) == 9 and st[0] == 'E0 Z A0 B0 C0 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
-              ', '.join(st[k] for k in (0, 8)) if len(st) == 9 else '%d reports' % len(st))
+        check('eeprom', '%s: M594 Z: blank EEPROM C200 D180 R0, M500 / M501 keep Z' % b,
+              len(st) == 12 and st[0] == 'E0 Z A0 B0 C200 D180 R0' and st[8] == 'E1 Z A0 B0 C150 D90 R1',
+              ', '.join(st[k] for k in (0, 8)) if len(st) == 12 else '%d reports' % len(st))
+        spd = re.findall(r'M594 E\d Z .*? (F\d+ S\d+ H\d+) MSCNT', L)
+        check('eeprom', '%s: M502 brings back M594 Z C200 D180 R0 and H14' % b,
+              st[-1] == 'E1 Z A0 B0 C200 D180 R0' and spd[-2:] == ['F0 S0 H0', 'F0 S0 H14'], '%s, %s after %s' % (st[-1], spd[-1], spd[-2]))
         if 'stock_hcz' in done:
             rs = vcd('stock_hcz')
             diff = ['%s %d vs %d' % (ax, rs[ax][1].sum(), r[ax][1].sum()) for ax in 'XYZ' if rs[ax][1].sum() != r[ax][1].sum()]

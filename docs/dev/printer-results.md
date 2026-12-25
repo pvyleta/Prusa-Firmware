@@ -20,6 +20,8 @@ from one microphone position and compare only within a row. How to measure: [pri
 - Y at 150 mm/s has a sharp 1875 Hz peak (the 4x motor tone, out of reach of tone cancelling); issue 67.
 - Z: no lost steps and no clicking up to 28 mm/s (cold, empty bed). 12 mm/s was the loudest speed; at 16 the Z
   homing from 100 mm is 10 dB quieter and 1 s shorter. Mesh at Z 12 against 16: same within the repeat error.
+- `M594 Z C200 D180` as heard (2026-12-25, issue 139): homing Z at 12 mm/s 0.42 times as loud as off, at 16 mm/s 1.14
+  times. The PINDA height does not change.
 
 ## Crash detection and homing (issues 13, 239, 250)
 
