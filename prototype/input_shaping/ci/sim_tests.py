@@ -201,6 +201,7 @@ RUNS = {
     # moves: stock against the daily build with pressure advance and tone cancelling
     'stock_m601':  ('stock', 'pause_arc.txt', ['M900 K%g' % PA_K]),
     'daily_m601':  ('daily', 'pause_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
+    'stock_arcres': ('stock', 'arc_resume.txt', []),
     'stock_m603':  ('stock', 'stop_arc.txt', ['M900 K%g' % PA_K]),
     'daily_m603':  ('daily', 'stop_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     'stock_m600':  ('stock', 'm600_arc.txt', ['M900 K%g' % PA_K]),
@@ -291,6 +292,7 @@ RUNS = {
 }
 PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
 PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
+ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash (MK404: 0.026; 0.117 without the fix, issue 262)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
@@ -356,7 +358,7 @@ for b in ('stock', 'eventharm', 'daily', 'dhome'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'m45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1490,6 +1492,41 @@ def main():
         ok = skipped <= 0.1 and replayed <= 0.1 and e0 - 0.02 <= es <= e1 + 0.02
         check('power', '%s: resumes in the move it stopped in' % n, ok,
               '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
+
+    # --- arcs stopped with another M204 behind them (issue 262): two crashes in a chain of r = 5 arcs (a third within 45 s would ask at the display). A resumed arc is
+    # cut into 9 pieces instead of 14 or the other way round; counted by piece number, it went on at another place and
+    # the motors cut across the arc. While Z is at the layer they must stay on the path. ---
+    if 'stock_arcres' in done:
+        r = vcd('stock_arcres')
+        t = np.sort(np.concatenate([r['X'][0], r['Y'][0]]))
+        # the first X and Y steps are of the first arc, up and to the right
+        x, y = [p0 + V.position(r, ax, t) * r[ax][1][0] / V.SPM[ax] for ax, p0 in (('X', 20), ('Y', 60))]
+        back = 0.0
+        # Homing after a crash ends a few steps off here: the head goes back to where it was lifted
+        zt = r['Z'][0]
+        for up, down in zip(zt[V.position(r, 'Z', zt - 1e-6) == 0], zt[V.position(r, 'Z', zt) == 0]):
+            i, k = np.searchsorted(t, (up, down))
+            x[k:] += x[i - 1] - x[k - 1]; y[k:] += y[i - 1] - y[k - 1]
+            back = max(back, x[k - 1] - x[k:k + 200].min())   # the arcs go to the right
+        low = V.position(r, 'Z', t) == 0
+        x, y = x[low], y[low]
+        pos = 20.0, 60.0
+        dev = np.full(len(x), np.inf)
+        for l in open(os.path.join(MK, 'tests', 'arc_resume.sd.gcode')):
+            a = {w[0]: float(w[1:]) for w in l.split()[1:]} if l.startswith(('G1 X', 'G2 ', 'G3 ')) else {}
+            if l.startswith(('G2 ', 'G3 ')):
+                m = (x >= pos[0] - 0.05) & (x <= a['X'] + 0.05) & (abs(y - pos[1]) < 2)
+                cx, cy = pos[0] + a['I'], pos[1] + a['J']
+                dev[m] = np.minimum(dev[m], abs(np.hypot(x[m] - cx, y[m] - cy) - np.hypot(a['I'], a['J'])))
+                pos = a['X'], a['Y']
+            elif l.startswith('G1 X') and pos[0] > 20.1:   # back to the start of the next row
+                dx, dy = a['X'] - pos[0], a['Y'] - pos[1]
+                f = np.clip(((x - pos[0]) * dx + (y - pos[1]) * dy) / (dx * dx + dy * dy), 0, 1)
+                dev = np.minimum(dev, np.hypot(x - pos[0] - f * dx, y - pos[1] - f * dy))
+                pos = a['X'], a['Y']
+        n = log('stock_arcres').count('enqueing "CRASH_DETECTEDX"')
+        check('power', 'stock_arcres: arcs go on where a crash stopped them after an M204', n == 2 and max(dev.max(), back) <= ARCRES_DEV,
+              '%d crashes, motors up to %.3f mm from the path, %.3f mm back' % (n, dev.max(), back))
 
     # --- motor currents and chopper config from EEPROM ---
     # tmc_eeprom.txt stores X iRun 22 / iHold 20, Y 24 / 24, Z 40 / 20 and E 0 / 10 (an iRun above 31 or 0, which the

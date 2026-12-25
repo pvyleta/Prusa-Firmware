@@ -2,7 +2,8 @@
 
 What a session needs to know to run and extend the tests without a printer, beyond
 [`prototype/input_shaping/README.md`](../../prototype/input_shaping/README.md) (design, test list, CI). Everything
-here was learned the hard way; add to it when a simulator fools you.
+here was learned the hard way; add to it when a simulator fools you. `ci/` and `mk404/` on this page are in
+`prototype/input_shaping/`.
 
 ## Setting up
 
@@ -24,8 +25,9 @@ here was learned the hard way; add to it when a simulator fools you.
 - **StallGuard is ideal.** MK404 stalls at once. Real 0.9 degree motors slip two to four electrical periods before
   the driver reports. Never trust the simulator alone for homing or crash detection. `SetRebound`, `AddStop`,
   `SetSlips` in `ci/mk404-mscnt.patch` model a slipping stop.
-- **A masked interrupt is lost.** simavr and MK404 never run an interrupt whose flag was set while it was masked
-  (sent upstream, fork issue 85). The real chip latches it. Symptoms: a dropped INT4 (power panic) edge, lost ticks.
+- **A masked interrupt is lost** without `ci/simavr-masked-irq.patch` (the CI and the build steps above apply it; sent
+  upstream, fork issue 85): simavr and MK404 never run an interrupt whose flag was set while it was masked. The real
+  chip latches it. Symptoms: a dropped INT4 (power panic) edge, lost ticks.
 - **Writing `TIFR1` clears all of its flags**, and `sbi PINx` is done as read-modify-write and toggles other pins.
   Use `ldi` + `out`.
 - **`Board::WaitMs` counts instructions, not time**: `WaitMs(7000)` was more than 10 s of firmware time. To time
