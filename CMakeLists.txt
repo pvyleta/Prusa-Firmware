@@ -70,6 +70,9 @@ option(FTS_EV_INLINE "Inline step time maths in the FTS_STEPPER hot paths (faste
 # Hotend heater power follows the print fan at once, by the heat loss in the calibrated thermal model, instead of
 # after the temperature has moved (HOTEND_FAN_FF_* in Firmware/Configuration.h, issue #211)
 option(HOTEND_FAN_FF "Hotend heater power follows the print fan speed (feed-forward)" OFF)
+# A power failure switches everything off that draws power, then saves the print to the external flash in a few
+# milliseconds instead of to the EEPROM in about 150, and only then lifts the nozzle (power_panic.cpp, issue #266)
+option(FAST_POWER_PANIC "Power panic saves to the external flash first, printers with external flash only" OFF)
 # The firmware's own vfprintf() (Firmware/printf_small.c: only the conversions the firmware uses) in place of
 # avr-libc's float printf: about 1.3 KB less flash. %f can differ from the library in the last decimal.
 option(PRINTF_SMALL "Small vfprintf() of the firmware instead of avr-libc's float printf" OFF)
@@ -84,7 +87,7 @@ endif()
 # X and Y home at about the speed of Prusa's MK3.5 and MK4, with a StallGuard threshold each printer finds for itself at
 # its first home (HOMING_AUTOTUNE in Firmware/Marlin_main.cpp, issue 250)
 option(HOMING_AUTOTUNE "Faster X/Y homing with a stall threshold tuned by the printer (experimental)" OFF)
-foreach(opt HOMING_AUTOTUNE FTS_STEPPER FTS_HARMONICS FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA)
+foreach(opt HOMING_AUTOTUNE FTS_STEPPER FTS_HARMONICS FTS_EV_INLINE ACCEL_ADXL345 HOTEND_FAN_FF BGCODE XFLASH_DATA FAST_POWER_PANIC)
   if(${opt})
     add_compile_definitions(${opt})
   endif()

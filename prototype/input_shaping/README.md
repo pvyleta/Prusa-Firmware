@@ -523,13 +523,17 @@ call scripts in `ci/`, which also run locally:
   - crash detection on a stalled X motor (detected, recovered, final position right);
   - power panic in an SD print (saved position = motor position from the step trace, automatic
     recovery finishes the print);
+  - fast power panic (`daily_ppcut*`, `FAST_POWER_PANIC`, issue 266): the power really goes off 10 or 60 ms after the
+    warning, again during the recovery, or again while the next start copies the saved state; the print ends in the
+    right place and at its height;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in, in its E frame;
   - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
-- MK404 is pinned to one commit and built with four patches (the fourth, `ci/mk404-heater-settemp.patch`, below). `ci/mk404-stack.patch` prints the
+- MK404 is pinned to one commit and built with six patches (`ci/mk404-heater-settemp.patch`, `-sd-write` and `-powercut` are described below and in
+  [simulator.md](../../docs/dev/simulator.md)). `ci/mk404-stack.patch` prints the
   lowest stack pointer seen (`STACK_MIN_SP`) when it exits, leaving out the one or two instructions
   between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
   TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip

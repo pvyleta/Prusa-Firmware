@@ -50,9 +50,11 @@ from one microphone position and compare only within a row. How to measure: [pri
 
 - Not verified on the printer with any build, 2026-12-25. The processor lives 57 ms after the power warning when
   idle (measured from a serial stream) and about 20 to 25 ms with X/Y moving (from the bytes the save got written),
-  on the old silver Prusa supply switched off at the supply. The handler needs 151 to 164 ms with the stock stepper
-  and 168 ms with the new one (sim). The save stopped inside the E position; at power-up there was nothing to
+  on the old silver Prusa supply switched off at the supply. The stock save needs about 1 s when the EEPROM holds
+  other values (sim with real EEPROM write times), so it stopped inside the E position and there was nothing to
   recover. Stock firmware was not run; that it fails too follows from the numbers.
+- `FAST_POWER_PANIC` ([ADR 32](decisions/0032-a-power-panic-cuts-the-power-use-then-saves-to-the.md)) saves within 9 ms, sim only so
+  far. The start after a power failure prints `UVLO record: saved .. ms, power .. ms, lift ..`: how long the power lasted.
 
 ## Speed and acceleration (issues 126, 131)
 

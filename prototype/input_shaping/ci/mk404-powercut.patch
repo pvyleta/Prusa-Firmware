@@ -1,0 +1,222 @@
+--- a/parts/Board.cpp
++++ b/parts/Board.cpp
+@@ -21,6 +21,7 @@
+  */
+ 
+ #include "Board.h"
++#include "PowerCut.h"
+ #include "BasePeripheral.h"  // for BasePeripheral
+ #include "KeyController.h"  // for KeyController
+ #include "ScriptHost.h"     // for ScriptHost
+@@ -58,6 +59,7 @@
+ 		RegisterActionAndMenu("Pause","Pauses the simulated AVR execution.", ScriptAction::Pause);
+ 		RegisterActionAndMenu("Resume","Resumes simulated AVR execution.", ScriptAction::Unpause);
+ 		RegisterAction("WaitMs","Waits the specified number of milliseconds (in AVR-clock time)", ScriptAction::Wait,{ArgType::Int});
++		RegisterAction("PowerCutUs","Cuts the power after this many microseconds and switches it on again at once",ScriptAction::CutPower,{ArgType::Int});
+ 		RegisterAction("WaitForReset","Waits for the board to reset", ScriptAction::WaitReset);
+ 
+ 		RegisterKeyHandler('r', "Resets the AVR/board");
+@@ -388,6 +390,9 @@
+ 			case Reset:
+ 				SetResetFlag();
+ 				return LineStatus::Finished;
++			case CutPower:
++				m_uiCutCycle = m_pAVR->cycle + (m_uiFreq/1000000)*stoul(vArgs.at(0));
++				return LineStatus::Finished;
+ 			case Wait:
+ 				if (m_uiWtCycleCount >0)
+ 				{
+@@ -539,6 +544,14 @@
+ 			}
+ 			OnAVRCycle();
+ 
++			if (m_uiCutCycle && m_pAVR->cycle >= m_uiCutCycle)
++			{
++				m_uiCutCycle = 0;
++				std::cout << "POWER CUT\n";
++				PowerCut::Cut();
++				m_uiLastMCUSR = 0; // OnAVRReset() below, also when no reset flag has been cleared since the last one
++				m_bReset = true;
++			}
+ 			if (m_bReset)
+ 			{
+ 				m_bReset = false;
+--- a/parts/Board.h
++++ b/parts/Board.h
+@@ -161,6 +161,7 @@
+ 			{
+ 				Quit,
+ 				Reset,
++				CutPower,
+ 				Wait,
+ 				Pause,
+ 				Unpause,
+@@ -188,6 +189,7 @@
+ 			bool m_bIsPrimary = false, m_bCorrectSkew = false;
+ 
+ 			bool m_bLostTimeLogged = false;
++			uint64_t m_uiCutCycle = 0; // the power goes off here
+ 			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
+ 
+ 			enum class StateReset {
+--- /dev/null	1970-01-01 00:00:00.000000000 +0000
++++ b/parts/PowerCut.h
+@@ -0,0 +1,10 @@
++#pragma once
++// What a power cut does to the parts that keep a state of their own (CI, power panic tests)
++#include <functional>
++#include <vector>
++
++namespace PowerCut
++{
++	inline std::vector<std::function<void()>>& Hooks() { static std::vector<std::function<void()>> v; return v; }
++	inline void Cut() { for (auto &f : Hooks()) f(); }
++}
+--- a/parts/components/TMC2130.cpp
++++ b/parts/components/TMC2130.cpp
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "TMC2130.h"
++#include "PowerCut.h"
+ #include "3rdParty/catch2/catch.hpp"
+ #include "TelemetryHost.h"
+ #include "gsl-lite.hpp"
+@@ -375,6 +376,14 @@
+ {
+     _InitWithArgs(avr, this, nullptr, SPI_CSEL);
+ 
++	PowerCut::Hooks().push_back([this]{
++		// The rotor settles on the nearest place of MSCNT 0, where the chip starts again
++		const int32_t iMS = m_regs.raw[0x6A] & 1023;
++		m_iCurStep += iMS >= 512 ? 1024 - iMS : -iMS;
++		m_fCurPos = StepToPos(m_iCurStep);
++		m_regs.raw[0x6A] = 0;
++	});
++
+     RegisterNotify(DIR_IN,      MAKE_C_CALLBACK(TMC2130,OnDirIn), this);
+     RegisterNotify(STEP_IN,     MAKE_C_CALLBACK(TMC2130,OnStepIn), this);
+     RegisterNotify(ENABLE_IN,   MAKE_C_CALLBACK(TMC2130,OnEnableIn), this);
+--- a/parts/components/w25x20cl.cpp
++++ b/parts/components/w25x20cl.cpp
+@@ -22,6 +22,7 @@
+ */
+ 
+ #include "w25x20cl.h"
++#include "PowerCut.h"
+ #include "TelemetryHost.h"
+ #include <algorithm>   // for min
+ #include <cstdlib>     // for exit, free, malloc
+@@ -134,6 +135,7 @@
+ 						}
+ 						m_address %= W25X20CL_TOTAL_SIZE;
+ 						memcpy(m_pageBuffer.data(), m_flash.begin() + (m_address / W25X20CL_PAGE_SIZE) * W25X20CL_PAGE_SIZE, W25X20CL_PAGE_SIZE);
++						m_uiProgrammed = 0;
+ 						m_state = STATE_RUNNING;
+ 					}
+ 				} break;
+@@ -182,13 +184,14 @@
+ 				} break;
+ 				case _CMD_RD_DATA:
+ 				{
+-					m_cmdOut = m_flash[m_address];
++					m_cmdOut = m_status_register.bits.BUSY ? 0xFF : m_flash[m_address];
+ 					m_address++;
+ 					m_address %= W25X20CL_TOTAL_SIZE;
+ 					SetSendReplyFlag();
+ 				} break;
+ 				case _CMD_RD_STATUS_REG:
+ 				{
++					UpdateBusy();
+ 					m_cmdOut = m_status_register.byte;
+ 					SetSendReplyFlag();
+ 				} break;
+@@ -204,6 +207,7 @@
+ 				case _CMD_PAGE_PROGRAM:
+ 				{
+ 					m_pageBuffer[m_address & 0xFFU] = value;
++					m_uiProgrammed++;
+ 					m_address = ((m_address / W25X20CL_PAGE_SIZE) * W25X20CL_PAGE_SIZE) + (((m_address) + 1U) & 0xFFU);
+ 				} break;
+ 			}
+@@ -220,10 +224,32 @@
+ 	return m_cmdOut;
+ }
+ 
++void w25x20cl::SetBusy(uint32_t uiUs)
++{
++	m_bProgramming = m_command == _CMD_PAGE_PROGRAM;
++	m_status_register.bits.BUSY = 1;
++	m_uiBusySince = m_pAVR->cycle;
++	m_uiBusyUntil = m_uiBusySince + uint64_t{m_pAVR->frequency} / 1000000 * uiUs;
++	m_uiBusyPage = m_address / W25X20CL_PAGE_SIZE * W25X20CL_PAGE_SIZE;
++}
++
++void w25x20cl::UpdateBusy()
++{
++	// (the cycle count starts again at a reset of the AVR)
++	if (m_pAVR->cycle >= m_uiBusyUntil || m_pAVR->cycle < m_uiBusySince) m_status_register.bits.BUSY = 0;
++}
++
+ // Called when CSEL changes.
+ void w25x20cl::OnCSELIn(struct avr_irq_t *, uint32_t value)
+ {
+ 	TRACE(printf("w25x20cl_t: CSEL changed to %02x\n",value));
++	if (value == 0) UpdateBusy();
++	if (value != 0 && m_state == STATE_RUNNING && m_status_register.bits.BUSY && m_command != _CMD_RD_STATUS_REG)
++	{
++		std::cout << "w25x20cl: command " << std::hex << +m_command << std::dec << " ignored, the chip is busy\n";
++		m_state = STATE_IDLE;
++		return;
++	}
+ 	if (value == 0)
+ 	{
+ 		m_state = STATE_LOADING;
+@@ -250,6 +276,7 @@
+ 				case _CMD_PAGE_PROGRAM:
+ 				{
+ 					if(!m_status_register.bits.WEL) break;
++					SetBusy(m_uiProgrammed > 1 ? 2400 : 50); // GD25Q20C, the slower of the two chips: tPP, tBP1 max
+ 					m_address /= W25X20CL_PAGE_SIZE;
+ 					m_address *= W25X20CL_PAGE_SIZE;
+ 					for (unsigned int i = 0; i < m_pageBuffer.size(); i++)
+@@ -268,6 +295,7 @@
+ 				case _CMD_SECTOR_ERASE:
+ 				{
+ 					if(!m_status_register.bits.WEL) break;
++					SetBusy(45000);
+ 					m_address /= W25X20CL_SECTOR_SIZE;
+ 					m_address *= W25X20CL_SECTOR_SIZE;
+ 					memset(m_flash.begin() + m_address, 0xFF, W25X20CL_SECTOR_SIZE);
+@@ -299,6 +327,14 @@
+ {
+ 	_InitWithArgs(avr,this,nullptr, SPI_CSEL);
+ 	ConnectFrom(irqCS, SPI_CSEL);
++	PowerCut::Hooks().push_back([this]{
++		// A page whose programming the cut interrupts is not to be trusted: half of its bytes are left erased
++		UpdateBusy();
++		if (m_status_register.bits.BUSY && m_bProgramming)
++			memset(m_flash.begin() + (m_uiBusyPage + W25X20CL_PAGE_SIZE / 2), 0xFF, W25X20CL_PAGE_SIZE / 2);
++		m_status_register.byte = 0;
++		m_state = STATE_IDLE;
++	});
+ 
+ 	auto &TH = TelemetryHost::GetHost();
+ 	TH.AddTrace(this, SPI_BYTE_IN,{TC::SPI, TC::Storage},8);
+--- a/parts/components/w25x20cl.h
++++ b/parts/components/w25x20cl.h
+@@ -89,6 +89,14 @@
+ 			ActFill
+ 		};
+ 
++		// Programming and erasing take time; all but the status register is refused meanwhile
++		void SetBusy(uint32_t uiUs);
++		void UpdateBusy();
++		uint64_t m_uiBusySince = 0, m_uiBusyUntil = 0;
++		uint32_t m_uiBusyPage = 0;
++		bool m_bProgramming = false;
++		unsigned int m_uiProgrammed = 0;
++
+ 		uint8_t OnSPIIn(avr_irq_t *irq, uint32_t value) override;
+         void OnCSELIn(avr_irq_t *irq, uint32_t value) override;
+ 

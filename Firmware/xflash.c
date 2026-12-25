@@ -106,6 +106,26 @@ void xflash_page_program(uint32_t addr, uint8_t* data, uint16_t cnt)
 	_CS_HIGH();
 }
 
+#ifdef FAST_POWER_PANIC
+void xflash_program_begin(uint32_t addr)
+{
+	xflash_wait_busy();
+	xflash_enable_wr();
+	_CS_LOW();
+	xflash_send_cmdaddr(_CMD_PAGE_PROGRAM, addr);
+}
+
+void xflash_program_byte(uint8_t data)
+{
+	_SPI_TX(data);
+}
+
+void xflash_program_end(void)
+{
+	_CS_HIGH();
+}
+#endif //FAST_POWER_PANIC
+
 void xflash_multipage_program(uint32_t addr, uint8_t* data, uint16_t cnt)
 {
     while(cnt)
