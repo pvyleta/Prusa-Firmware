@@ -48,13 +48,20 @@ from one microphone position and compare only within a row. How to measure: [pri
 
 ## Power panic (issues 201, 266)
 
-- Not verified on the printer with any build, 2026-12-25. The processor lives 57 ms after the power warning when
-  idle (measured from a serial stream) and about 20 to 25 ms with X/Y moving (from the bytes the save got written),
-  on the old silver Prusa supply switched off at the supply. The stock save needs about 1 s when the EEPROM holds
-  other values (sim with real EEPROM write times), so it stopped inside the E position and there was nothing to
-  recover. Stock firmware was not run; that it fails too follows from the numbers.
-- `FAST_POWER_PANIC` ([ADR 33](decisions/0033-a-power-panic-cuts-the-power-use-then-saves-to-the.md)) saves within 9 ms, sim only so
-  far. The start after a power failure prints `UVLO record: saved .. ms, power .. ms, lift ..`: how long the power lasted.
+- `FAST_POWER_PANIC` ([ADR 33](decisions/0033-a-power-panic-cuts-the-power-use-then-saves-to-the.md)), 2026-12-25, old silver
+  Prusa supply switched off at the supply, nozzle cold: three of three cuts recovered without a question and the file
+  ran to its end. Saved 4 ms after the warning each time.
+
+  | Cut during | Power lasted | Bed touch in the middle, before / after |
+  | --- | ---: | --- |
+  | X/Y moves in the air | 60 ms | 0.220 / 0.215 mm |
+  | mesh leveling (point 17 of 49; probed again from the first) | 66 ms | 0.211 / 0.211 mm |
+  | X/Y moves, bed at 60 C (59 C after the restart) | 59 ms | 0.206 cold / 0.243 hot |
+
+  The power ended during the Z lift (2 to 3 electrical periods of 0.16 mm) and the height was still right. Not tested:
+  a cut with a hot nozzle and filament in a print; X/Y lost steps were not measured.
+- Without it no recovery: the processor lived 57 ms when idle and about 20 to 25 ms with X/Y moving, and the stock save
+  needs about 1 s when the EEPROM holds other values (sim with real EEPROM write times). Stock firmware was not run.
 
 ## Speed and acceleration (issues 126, 131)
 
