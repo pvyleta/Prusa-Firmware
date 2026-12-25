@@ -38,6 +38,19 @@ from one microphone position and compare only within a row. How to measure: [pri
   X -3, -5, -5 and Y -6, -6, -6. X slips at 4 to 3 and is clean from 1 down to -8; Y slips at 4 to -3 and is clean from
   -4 to -8. Then X 40 of 40 within 0.03 mm, 34 at the first touch; Y 40 of 40, 39 at the first touch. Not tested warm,
   after a crash or power panic, or on 1.8 degree motors.
+- Homing and probing on the new stepper (issue 201), 2026-12-24 and 12-25. Homing moves must run unshaped: shaped,
+  Y stopped one period short in 30 of 40 homes; unshaped 0 of 20, first-touch times within 0.02 s of the stock
+  stepper. Warm (bed 60, nozzle 170): same homes, meshes within 0.06 mm of cold; a dry print of 19 layers lost no
+  steps; a crash at 120 mm/s was detected and recovered. On the build without the stock stepper, cold: selftest
+  passed, Y 10 of 10 at the first touch, X edge within 0.02 mm, G80 7x7 72 s (stock stepper 66 to 70 s), M45 passed.
+
+## Power panic (issues 201, 266)
+
+- Not verified on the printer with any build, 2026-12-25. The processor lives 57 ms after the power warning when
+  idle (measured from a serial stream) and about 20 to 25 ms with X/Y moving (from the bytes the save got written),
+  on the old silver Prusa supply switched off at the supply. The handler needs 151 to 164 ms with the stock stepper
+  and 168 ms with the new one (sim). The save stopped inside the E position; at power-up there was nothing to
+  recover. Stock firmware was not run; that it fails too follows from the numbers.
 
 ## Speed and acceleration (issues 126, 131)
 

@@ -37,6 +37,10 @@ nothing is flashed unless the owner asks, and a claim says whether it was seen o
 - `M907 <axis><mA>`, `TMC_SET_CUR_`, `TMC_SET_CHOP_`, `TMC_SET_SGT_`, `TMC_SET_WAVE_`, `M924`/`M925` (homing threshold
   and feed rate) and `M350` + `M92` change settings in RAM only. `TMC_SG_START_<axis>` ... `TMC_SG_STOP` prints
   StallGuard statistics.
+- Log the serial port before any hands-on step (M45, selftest, power panic); an unlogged M45 cost a repeat.
+- A power panic test file must be started from the printer's SD menu: a print started over USB does not store the
+  file name the recovery needs. To see how long the power lasts, stream memory dumps from the idle printer and
+  count the bytes that arrive after the `INT4` line.
 - `M960` with no arguments on an event build reports late steps, shifted ticks and the latest tick boundary since
   the last report: the check that the stepper kept up.
 
@@ -62,4 +66,5 @@ frequency: axis speed x 3.125 Hz on 0.9 degree motors at 8 microsteps.
 Loose X pulley set screws (X homing and stall results before 2026-12-19 afternoon are void), the Y belt rubbing its
 pulley (a rattle that was not the firmware), an SD card with contact trouble (fails to mount until reseated), and
 the floor: resonance calibration is valid only where the printer prints (the owner's stands on a concrete slab on
-foam).
+foam), and a loose PINDA mount: the probe had moved up, triggered late, and the nozzle dragged the paper in M45
+(2026-12-25; meshes and Live Z from before that are not comparable with later ones).
