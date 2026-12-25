@@ -1,6 +1,6 @@
 # 24. All input shaping builds home and probe on the new stepper; the stock firmware stays as the reference
 
-- **Status:** Accepted; lands with pull request 256, after the printer tests
+- **Status:** Accepted; landed with pull request 256 on 2026-12-25 (power panic not verified on the printer, issue 266)
 - **Date:** 2026-12-24
 - **Decided by:** Owner
 
