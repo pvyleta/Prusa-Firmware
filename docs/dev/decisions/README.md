@@ -70,3 +70,4 @@ decision as noted there.
 | [32](0032-self-tuning-homing-is-on-in-the-daily-build.md) | Self-tuning X/Y homing is on in the daily build | Accepted | 2026-12-25 |
 | [33](0033-a-power-panic-cuts-the-power-use-then-saves-to-the.md) | A power panic cuts the power use, then saves to the external flash, then lifts | Accepted | 2026-12-25 |
 | [34](0034-test-only-serial-messages-stay-out-of-the-daily.md) | Test-only serial messages stay out of the daily build | Accepted | 2026-12-25 |
+| [35](0035-the-printer-is-not-backed-up-before-flashing.md) | The printer is not backed up before flashing | Accepted | 2026-12-25 |

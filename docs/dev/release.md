@@ -11,7 +11,7 @@ owner asks for it; each public step (tag, publish, delete) needs his own words.
 2. Put an annotated tag `vX.Y.Z` on `MK3`. `build.yml` builds every variant and the daily build and makes a **draft**
    release with `MK3.5ish_FW_<version>_MULTILANG.hex` as the asset.
 3. Write the notes (short, for users: what they get, with the test status), check the draft, publish.
-4. Flash the published hex on the printer if the owner asks, after a backup ([printer-bench.md](printer-bench.md)).
+4. Flash the published hex on the printer if the owner asks, without a backup ([printer-bench.md](printer-bench.md)).
 
 A cloud session cannot push tags, edit releases or change repository settings; those steps run with `gh` on the
 owner's PC.
