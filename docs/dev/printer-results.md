@@ -31,8 +31,13 @@ from one microphone position and compare only within a row. How to measure: [pri
   number of electrical periods, and X home scattered by 0.9 mm (12 of 16 homes off by 0.3 mm or more). With X -1 /
   Y -3 (measured at 41.7 mm/s, the speed these motors home at): X 40 of 40 within 0.03 mm, Y 40 of 40 at the first
   touch (2026-12-24, cold). Not tested warm, after a crash or power panic, or on 1.8 degree motors.
-- A home phase is learned only after repeated agreeing homes; a wrongly stored phase half a period off made the
-  motor press deeper and slip (2026-12-24).
+- A home phase is learned only after repeated agreeing homes. With a phase half a period off stored by the first home, 6
+  of 40 X homes ended 0.32 mm off; that the phase made the motor press deeper and slip is a reading of the logs
+  (2026-12-24).
+- Self-tuned homing at 62 mm/s (`HOMING_AUTOTUNE` with `FTS_HOMING`, issue 250), cold, 2026-12-25: three tunings gave
+  X -3, -5, -5 and Y -6, -6, -6. X slips at 4 to 3 and is clean from 1 down to -8; Y slips at 4 to -3 and is clean from
+  -4 to -8. Then X 40 of 40 within 0.03 mm, 34 at the first touch; Y 40 of 40, 39 at the first touch. Not tested warm,
+  after a crash or power panic, or on 1.8 degree motors.
 
 ## Speed and acceleration (issues 126, 131)
 

@@ -81,11 +81,10 @@ MK4 (62 mm/s, 0.9° motors). As on those printers, the printer finds the StallGu
 The rule was checked against 245 homes measured on the owner's printer at 41.7 mm/s (issue #239): it rejects the
 thresholds at which home landed 0.3 to 1.3 mm off because the motor slipped.
 
-Status: tried on the owner's printer (0.9° motors) on 2026-12-24, not finished. Tuning takes about 20 s per axis; Y
-settled on -6, -6 and -5, X on 0, 0 and -3, after which the rule above replaced a comparison with the highest
-threshold. X homes took 1.73 s instead of 2.39 s from X 60 and 4.64 s instead of 6.71 s from X 240. In that run the
-first home stored a motor phase half a period off (8 equal touches), and 6 of 40 homes then ended 0.32 mm (one period)
-off; now three such homes in a row are needed. The fixed version is sim only (MK404).
+Status: on the printer with 0.9° motors, cold (2026-12-25); sim only (MK404) with 1.8° motors, warm, and after a crash
+or power panic. Tuning took 19 to 28 s per axis; three rounds gave X -3, -5, -5 and Y -6 each time. Then 40 of 40 X
+homes ended within 0.03 mm (sheet edge) and 40 of 40 Y homes ended without a slip in time, touch position and phase. A
+home from 60 mm takes about 1.7 s on X (2.4 s before) and 1.8 s on Y (2.5 s before).
 
 ## Linearity correction
 
