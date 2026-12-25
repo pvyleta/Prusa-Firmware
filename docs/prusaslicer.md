@@ -46,6 +46,10 @@ MK3S running this firmware's input shaper better than the MK3 ones.
 - **Printers for 0.25, 0.6 and 0.8 mm nozzles**, *Original Prusa i3 MK3.5ish 0.25 nozzle* and so on, with
   the MK3.5's nozzle settings. The MK3.5's 0.3 and 0.5 mm nozzles have no printer here. The firmware's
   nozzle setting (*HW Setup > Nozzle d.*, checked by `M862.1`) offers 0.2, 0.25, 0.3, 0.4, 0.5, 0.6 and 0.8.
+- **Print profiles *0.20mm SPEED @MK3.5ish 0.4*** and so on, for the 0.25, 0.4, 0.6 and 0.8 mm nozzles: Prusa's
+  MK3.5 profiles of the same names (`PrusaResearch` 2.5.20) with one change, `travel_speed_z` 16 instead of 12. The
+  slicer takes the Z travel speed from the print profile, so with Prusa's own *@MK3.5* profiles, which also show for
+  this printer, Z moves at 12 mm/s. Not yet checked in PrusaSlicer or in a print.
 - **Filament profiles *Generic PETG @MK3.5ish* and *Prusament PETG @MK3.5ish*** (0.4 mm nozzle, shown
   only for this printer): Prusa's profiles with the flow limit raised from 8 to 12 mm³/s. Temperatures
   and everything else stay stock (Generic 240 °C, Prusament 250 °C, as on the MK3.5). Not yet checked in
@@ -72,7 +76,7 @@ What you lose against the bundle: the MK3.5 start G-code skips the fork's intro 
 current per print profile.
 
 PrusaSlicer slices for the MK3.5 as **binary G-code** (`.bgcode`) by default. The release build converts such a file
-on the printer before it prints; builds without `BGCODE` cannot print it. To skip the wait, untick *Printer Settings >
+on the printer before it prints, and the G-code replaces it on the card; builds without `BGCODE` cannot print it. To skip the wait, untick *Printer Settings >
 General > Supports binary G-code* before exporting.
 
 ## Loading it
@@ -81,8 +85,8 @@ General > Supports binary G-code* before exporting.
    [`slicer/`](https://github.com/pvyleta/Prusa-Firmware/tree/MK3/slicer) in the repository (releases carry only
    the firmware).
 2. In PrusaSlicer: **File > Import > Import Config Bundle…** and pick the file.
-3. The import selects the printer *Original Prusa i3 MK3.5ish* and the print preset *0.20mm SPEED @MK3.5 0.4*;
-   the nozzle variants appear as separate printers.
+3. The import selects the printer *Original Prusa i3 MK3.5ish* and the print preset *0.20mm SPEED @MK3.5ish 0.4*;
+   the nozzle variants appear as separate printers. Pick an *@MK3.5ish* print preset to keep Z at 16 mm/s.
    If the MK3.5 profiles are missing, tick the *Original Prusa MK3.5* in the Configuration Wizard
    (Prusa FFF printers) so that PrusaSlicer loads them; you don't have to use that printer.
    If you print through PrusaLink or OctoPrint,
