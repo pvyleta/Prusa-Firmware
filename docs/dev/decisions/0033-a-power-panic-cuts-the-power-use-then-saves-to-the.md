@@ -17,6 +17,6 @@ start copies the record to the stock EEPROM places, so the recovery is the stock
 
 ## Consequences
 
-If the power ends before the nozzle is clear, the recovery heats it before it lifts, not to pull the print off. No
-EEPROM wear and no work during a print. One flash erase per power failure, at start-up. If the sector cannot be
+If the power ends before the nozzle is clear, the recovery heats it before it lifts, not to pull the print off. The
+EEPROM is written at the next start instead. No work during a print, one flash erase per power failure. If the sector cannot be
 erased, the nozzle lifts first, then the state goes to the EEPROM (about 1 s), and the retract comes last.
