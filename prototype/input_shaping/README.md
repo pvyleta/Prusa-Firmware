@@ -400,7 +400,7 @@ motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 
 Blocks planned while the end stops are checked run on the time-sliced path too:
 `G28`, `G80` and the selftest's axis moves. There is no hand-over to the stock interrupt, which is not built. Simulator-tested. On the printer (issue 201) homing, `G80`, a dry
 print, a crash and the selftest passed with the build that still had the option `FTS_HOMING` and the hand-over code; with the tree without them the
-selftest, homing, `G80`, `M45` and power cuts with a cold nozzle passed ([results](../../docs/dev/printer-results.md)).
+selftest, homing, `G80`, `M45` and, with `FAST_POWER_PANIC`, power cuts with a cold nozzle passed ([results](../../docs/dev/printer-results.md)).
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
