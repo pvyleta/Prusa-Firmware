@@ -6,8 +6,8 @@ owner asks for it; each public step (tag, publish, delete) needs his own words.
 
 1. Bump the version in `Firmware/Configuration.h` (`FW_MAJOR`, `FW_MINOR`, `FW_REVISION`; comment out `FW_FLAVOR` and
    `FW_FLAVERSION` for a final; `FW_COMMITNR`) and the "Version:" line in `eeprom.h`, through a normal pull request.
-   Do this **before** tagging: the build takes the whole version from `Configuration.h`, and a tag that says another
-   one is not noticed (`ENFORCE_VERSION_MATCH` is off).
+   Do this **before** tagging: the firmware takes X.Y.Z from `Configuration.h`; a tag that says another one changes
+   only the file name and is not noticed (`ENFORCE_VERSION_MATCH` is off).
 2. Put an annotated tag `vX.Y.Z` on `MK3`. `build.yml` builds every variant and the daily build and makes a **draft**
    release with `MK3.5ish_FW_<version>_MULTILANG.hex` as the asset.
 3. Write the notes (short, for users: what they get, with the test status), check the draft, publish.

@@ -59,7 +59,7 @@ decision as noted there.
 | [21](0021-the-mmu-stays-out-of-the-daily-build.md) | The MMU stays out of the daily build | Accepted | 2026-12-23 |
 | [22](0022-from-upstream-s-open-pull-requests-only-two-were.md) | From upstream's open pull requests only two were taken | Accepted | 2026-12-23 |
 | [23](0023-binary-g-code-is-converted-on-the-printer.md) | Binary G-code is converted on the printer | Accepted | 2026-12-24 |
-| [24](0024-all-input-shaping-builds-home-on-the-new-stepper.md) | All input shaping builds home and probe on the new stepper; the stock firmware stays as the reference | Accepted; landed with pull request 256 (power panic not verified on the printer, issue 266) | 2026-12-24 |
+| [24](0024-all-input-shaping-builds-home-on-the-new-stepper.md) | All input shaping builds home and probe on the new stepper; the stock firmware stays as the reference | Accepted; landed with pull request 256 (power panic passed on the printer with `FAST_POWER_PANIC` and a cold nozzle, issue 266) | 2026-12-24 |
 | [25](0025-the-hotend-heater-follows-the-print-fan-feed-forward.md) | The hotend heater follows the print fan (feed-forward), at half the model's prediction | Accepted | 2026-12-23 |
 | [26](0026-safety-and-fault-texts-and-eeprom-defaults-stay-in.md) | Safety and fault texts and EEPROM defaults stay in the main flash | Accepted | 2026-12-24 |
 | [27](0027-an-upstream-submission-says-made-with-claude-and-is.md) | An upstream submission says "Made with Claude" and is short | Accepted | 2026-12-19 |

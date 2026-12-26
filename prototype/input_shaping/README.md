@@ -399,8 +399,8 @@ motor current) in 8-bit modes, none runs free as a 16-bit time base, and Timer1 
 
 Blocks planned while the end stops are checked run on the time-sliced path too:
 `G28`, `G80` and the selftest's axis moves. There is no hand-over to the stock interrupt, which is not built. Simulator-tested. On the printer (issue 201) homing, `G80`, a dry
-print, a crash and the selftest passed with the build that still had the option `FTS_HOMING` and the hand-over code; the tree without them
-has not been on the printer yet, and power panic and `M45` have not been tried on either.
+print, a crash and the selftest passed with the build that still had the option `FTS_HOMING` and the hand-over code; with the tree without them the
+selftest, homing, `G80`, `M45` and, with `FAST_POWER_PANIC`, power cuts with a cold nozzle passed ([results](../../docs/dev/printer-results.md)).
 
 - **The checks** are those of the stock interrupt (`stepper_check_endstops()`), made by the step that would
   run into the stop, with interrupts off. X and Y: the step interrupts read the stall output right before
@@ -575,4 +575,4 @@ not model.
   stock. Only the last 8 such blocks are kept: with blocks shorter than about 4 ms the resume can
   start a few blocks late (a chord across them; with relative E, M83, their E is lost). `fts_freeze()` in the core, a hook for stopping
   at the end of the generated motion instead of at once, is not used.
-- On the printer: power panic and `M45` on this stepper, and a print with filament.
+- On the printer: a print with filament, and a power panic with a hot nozzle.

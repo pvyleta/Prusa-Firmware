@@ -76,7 +76,7 @@ What you lose against the bundle: the MK3.5 start G-code skips the fork's intro 
 current per print profile.
 
 PrusaSlicer slices for the MK3.5 as **binary G-code** (`.bgcode`) by default. The release build converts such a file
-on the printer before it prints, and the G-code replaces it on the card; builds without `BGCODE` cannot print it. To skip the wait, untick *Printer Settings >
+on the printer before it prints, and the G-code replaces it on the card (a file without checksums stays next to it); builds without `BGCODE` cannot print it. To skip the wait, untick *Printer Settings >
 General > Supports binary G-code* before exporting.
 
 ## Loading it

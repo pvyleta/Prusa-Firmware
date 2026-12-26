@@ -25,9 +25,10 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 - **StallGuard is ideal.** MK404 stalls at once. Real 0.9 degree motors slip two to four electrical periods before
   the driver reports. Never trust the simulator alone for homing or crash detection. `SetRebound`, `AddStop`,
   `SetSlips` in `ci/mk404-mscnt.patch` model a slipping stop.
-- **A masked interrupt is lost** without `ci/simavr-masked-irq.patch` (the CI and the build steps above apply it; sent
-  upstream, fork issue 85): simavr and MK404 never run an interrupt whose flag was set while it was masked. The real
-  chip latches it. Symptoms: a dropped INT4 (power panic) edge, lost ticks.
+- **A masked interrupt is lost** without `ci/simavr-masked-irq.patch` (the CI and the build steps above apply it to
+  MK404; the AVR harness runs on the distribution's unpatched simavr; sent upstream, fork issue 85): simavr and
+  MK404 never run an interrupt whose flag was set while it was masked. The real chip latches it.
+  Symptoms: a dropped INT4 (power panic) edge, lost ticks.
 - **EEPROM writes take no time** in simavr: the firmware never waits its 3.4 ms a byte. The stock power panic handler
   reports about 150 ms and takes about 1 s with the wait. The external flash does take its (maximum) times.
 - **Writing `TIFR1` clears all of its flags**, and `sbi PINx` is done as read-modify-write and toggles other pins.
@@ -59,8 +60,9 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   "Changed correctly", press.
 - Power panic: action `Power Panic::Press()`; the SD image must be 64 MB FAT; poke file name, extension and
   directory depth after boot. Time stamps in the trace jump at the reset. `Board::PowerCutUs(n)` right after it cuts
-  the power n us later (`ci/mk404-powercut.patch`): the motors settle on a full electrical period, half of
-  the bytes a flash write was at are lost. `Board::PowerCutAtEEPROM(address)` cuts when that byte changes.
+  the power n us later (`ci/mk404-powercut.patch`): the motors settle on a full electrical period, the bytes at odd
+  offsets of the flash write under way are lost (a one-byte write only at an odd address).
+  `Board::PowerCutAtEEPROM(address)` cuts when that byte changes.
 - SD card: a FAT image named `Prusa_MK3S_SDcard.bin` in the run directory (mtools). Writing needs
   `ci/mk404-sd-write.patch`.
 - The run directory keeps `Prusa_MK3S_eeprom.bin`: delete it between manual runs. `G4` sets the status line and

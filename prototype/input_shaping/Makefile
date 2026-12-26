@@ -56,10 +56,12 @@ out/con_run: avr/con_run.c
 	@mkdir -p out
 	$(CC) $(CFLAGS) -o $@ avr/con_run.c -lsimavr -lelf
 out/fast_sqrt_test.elf: avr/fast_sqrt_test.c $(FW)/fast_sqrt.c $(FW)/fast_sqrt.h $(FW)/fast_sqrt_tab.h
+	@mkdir -p out
 	avr-gcc -mmcu=atmega2560 -Os -Wall -std=gnu11 $(FAST_SQRT_FLAGS) -I$(FW) -o $@ avr/fast_sqrt_test.c $(FW)/fast_sqrt.c -lm
 fast_sqrt_test: out/fast_sqrt_model out/con_run out/fast_sqrt_test.elf
 	./out/fast_sqrt_model
-	./out/con_run out/fast_sqrt_test.elf
+	./out/con_run out/fast_sqrt_test.elf > out/fast_sqrt_test.txt; r=$$?; cat out/fast_sqrt_test.txt; test $$r = 0
+	@grep -qx P out/fast_sqrt_test.txt # con_run succeeds on an F too
 clean:
 	rm -rf out
 
