@@ -1,3 +1,8 @@
+[![MK3S now faster and much quieter: 4 times the X/Y acceleration, 50 % faster travel, 76 % less peak loudness with 0.9° motors](docs/img/banner.png)](https://pvyleta.github.io/Prusa-Firmware/)
+
+<sub>Acceleration and travel: the limits set by the slicer profile, against a stock MK3S. Loudness: the Y axis at its
+loudest speed, tone cancelling on against off, measured on 0.9° motors. Not measured on the stock motors.</sub>
+
 # MK3.5ish: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
 MK3.5ish is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
@@ -14,6 +19,16 @@ options and the G-code reference.
 printer and binary G-code turned off.
 
 **Questions:** ask in [Discussions](https://github.com/pvyleta/Prusa-Firmware/discussions).
+
+## Two PrusaSlicer profiles to choose from
+
+| Prusa's stock MK3.5 profile | Our custom profile |
+|---|---|
+| Already in PrusaSlicer: pick *Original Prusa MK3.5* and turn binary G-code off | Everything in the stock profile, plus the two points below. [Get the custom profile](slicer/MK3.5ish_PrusaSlicer.ini) |
+| 4000 mm/s² acceleration, 300 mm/s travel | Faster, quieter Z at 16 mm/s instead of 12 |
+| Prusa's print and filament profiles, pressure advance, cancelling a single object | Avoids binary G-code |
+
+How to import the custom one and what it sets: [PrusaSlicer profile](docs/prusaslicer.md).
 
 ## 0.9° steppers
 
