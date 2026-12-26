@@ -1,7 +1,7 @@
-[![MK3S now faster and much quieter: 4 times the X/Y acceleration, 50 % faster travel, 76 % less loudness, 63 % more free processor time](docs/img/banner.png)](https://pvyleta.github.io/Prusa-Firmware/)
+[![MK3S now faster and much quieter: 4 times the X/Y acceleration, 50 % faster travel, 76 % less peak loudness with 0.9° motors](docs/img/banner.png)](https://pvyleta.github.io/Prusa-Firmware/)
 
-<sub>Against a stock MK3S. Acceleration and travel: the limits set by the slicer profile. Loudness: the Y axis at its
-loudest speed, with tone cancelling on. Processor time: at the busiest moment of a fast print, in the simulator.</sub>
+<sub>Acceleration and travel: the limits set by the slicer profile, against a stock MK3S. Loudness: the Y axis at its
+loudest speed, tone cancelling on against off, measured on 0.9° motors. Not measured on the stock motors.</sub>
 
 # MK3.5ish: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
