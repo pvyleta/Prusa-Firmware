@@ -20,6 +20,16 @@ printer and binary G-code turned off.
 
 **Questions:** ask in [Discussions](https://github.com/pvyleta/Prusa-Firmware/discussions).
 
+## Two PrusaSlicer profiles to choose from
+
+| Prusa's stock MK3.5 profile | Our custom profile |
+|---|---|
+| Already in PrusaSlicer: pick *Original Prusa MK3.5* and turn binary G-code off | Everything in the stock profile, plus the two points below. [Get the custom profile](slicer/MK3.5ish_PrusaSlicer.ini) |
+| 4000 mm/s² acceleration, 300 mm/s travel | Faster, quieter Z at 16 mm/s instead of 12 |
+| Prusa's print and filament profiles, pressure advance, cancelling a single object | Avoids binary G-code |
+
+How to import the custom one and what it sets: [PrusaSlicer profile](docs/prusaslicer.md).
+
 ## 0.9° steppers
 
 In-menu support for 0.9 degree steppers, no need to erase eeprom (If you go from/to version 3.14.1 or lower), chopper config stored in eeprom. This builds on work from [Clixster](https://github.com/Clixster/Prusa-Firmware/tree/MK3_3.11.0_CLX) and [Guykuo](https://github.com/guykuo/Prusa-Firmware/tree/0.9-Degree-Stepper-Support). More in [0.9° steppers and driver tuning](docs/steppers.md).
