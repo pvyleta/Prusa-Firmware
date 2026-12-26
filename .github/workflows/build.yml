@@ -114,7 +114,12 @@ jobs:
         GH_REPO: ${{ github.repository }}
       run: |
           ls -l release
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+          # a published release keeps its files, also when this runs again for the tag
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then
+            echo "::error::$GITHUB_REF_NAME is already published, its files are left as they are"; exit 1
+          fi
+          [ "$draft" = true ] || \
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "Release notes to follow."
           gh release upload "$GITHUB_REF_NAME" --clobber release/*
 
