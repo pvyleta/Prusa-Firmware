@@ -1,3 +1,8 @@
+[![MK3S now faster and much quieter: 4 times the X/Y acceleration, 50 % faster travel, 76 % less loudness, 63 % more free processor time](docs/img/banner.png)](https://pvyleta.github.io/Prusa-Firmware/)
+
+<sub>Against a stock MK3S. Acceleration and travel: the limits set by the slicer profile. Loudness: the Y axis at its
+loudest speed, with tone cancelling on. Processor time: at the busiest moment of a fast print, in the simulator.</sub>
+
 # MK3.5ish: Prusa MK3S firmware with input shaping, pressure advance and quieter motors
 
 MK3.5ish is a fork of Prusa-Firmware 3.14.1 for the Original Prusa MK3S / MK3S+ (Einsy RAMBo, TMC2130). It started as
