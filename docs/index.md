@@ -47,7 +47,7 @@ See [0.9° steppers and driver tuning](steppers.md) and [Crash detection tuning]
 |---|---|---|
 | Input shaping: ZV, MZV, ZVD, EI, 2HUMP_EI, 3HUMP_EI | `M960`, Settings > Input shaping | On the printer (motion and sound tests, no print yet) |
 | Pressure advance, same K as Linear Advance 1.5 | `M900 K`, Tune menu | Sim only |
-| Power panic, pause and crash resume on the new stepper | automatic | Sim only |
+| Power panic, pause and crash resume on the new stepper | automatic | On the printer: crash resume, and power panic with `FAST_POWER_PANIC` (in the daily build) and a cold nozzle; pause sim only |
 | Exact step timing: every X / Y step from its own timer interrupt | with `FTS_STEPPER` | On the printer (motion and sound tests, no print yet) |
 | Tone cancelling of the motors' torque ripple (`FTS_HARMONICS`) | `M594`, Settings > Input shaping | On the printer (Y axis) |
 

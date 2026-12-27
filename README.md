@@ -24,8 +24,8 @@ printer and binary G-code turned off.
 
 | Prusa's stock MK3.5 profile | Our custom profile |
 |---|---|
-| Already in PrusaSlicer: pick *Original Prusa MK3.5* and turn binary G-code off | Everything in the stock profile, plus the two points below. [Get the custom profile](slicer/MK3.5ish_PrusaSlicer.ini) |
-| 4000 mm/s² acceleration, 300 mm/s travel | Faster, quieter Z at 16 mm/s instead of 12 |
+| Already in PrusaSlicer: pick *Original Prusa MK3.5* and turn binary G-code off | Everything in the stock profile, plus mainly the two points below. [Get the custom profile](slicer/MK3.5ish_PrusaSlicer.ini) |
+| 4000 mm/s² acceleration, 300 mm/s travel | Faster, quieter Z at 16 mm/s instead of 12, with its *@MK3.5ish* print profiles |
 | Prusa's print and filament profiles, pressure advance, cancelling a single object | Avoids binary G-code |
 
 How to import the custom one and what it sets: [PrusaSlicer profile](docs/prusaslicer.md).
