@@ -60,8 +60,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   "Changed correctly", press.
 - Power panic: action `Power Panic::Press()`; the SD image must be 64 MB FAT; poke file name, extension and
   directory depth after boot. Time stamps in the trace jump at the reset. `Board::PowerCutUs(n)` right after it cuts
-  the power n us later (`ci/mk404-powercut.patch`): the motors settle on a full electrical period, the bytes at odd
-  offsets of the flash write under way are lost (a one-byte write only at an odd address).
+  the power n us later (`ci/mk404-powercut.patch`): the motors settle on a full electrical period; of the page
+  the flash is programming, the bytes at odd addresses keep their old values.
   `Board::PowerCutAtEEPROM(address)` cuts when that byte changes.
 - SD card: a FAT image named `Prusa_MK3S_SDcard.bin` in the run directory (mtools). Writing needs
   `ci/mk404-sd-write.patch`.
