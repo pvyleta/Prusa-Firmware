@@ -19,6 +19,7 @@ owner relicense the contribution. Pull requests of the owner and of bots are ski
 
 ## Consequences
 
-The author agrees once per pull request, and the comments there are the only record. The status is not a required
-check: only the owner can merge, and a skipped pull request has no `CLA` status to wait for. The workflow has write
-rights on pull requests from forks, so it must never check out or run their code.
+The author agrees once per pull request, and the comment and the status, which nobody can edit or delete, are the only
+record. The status is not a required check: only the owner can merge, and a skipped pull request has no `CLA` status
+to wait for. Anybody can start the workflow, so its token can only set a status, not comment or approve, and it never
+checks out or runs a pull request's code.
