@@ -90,3 +90,5 @@ again unasked. Add a line whenever an approach is given up.
   (12-23).
 - CodeRabbit on closed pull requests: it does not review them; the nightly audit uses a draft pull request it never
   merges.
+- An ESP32-S3 instead of the Raspberry Pi for several printers (issue 177): PrusaLink needs Linux, and the S3's USB has
+  8 channels, enough for one printer or two behind a hub. Owner: a Pi Zero 2 W (12-28).

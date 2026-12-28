@@ -75,6 +75,7 @@ See [Input shaping](input-shaping.md), [Pressure advance](pressure-advance.md) a
 9. [G-code reference](gcode.md) for the commands this fork adds
 10. [How it is tested](testing.md)
 11. [PrusaSlicer profile](prusaslicer.md) for this firmware
+12. [Several printers on one Raspberry Pi](prusalink.md) with PrusaLink and Prusa Connect
 
 ## Credits
 
