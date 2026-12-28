@@ -592,19 +592,22 @@ static void waiting_handler()
     lcd_update(0);
 }
 
-// Returns false when a temperature error or a fan fault ended it: the caller must not heat then.
+static bool cooldown_fault()
+{
+#ifdef FANCHECK
+    if(fan_check_error == EFCE_REPORTED) return true;
+#endif
+    return temp_error_state.v;
+}
+
+// Returns false after a temperature error or a fan fault: the caller must not heat then.
 static bool cooldown(float temp)
 {
-    bool ok = true;
     uint8_t old_speed = fanSpeed;
     set_fan_speed(255);
     while(current_temperature[0] >= temp) {
-#ifdef FANCHECK
         // (a reported fan fault is dropped again once the nozzle is below 50C: do not wait for that)
-        if(fan_check_error == EFCE_REPORTED) ok = false;
-#endif
-        if(temp_error_state.v) ok = false;
-        if(!ok) break;
+        if(cooldown_fault()) break;
 #ifdef THERMAL_MODEL
         float ambient = current_temperature_ambient + thermal_model::data.Ta_corr;
         if(current_temperature[0] < (ambient + TEMP_HYSTERESIS)) {
@@ -616,7 +619,7 @@ static bool cooldown(float temp)
     }
     // after a temperature error the fan stays at the full speed set_temp_error() asked for
     if(!temp_error_state.v) set_fan_speed(old_speed);
-    return ok;
+    return !cooldown_fault(); // also one from the last pass of the loop
 }
 
 void manage_heater()
