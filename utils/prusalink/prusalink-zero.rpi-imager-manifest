@@ -1,0 +1,31 @@
+{
+  "imager": {
+    "devices": [
+      {
+        "name": "Raspberry Pi Zero 2 W",
+        "description": "The board this setup is for",
+        "tags": [
+          "pizero2w"
+        ],
+        "matching_type": "exclusive"
+      }
+    ]
+  },
+  "os_list": [
+    {
+      "name": "PrusaLink 0.8.1, several printers",
+      "description": "Prusa's multi-instance image, for a Raspberry Pi Zero 2 W with a USB hub",
+      "icon": "https://github.com/prusa3d.png",
+      "url": "https://github.com/prusa3d/Prusa-Link/releases/download/0.8.1/prusalink-multi-instance-0.8.1.img.xz",
+      "extract_size": 3452211712,
+      "extract_sha256": "085d5e5f4f57e3878cf6b1b67ab34a782c195243e88169044cae481a8d8db621",
+      "image_download_size": 789348620,
+      "image_download_sha256": "645e7a92b00b58dad029f4169a412003de5332d829bdb17732a75b7092d2b120",
+      "release_date": "2024-07-02",
+      "init_format": "systemd",
+      "devices": [
+        "pizero2w"
+      ]
+    }
+  ]
+}
