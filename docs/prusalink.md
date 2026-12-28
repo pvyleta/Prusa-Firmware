@@ -13,8 +13,8 @@ One Raspberry Pi Zero 2 W and a USB hub connect several MK3S and MK3.5ish printe
 printer. The printers need firmware 3.14.0 or newer, stock or MK3.5ish, and no setting on the printer.
 
 > **Status: sim only.** PrusaLink 0.8.1 set up three simulated printers with the MK3.5ish release build and printed
-> a file on all three at once. It has not run on a Pi Zero 2 W, on a USB hub, with a real printer or with Prusa
-> Connect yet.
+> a file on all three at once. On a real Pi Zero 2 W the image, the setup and the web page work, but no printer has
+> been connected to it yet, and neither has Prusa Connect.
 
 ## How many printers
 
@@ -60,7 +60,8 @@ If it is not enough, the same SD card works in a Raspberry Pi 3 or 4.
    ```
 
    It turns off a modem service that may open, and so reset, a printer that is plugged in, adds compressed
-   swap in RAM, and turns off cameras to save memory (`setup --camera` keeps them).
+   swap in RAM, keeps a hanging PrusaLink from blocking a restart of the Pi, and turns off cameras to save memory
+   (`setup --camera` keeps them).
 6. Open `http://prusalink.local`, pick a printer and go through its wizard, which also adds it to Prusa Connect.
    Do this for each printer.
 

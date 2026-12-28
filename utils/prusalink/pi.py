@@ -19,6 +19,7 @@ import time
 CONFIG_TXT = "/boot/firmware/config.txt"
 INSTANCES = "/etc/prusalink/multi_instance.ini"
 ZRAM_UNIT = "/etc/systemd/system/zram-swap.service"
+STOP_LIMIT = "/etc/systemd/system/rc-local.service.d/stop-limit.conf"
 PRUSA_VENDOR = "2c99"
 # PrusaLink's multi-instance mode only takes USB serial numbers of this form (VALID_SN_REGEX)
 VALID_SN = re.compile(r"^CZPX\d{4}X\d{3}X.\d{5}$")
@@ -34,6 +35,12 @@ ExecStart=/bin/sh -c 'modprobe zram && d=$$(zramctl --find --size 256M --algorit
 
 [Install]
 WantedBy=multi-user.target
+"""
+
+# The image starts PrusaLink from rc.local. Its manager can hang when it is stopped, and systemd sets rc.local no
+# limit, so a restart of the Pi would wait forever
+STOP_LIMIT_CONF = """[Service]
+TimeoutStopSec=30
 """
 
 
@@ -86,10 +93,13 @@ def setup(args):
     subprocess.run(["systemctl", "mask", "--now", "ModemManager.service"], check=True)
     print("ModemManager is off.")
 
+    os.makedirs(os.path.dirname(STOP_LIMIT), exist_ok=True)
+    write(STOP_LIMIT, STOP_LIMIT_CONF)
     write(ZRAM_UNIT, ZRAM_SERVICE)
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "enable", "zram-swap.service"], check=True)
     print("Compressed swap in RAM is on.")
+    print("A PrusaLink that hangs is stopped after 30 seconds when the Pi restarts.")
 
     if args.camera:
         print("Camera and its memory left as they are.")
