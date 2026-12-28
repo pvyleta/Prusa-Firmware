@@ -22,6 +22,8 @@ page holds what is not obvious from them.
 - **Conflicts:** `pr-conflicts.yml` runs on pushes to the base, dispatches itself on the default branch and pushes
   the resolution with the Claude app's token, so that CI runs on it. A pull request it labelled `conflict` is not
   retried.
+- **`cla.yml`** sets the status `CLA` on pull requests of others than the owner ([decision 37](decisions/0037-contributors-agree-to-a-cla.md)). It
+  runs with write rights on pull requests from forks: never let it check out or run their code.
 - **SonarQube Cloud** (`sonar.yml`, project `pvyleta_Prusa-Firmware`): analyses `Firmware/` with the compile
   commands of the daily build, without a secret. The rule about `volatile` in C++20 is ignored on purpose, and
   coverage is excluded so that the built-in quality gate can pass.
