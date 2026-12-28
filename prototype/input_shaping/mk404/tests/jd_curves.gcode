@@ -4,7 +4,7 @@
 ; per second, which MK404's serial feed (one ok per line) keeps up with. Two circles at 200 mm/s with E, first
 ; with the default junction deviation (capped at 198 mm/s by the 0.013 mm deviation), then with M205 J0 (stock
 ; jerk). ci/sim_tests.py times each group of circles in the step trace (groups split by the G4 pauses), reads
-; M503 for the deviation and checks the end position. M201 lifts the per-axis limit (1000 mm/s^2 by default)
+; M503 for the deviation (M502 must bring the default back after M205 J0) and checks the end position. M201 lifts the per-axis limit (1000 mm/s^2 by default)
 ; so that every move accelerates at the M204 P1250.
 M83
 M302 S0
@@ -464,7 +464,8 @@ G1 X184.900 Y101.543 E0.1729 F12000
 G1 X185.000 Y105.000 E0.1729 F12000
 M400
 G4 P400
-M205 J0.013
+M502
+M503
 G1 X95 Y105 F6000
 M400
 G4 P300

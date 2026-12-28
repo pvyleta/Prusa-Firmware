@@ -243,7 +243,7 @@ static void temp_runaway_check(uint8_t _heater_id, float _target_temperature, fl
 static void temp_runaway_stop(bool isPreheat, bool isBed);
 #endif
 
-static void cooldown(float temp);
+static bool cooldown(float temp);
 
 // WARNING: the following function has been marked noinline to avoid a GCC 4.9.2 LTO
 //          codegen bug causing a stack overwrite issue in process_commands()
@@ -298,8 +298,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
       soft_pwm[extruder] = 0; // pid_tuning_finished is false: the PID no longer drives the heater
       SERIAL_XLNPGM("PID Autotune: cooling down");
       lcd_setstatuspgm(_T(MSG_COOLDOWN));
-      cooldown(cool_limit);
-      if (get_temp_error()) {
+      if (!cooldown(cool_limit)) { // the heater stays off, and the error is already reported
         pid_tuning_finished = true;
         pid_cycle = 0;
         return;
@@ -593,12 +592,22 @@ static void waiting_handler()
     lcd_update(0);
 }
 
-static void cooldown(float temp)
+static bool cooldown_fault()
+{
+#ifdef FANCHECK
+    if(fan_check_error == EFCE_REPORTED) return true;
+#endif
+    return temp_error_state.v;
+}
+
+// Returns false after a temperature error or a fan fault: the caller must not heat then.
+static bool cooldown(float temp)
 {
     uint8_t old_speed = fanSpeed;
     set_fan_speed(255);
     while(current_temperature[0] >= temp) {
-        if(temp_error_state.v) break;
+        // (a reported fan fault is dropped again once the nozzle is below 50C: do not wait for that)
+        if(cooldown_fault()) break;
 #ifdef THERMAL_MODEL
         float ambient = current_temperature_ambient + thermal_model::data.Ta_corr;
         if(current_temperature[0] < (ambient + TEMP_HYSTERESIS)) {
@@ -608,7 +617,9 @@ static void cooldown(float temp)
 #endif
         waiting_handler();
     }
-    set_fan_speed(old_speed);
+    // after a temperature error the fan stays at the full speed set_temp_error() asked for
+    if(!temp_error_state.v) set_fan_speed(old_speed);
+    return !cooldown_fault(); // also one from the last pass of the loop
 }
 
 void manage_heater()
@@ -2634,7 +2645,8 @@ static bool autotune(int16_t cal_temp)
         if(current_temperature[0] >= THERMAL_MODEL_CAL_T_low) {
             sprintf_P(tm_message, PSTR("TM: cool down <%dC"), THERMAL_MODEL_CAL_T_low);
             lcd_setstatus_serial(tm_message);
-            cooldown(THERMAL_MODEL_CAL_T_low);
+            if(!cooldown(THERMAL_MODEL_CAL_T_low))
+                return true;
             wait(10000);
         }
 
