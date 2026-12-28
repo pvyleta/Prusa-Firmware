@@ -938,6 +938,7 @@ __attribute__((used)) void ev_compb(uint8_t m5, uint8_t m2)
             if (late > EV_LATE) { cli(); ev_shift((uint16_t)late); sei(); }
             ev_plan_tick();
             ev_tick += FTS_TICK_COUNTS;
+            tb = ev_tick;           // the next boundary, not the one just done
             ticked = 1;
         }
         // (Z idle, its usual state: no call)

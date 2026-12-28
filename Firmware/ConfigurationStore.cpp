@@ -275,6 +275,9 @@ bool Config_RetrieveSettings()
 void Config_ResetDefault()
 {
     memcpy_P(&cs,&default_conf, sizeof(cs));
+#ifdef JUNCTION_DEVIATION
+    planner_junction_deviation = JUNCTION_DEVIATION_MM; // RAM only, not in cs
+#endif
 
   // steps per sq second need to be updated to agree with the units per sq second
     reset_acceleration_rates();

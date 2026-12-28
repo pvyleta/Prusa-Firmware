@@ -159,7 +159,7 @@ def paths(name):
         m += [(0, 0, 20, 0, 12), (0, 0, 0, 0, 12)]
         return m, 200
     if name == 'ztravel':    # a travel at 200 mm/s per axis together with a Z lift at 12 mm/s
-        m += [(150, 150, 1.5, 0, 283), (0, 0, 3, 0, 283), (150, 150, 1.5, 0, 283), (0, 0, 0, 0, 283)]
+        m += [(150, 150, 9, 0, 283), (0, 0, 18, 0, 283), (150, 150, 9, 0, 283), (0, 0, 0, 0, 283)]
         return m, 4000
     if name == 'pawiden':    # extruded lines with short stops between (M572 W made wider, see proto_tests.sh)
         e = 0; x = 0

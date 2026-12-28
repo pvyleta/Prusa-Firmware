@@ -277,6 +277,8 @@ RUNS = {
     'stock_acccap': ('stock', 'accel_cap.txt', []),
     'fts_acccap':  ('fts', 'accel_cap.txt', []),
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
+    'stock_pidfan': ('stock', 'pid_fan.txt', []),
+    'stock_pidmax': ('stock', 'pid_maxtemp.txt', []),
     'stock_m85':   ('stock', 'm85.txt', []),
     'daily_m85':   ('daily', 'm85.txt', []),
     # PINDA temperature calibration: G75 prints what G80 computes at every probed point
@@ -378,7 +380,7 @@ for b in ('stock', 'harm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -908,8 +910,8 @@ def main():
         L = log(n)
         m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'daily_xtext') or n in LANG_HEX
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, stock_pidmax stopped by MAXTEMP, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'stock_pidmax', 'daily_xtext') or n in LANG_HEX
                                                          or n.endswith(('_zcrash', '_m85', '_m45')))  # halted / killed / still in M45
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
@@ -1825,6 +1827,24 @@ def main():
               '%s, %s, %d reports, first %s C' % ('RUNAWAY' if 'THERMAL RUNAWAY' in t else 'no runaway',
               'cooled' if 'cooling down' in t else 'no cool-down', len(temps), temps[0] if temps else '-'))
 
+    # --- faults while M303 cools a hot nozzle down (issue 291): autotune must end there. Hotend fan stalled: it went on
+    # and heated with the fault reported (T: ... @: lines). MAXTEMP for a moment: the print fan, set to full speed by the
+    # error, went back to the speed it had before the cool-down (off) ---
+    if 'stock_pidfan' in runs:
+        t = log('stock_pidfan').partition('PID Autotune: cooling down')[2]
+        fault, heats = 'Hotend fan speed is lower' in t, re.findall(r'^T:-?[0-9.]+ @:\d+\.?$', t, re.M)
+        m = re.search(r'^ok T:\S+ /(\S+) .* @:(\d+)', t, re.M)
+        check('gcode', 'M303 E0, hotend fan stalled in the cool-down: stops, heater off',
+              fault and not heats and m and float(m.group(1)) == 0 and m.group(2) == '0',
+              '%s, %d autotune reports, target and heater output %s' % ('fault reported' if fault else 'no fault', len(heats), m.groups() if m else '-'))
+    if 'stock_pidmax' in runs:
+        t = log('stock_pidmax').partition('PID Autotune: cooling down')[2]
+        fan = [int(v) for v in re.findall(r'^E0:.* PRN1@:(\d+)', t.partition('MAXTEMP')[2], re.M)]
+        heats = re.findall(r'^T:-?[0-9.]+ @:\d+\.?$', t, re.M)
+        check('gcode', 'M303 E0, MAXTEMP in the cool-down: stops, print fan stays at full speed',
+              not heats and len(fan) >= 5 and set(fan) == {255},
+              'fan speed %s after MAXTEMP, %d autotune reports' % (sorted(set(fan)) or '-', len(heats)))
+
     # --- M85 S12 with M84 S3 (issue 247): the motor timeout stopped the timer both checks use, so M85 never killed.
     # PORTA bit 7 is the X enable pin (low = on): on after M17, off after the motor timeout. That D2 is the last command:
     # the kill comes 12 s later, counted in the temperature reports of M155 S1 (MK404's WaitMs counts instructions, not time) ---
@@ -1916,8 +1936,12 @@ def main():
         blocks = list(zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]])))
         a, b = max(blocks, key=lambda x: t[x[1]] - t[x[0]]) if len(t) else (0, 0)
         per = (t[b] - t[a]) / 5 if len(t) else 0.0
+        # all five circles must be in that run of steps (a stall between two would split it): X goes 4 r in each
+        tx = r['X'][0]
+        circles = np.count_nonzero((tx >= t[a]) & (tx <= t[b])) / (120.0 * V.SPM['X']) if len(t) else 0.0
         end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
         bad = [] if 0 < per <= ARC_MAX else ['%.3f s per circle (want <= %.2f)' % (per, ARC_MAX)]
+        bad += [] if abs(circles - 5) < 0.05 else ['%.2f circles without a stop (want 5)' % circles]
         bad += [] if end == [('95.00', '105.00')] else ['ends at %s (want X95 Y105)' % end]
         check('arc', '%s: r30 circles at 150 mm/s with E and M594%s' % (n, ' and LA' if n.endswith('la') else ''), not bad,
               '; '.join(bad) or '%.3f s per circle (1.26 as commanded), ends at X95 Y105' % per)
@@ -1961,7 +1985,7 @@ def main():
         blocks = [t[b] - t[a] for a, b in zip(np.concatenate([[0], g + 1]), np.concatenate([g, [len(t) - 1]]))] if len(t) else []
         js = re.findall(r'M205 J(\d\.\d\d\d)', L)
         end = re.findall(r'Count X: *([-\d.]+) Y: *([-\d.]+)', L)[-1:]
-        bad = [] if js[:2] == ['0.013', '0.000'] else ['M503 M205 J %s (want 0.013, then 0.000 after M205 J0)' % js[:2]]
+        bad = [] if js[:3] == ['0.013', '0.000', '0.013'] else ['M503 M205 J %s (want 0.013, 0.000 after M205 J0, 0.013 after M502)' % js[:3]]
         c = [blocks[1] / 2, blocks[2] / 2] if len(blocks) == 4 else [0.0, 0.0]  # s per circle: JD, jerk
         if len(blocks) != 4: bad.append('%d groups of steps in the trace (want 4)' % len(blocks))
         elif not c[0] <= JD_GAIN * c[1]: bad.append('%.3f s per circle with JD vs %.3f with jerk (want <= %.2fx)' % (c[0], c[1], JD_GAIN))
