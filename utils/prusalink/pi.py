@@ -6,7 +6,7 @@ Runs on the Pi, on Prusa's multi-instance image. Needs nothing but its Python.
   sudo python3 pi.py setup    make room in the 512 MB of RAM and keep other programs off the printers' ports.
                               Safe to run again. --camera leaves the camera and its memory alone.
   sudo python3 pi.py status   which printers are plugged in, which PrusaLink runs for which, memory and load
-  sudo python3 pi.py wifi     the Wi-Fi networks the Pi knows: --add NAME, --remove NAME (asks for the password).
+  sudo python3 pi.py wifi     the Wi-Fi networks the Pi knows: --add NAME (asks for its password), --remove NAME.
                               --hotspot on|off: open an own Wi-Fi network when none of them is in range
 """
 import argparse
@@ -25,7 +25,7 @@ CONFIG_TXT = "/boot/firmware/config.txt"
 INSTANCES = "/etc/prusalink/multi_instance.ini"
 ZRAM_UNIT = "/etc/systemd/system/zram-swap.service"
 STOP_LIMIT = "/etc/systemd/system/rc-local.service.d/stop-limit.conf"
-HOTSPOT = "hotspot"  # the name of its NetworkManager connection
+HOTSPOT = "pi-hotspot"  # the name of its NetworkManager connection
 HOTSPOT_SCRIPT = "/usr/local/sbin/wifi-hotspot"
 HOTSPOT_UNIT = "/etc/systemd/system/wifi-hotspot.service"
 PRUSA_VENDOR = "2c99"
@@ -62,7 +62,7 @@ while sleep 10; do
     unused=0
     offline=$((offline + 1))
     if [ $offline -ge 6 ]; then
-      nmcli connection up hotspot && offline=0
+      nmcli connection up pi-hotspot && offline=0
     fi
   elif iw dev wlan0 info | grep -q 'type AP'; then
     offline=0
@@ -71,7 +71,7 @@ while sleep 10; do
       unused=0
     fi
     if [ $unused -ge 30 ]; then
-      nmcli connection down hotspot
+      nmcli connection down pi-hotspot
       unused=0
     fi
   else
@@ -251,19 +251,23 @@ def nmcli(*args, check=True):
 
 
 def wifi_connections():
-    """{NetworkManager's uuid: (connection name, network name)} of the Wi-Fi networks, the hotspot included"""
+    """{NetworkManager's uuid: (network name, True for the hotspot)}"""
     found = {}
     for line in nmcli("-t", "-f", "UUID,TYPE", "connection", "show").splitlines():
         uuid, _, kind = line.partition(":")
         if kind == "802-11-wireless":
-            name, ssid = nmcli("-g", "connection.id,802-11-wireless.ssid", "-e", "no",
+            ssid, mode = nmcli("-g", "802-11-wireless.ssid,802-11-wireless.mode", "-e", "no",
                                "connection", "show", uuid).splitlines()[:2]
-            found[uuid] = (name, ssid)
+            found[uuid] = (ssid, mode == "ap")
     return found
 
 
 def saved_as(ssid):
-    return [uuid for uuid, (name, network) in wifi_connections().items() if network == ssid and name != HOTSPOT]
+    return [uuid for uuid, (network, is_hotspot) in wifi_connections().items() if network == ssid and not is_hotspot]
+
+
+def hotspots():
+    return [uuid for uuid, (_, is_hotspot) in wifi_connections().items() if is_hotspot]
 
 
 def ask_password(network, may_be_empty):
@@ -291,17 +295,20 @@ def wifi_add(ssid):
 def hotspot_on():
     ssid = socket.gethostname()
     password = ask_password(f"the hotspot {ssid}, to choose now", may_be_empty=False)
-    hotspot_off()
+    old = hotspots()
+    write(HOTSPOT_SCRIPT, HOTSPOT_LOOP)
+    os.chmod(HOTSPOT_SCRIPT, 0o755)
+    write(HOTSPOT_UNIT, HOTSPOT_SERVICE)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
     # Without "pmf disable" and with other ciphers many phones cannot join the hotspot of a Raspberry Pi
     nmcli("connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", HOTSPOT, "autoconnect", "no",
           "ssid", ssid, "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg", "802-11-wireless.channel", "6",
           "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp",
           "wifi-sec.group", "ccmp", "wifi-sec.pmf", "disable", "wifi-sec.psk", password,
           "ipv4.method", "shared", "ipv4.addresses", "10.42.0.1/24", "ipv6.method", "disabled")
-    write(HOTSPOT_SCRIPT, HOTSPOT_LOOP)
-    os.chmod(HOTSPOT_SCRIPT, 0o755)
-    write(HOTSPOT_UNIT, HOTSPOT_SERVICE)
-    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    # Only once the new one is there: the old one may be the only way to reach the Pi
+    for uuid in old:
+        nmcli("connection", "delete", uuid)
     subprocess.run(["systemctl", "enable", "wifi-hotspot.service"], check=True)
     subprocess.run(["systemctl", "restart", "wifi-hotspot.service"], check=True)
     print(f"After a minute without a known network the Pi opens the hotspot {ssid}: http://10.42.0.1")
@@ -311,9 +318,8 @@ def hotspot_off():
     if os.path.exists(HOTSPOT_UNIT):
         subprocess.run(["systemctl", "disable", "--now", "wifi-hotspot.service"], check=True)
         os.remove(HOTSPOT_UNIT)
-    for uuid, (name, _) in wifi_connections().items():
-        if name == HOTSPOT:
-            nmcli("connection", "delete", uuid)
+    for uuid in hotspots():
+        nmcli("connection", "delete", uuid)
 
 
 def wifi(args):
@@ -333,10 +339,9 @@ def wifi(args):
         hotspot_off()
 
     active = nmcli("-t", "-f", "UUID", "connection", "show", "--active").split()
-    networks = wifi_connections()
-    for uuid, (name, ssid) in networks.items():
-        print(f"{'hotspot' if name == HOTSPOT else 'network'}  {ssid}{'  (in use)' if uuid in active else ''}")
-    if HOTSPOT not in [name for name, _ in networks.values()]:
+    for uuid, (ssid, is_hotspot) in wifi_connections().items():
+        print(f"{'hotspot' if is_hotspot else 'network'}  {ssid}{'  (in use)' if uuid in active else ''}")
+    if not hotspots():
         print("The hotspot is off.")
 
 
