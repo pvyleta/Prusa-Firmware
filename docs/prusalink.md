@@ -14,7 +14,7 @@ printer. The printers need firmware 3.14.0 or newer, stock or MK3.5ish, and no s
 
 > **Status: sim only.** PrusaLink 0.8.1 set up three simulated printers with the MK3.5ish release build and printed
 > a file on all three at once. On a real Pi Zero 2 W the image, the setup and the web page work, but no printer has
-> been connected to it yet, and neither has Prusa Connect.
+> been connected to it yet, and neither has Prusa Connect. The hotspot is tested with simulated radios only.
 
 ## How many printers
 
@@ -64,6 +64,23 @@ If it is not enough, the same SD card works in a Raspberry Pi 3 or 4.
    (`setup --camera` keeps them).
 6. Open `http://prusalink.local`, pick a printer and go through its wizard, which also adds it to Prusa Connect.
    Do this for each printer.
+
+## More Wi-Fi networks, and a hotspot
+
+If the Pi moves between places, save each network once. It joins whichever is in range (2.4 GHz only, and none with
+a login page, as in hotels):
+
+```
+sudo python3 pi.py wifi --add "Name of the network"
+sudo python3 pi.py wifi --hotspot on
+```
+
+With the hotspot on, the Pi opens its own network, named like the Pi (`prusalink`), when it has been without a known
+one for about a minute. You choose its password. Join it and open `http://10.42.0.1`. It has no internet, so PrusaLink
+works there but Prusa Connect does not. The Pi cannot look for networks while it is the hotspot: when nobody is
+connected to it, it closes it for about a minute every five minutes to look again.
+
+`pi.py wifi` lists the networks, `--remove NAME` forgets one and `--hotspot off` turns the hotspot off.
 
 ## Checking it
 
