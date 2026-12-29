@@ -7,8 +7,8 @@
 +#include "PowerCut.h"
 +#include "avr_eeprom.h"
  #include "BasePeripheral.h"  // for BasePeripheral
+ #include "Config.h"
  #include "KeyController.h"  // for KeyController
- #include "ScriptHost.h"     // for ScriptHost
 @@ -58,6 +60,8 @@
  		RegisterActionAndMenu("Pause","Pauses the simulated AVR execution.", ScriptAction::Pause);
  		RegisterActionAndMenu("Resume","Resumes simulated AVR execution.", ScriptAction::Unpause);
@@ -70,9 +70,9 @@
 +			uint64_t m_uiCutCycle = 0; // the power goes off here
 +			const uint8_t *m_pCutByte = nullptr; // or when this byte of the EEPROM is no longer
 +			uint8_t m_uiCutOld = 0;
- 			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
  
  			enum class StateReset {
+ 				IDLE,
 --- /dev/null
 +++ b/parts/PowerCut.h
 @@ -0,0 +1,10 @@

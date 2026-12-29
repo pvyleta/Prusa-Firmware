@@ -1,33 +1,18 @@
 diff --git a/parts/Board.cpp b/parts/Board.cpp
-index 157a0b4..5fb8965 100644
+index 7b98fbd..85d08a2 100644
 --- a/parts/Board.cpp
 +++ b/parts/Board.cpp
-@@ -546,7 +546,16 @@ namespace Boards {
- 				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
- 			}
- 			state = avr_run(m_pAVR);
-+			{ // stack low-water mark (CI): SPL/SPH live at data 0x5D/0x5E
-+				uint16_t sp = m_pAVR->data[0x5D] | (m_pAVR->data[0x5E] << 8);
-+				// not between the two halves of an SP write (gcc: out SPH, [out SREG,] out SPL), where SP
+@@ -553,7 +553,12 @@ namespace Boards {
+ 			{
+ 				uint16_t uiSP = m_pAVR->data[R_SPL] | (m_pAVR->data[R_SPH] << 8U);
+ 				// SP is outside SRAM until the firmware sets it up (and in RJMP-to-0 resets)
+-				if (uiSP > m_pAVR->ioend && uiSP <= m_pAVR->ramend && uiSP < uiMinSP)
++				// (CI) not between the two halves of an SP write (gcc: out SPH, [out SREG,] out SPL), where SP
 +				// is up to 256 B off for one or two instructions with interrupts off
-+				const uint32_t pc = m_pAVR->pc;
-+				auto outSPH = [&](uint32_t a) { return ((m_pAVR->flash[a] | (m_pAVR->flash[a + 1] << 8)) & 0xFE0F) == 0xBE0E; };
-+				if (sp > 0x200 && sp < m_uiMinSP && !(pc >= 2 && outSPH(pc - 2)) && !(pc >= 4 && outSPH(pc - 4))) m_uiMinSP = sp;
-+			}
- 		}
-+		std::cout << "STACK_MIN_SP 0x" << std::hex << m_uiMinSP << std::dec << '\n';
- 		std::cout << m_wiring.GetMCUName() << "finished (" << state << ").\n";
- 		avr_terminate(m_pAVR);
- 		// std::cout << "cycles, wall, sim\n";
-diff --git a/parts/Board.h b/parts/Board.h
-index 4d1bc24..303cac6 100644
---- a/parts/Board.h
-+++ b/parts/Board.h
-@@ -188,6 +188,7 @@ namespace Boards
- 			bool m_bIsPrimary = false, m_bCorrectSkew = false;
- 
- 			bool m_bLostTimeLogged = false;
-+			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
- 
- 			enum class StateReset {
- 				IDLE,
++				const uint32_t uiPC = m_pAVR->pc;
++				auto outSPH = [&](uint32_t a) { return ((m_pAVR->flash[a] | (m_pAVR->flash[a + 1] << 8U)) & 0xFE0FU) == 0xBE0EU; };
++				if (uiSP > m_pAVR->ioend && uiSP <= m_pAVR->ramend && uiSP < uiMinSP
++					&& !(uiPC >= 2 && outSPH(uiPC - 2)) && !(uiPC >= 4 && outSPH(uiPC - 4)))
+ 				{
+ 					uiMinSP = uiSP;
+ 				}

@@ -1,6 +1,6 @@
 --- a/parts/Board.cpp
 +++ b/parts/Board.cpp
-@@ -545,7 +545,13 @@
+@@ -572,7 +572,13 @@
  				avr_reset(m_pAVR);
  				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
  			}
@@ -11,23 +11,23 @@
 +				m_prof[m_pAVR->interrupts.running_ptr > 0 ? 8 : (m_pAVR->data[0x3E] & 7)] += d;
 +				m_prof[9] += d;
 +			}
- 			{ // stack low-water mark (CI): SPL/SPH live at data 0x5D/0x5E
- 				uint16_t sp = m_pAVR->data[0x5D] | (m_pAVR->data[0x5E] << 8);
- 				// not between the two halves of an SP write (gcc: out SPH, [out SREG,] out SPL), where SP
-@@ -555,6 +561,7 @@
- 				if (sp > 0x200 && sp < m_uiMinSP && !(pc >= 2 && outSPH(pc - 2)) && !(pc >= 4 && outSPH(pc - 4))) m_uiMinSP = sp;
+ 			if (bStackWatch)
+ 			{
+ 				uint16_t uiSP = m_pAVR->data[R_SPL] | (m_pAVR->data[R_SPH] << 8U);
+@@ -588,6 +594,7 @@
+ 				}
  			}
  		}
 +		for (int i = 0; i < 10; ++i) if (m_prof[i]) std::cout << "PROF " << i << ' ' << m_prof[i] << '\n';
- 		std::cout << "STACK_MIN_SP 0x" << std::hex << m_uiMinSP << std::dec << '\n';
- 		std::cout << m_wiring.GetMCUName() << "finished (" << state << ").\n";
- 		avr_terminate(m_pAVR);
+ 		if (bStackWatch && uiMinSP <= m_pAVR->ramend)
+ 		{
+ 			std::cout << m_wiring.GetMCUName() << " lowest SP: 0x" << std::hex << uiMinSP << std::dec
 --- a/parts/Board.h
 +++ b/parts/Board.h
-@@ -189,6 +189,7 @@
- 
- 			bool m_bLostTimeLogged = false;
- 			uint16_t m_uiMinSP = 0xFFFF; // stack low-water mark
+@@ -193,6 +193,7 @@
+ 			uint64_t m_uiCutCycle = 0; // the power goes off here
+ 			const uint8_t *m_pCutByte = nullptr; // or when this byte of the EEPROM is no longer
+ 			uint8_t m_uiCutOld = 0;
 +			uint64_t m_prof[10] = {}; // cycles per GPIOR0 tag, [8] in interrupts, [9] total
  
  			enum class StateReset {

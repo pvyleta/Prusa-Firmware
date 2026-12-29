@@ -76,7 +76,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 
 ## Measuring
 
-- **Stack:** `ci/mk404-stack.patch` prints the lowest stack pointer of a run (executed paths only);
+- **Stack:** MK404's `--stack-watch` prints the lowest stack pointer of a run (executed paths only). Without
+  `ci/mk404-stack.patch` it also counts half-written stack pointers and reads up to 256 B too deep;
   `ci/stack_check.py` walks the call graph of the whole program (300 B per function plus an allowed list). Indirect
   calls and libc are not followed. The daily build has about 1.3 KB between static RAM and the top of RAM; its
   deepest path under `main` is about 780 B and interrupts can nest about 380 B on top.
