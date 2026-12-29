@@ -908,7 +908,7 @@ void lcd_commands()
 			custom_message_state = 0;
 			lcd_setstatuspgm(_T(MSG_PID_FINISHED));
 			setTargetHotend(0);
-			if (_Kp != 0 || _Ki != 0 || _Kd != 0) {
+			if (_Kp != 0) { // 0: the autotune failed
 				enquecommandf_P(PSTR("M301 P%.2f I%.2f D%.2f"), _Kp, _Ki, _Kd);
 				enquecommand_P(MSG_M500);
 			}
