@@ -95,6 +95,9 @@ General > Supports binary G-code* before exporting.
 To update, import the new file the same way: a preset with the same name is overwritten. Copy it under
 another name first if you changed it and want to keep your edits.
 
+Bundles from before 2026-12-29 set the printer's *Z offset* to -0.05 mm. It is now 0, as in Prusa's profiles, so the first
+layer prints 0.05 mm higher than before: check Live Z after the update.
+
 Older bundles had a print preset *0.30mm FAST @MK3.5ish*. An import does not remove it: delete it if you don't use it.
 
 Bundles from before the MK3.5ish name used "MK3S PRO" in their preset names. Importing this one adds the

@@ -41,7 +41,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   limit can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
 - **The thermal model sits at its trip edge** in heated profile prints (hundreds of "TM: error" lines); warm runs
   set `M310 S0`. Hot start: `Heater_H::SetTemp(220)`, not 215, or `M109 S215` never returns.
-- **PID autotune never finishes** in MK404 (the thermal model stops the heater at the first cycle). Simulator only.
+- **PID autotune never finishes** in MK404 (the thermal model stops the heater at the first cycle) unless `M310 S0` turns
+  the model off (`mk404/tests/pid_menu_fail.txt`). Simulator only.
 - **The MMU is firmware 1.0.6** (old protocol): only the error screens can be tested.
 - No lost steps, no EEPROM or SD write time, no UART overrun, no CMD18/CMD25 on the SD card.
 - With `M350 X8 Y8` on simulated stock motors there are 50 steps/mm, not 100.

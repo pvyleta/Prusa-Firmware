@@ -279,6 +279,7 @@ RUNS = {
     'stock_pidhot': ('stock', 'pid_hot.txt', []),
     'stock_pidfan': ('stock', 'pid_fan.txt', []),
     'stock_pidmax': ('stock', 'pid_maxtemp.txt', []),
+    'stock_pidmenu': ('stock', 'pid_menu_fail.txt', []),
     'stock_m85':   ('stock', 'm85.txt', []),
     'daily_m85':   ('daily', 'm85.txt', []),
     # PINDA temperature calibration: G75 prints what G80 computes at every probed point
@@ -380,7 +381,7 @@ for b in ('stock', 'harm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1844,6 +1845,15 @@ def main():
         check('gcode', 'M303 E0, MAXTEMP in the cool-down: stops, print fan stays at full speed',
               not heats and len(fan) >= 5 and set(fan) == {255},
               'fan speed %s after MAXTEMP, %d autotune reports' % (sorted(set(fan)) or '-', len(heats)))
+
+    # --- PID calibration from the menu that fails (fan stalled in the cool-down) after an M303 that succeeded (issue 298):
+    # it stored the result of the earlier run (M301, M500). M503 at the end must still show the default PID ---
+    if 'stock_pidmenu' in runs:
+        t, _, fail = log('stock_pidmenu').partition('PID Autotune finished!')
+        kp, pid = re.findall(r'^\s*Kp: ([0-9]+\.[0-9]+)', t, re.M), re.findall(r'M301 P([0-9.]+)', fail)
+        check('gcode', 'PID calibration that fails stores no older result',
+              len(kp) == 1 and 'fan speed is lower' in fail and 'Invalid PID cal. results' in fail and pid == ['16.13'],
+              'earlier Kp %s, Kp after the failed run %s' % (', '.join(kp) or '-', ', '.join(pid) or '-'))
 
     # --- M85 S12 with M84 S3 (issue 247): the motor timeout stopped the timer both checks use, so M85 never killed.
     # PORTA bit 7 is the X enable pin (low = on): on after M17, off after the motor timeout. That D2 is the last command:

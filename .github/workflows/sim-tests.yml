@@ -46,6 +46,8 @@ jobs:
         fi
     - name: Tests of the Claude review script
       run: python3 -m unittest discover -s .github/claude-review -p "test_claude_review.py"
+    - name: Tests of the conflict check script
+      run: python3 -m unittest discover -s .github/pr-conflicts -p "test_pr_conflicts.py"
 
   # The MK404 runs take about 50 minutes of CPU on the runners: they are split into PARTS parts, each on its own
   # runner (4 cores), and the sim-firmware job checks what they left. sim_tests.py --shard splits

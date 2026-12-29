@@ -245,6 +245,15 @@ static void temp_runaway_stop(bool isPreheat, bool isBed);
 
 static bool cooldown(float temp);
 
+// Ends an autotune that failed. The LCD stores the result unless Kp is 0: none may be left from an earlier run
+// or from the first cycles of this one.
+static void __attribute__((noinline)) pid_autotune_failed()
+{
+  _Kp = 0;
+  pid_cycle = 0;
+  pid_tuning_finished = true;
+}
+
 // WARNING: the following function has been marked noinline to avoid a GCC 4.9.2 LTO
 //          codegen bug causing a stack overwrite issue in process_commands()
 void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycles)
@@ -279,8 +288,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
   #endif
        ){
           SERIAL_ECHOLNPGM("PID Autotune failed. Bad extruder number.");
-		  pid_tuning_finished = true;
-		  pid_cycle = 0;
+		  pid_autotune_failed();
           return;
         }
 
@@ -299,8 +307,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
       SERIAL_XLNPGM("PID Autotune: cooling down");
       lcd_setstatuspgm(_T(MSG_COOLDOWN));
       if (!cooldown(cool_limit)) { // the heater stays off, and the error is already reported
-        pid_tuning_finished = true;
-        pid_cycle = 0;
+        pid_autotune_failed();
         return;
       }
       lcd_setstatuspgm(_T(MSG_PID_RUNNING));
@@ -420,8 +427,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
     #endif
     if(input > (temp + MAX_OVERSHOOT_PID_AUTOTUNE)) {
       SERIAL_PROTOCOLLNPGM("PID Autotune failed! Temperature too high");
-	  pid_tuning_finished = true;
-	  pid_cycle = 0;
+	  pid_autotune_failed();
       return;
     }
     if(_millis() - temp_millis > 2000) {
@@ -455,7 +461,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
 
 			if (fabs(input - temp_ambient) < 5.0) {
 				temp_runaway_stop(false, (extruder<0));
-				pid_tuning_finished = true;
+				pid_autotune_failed();
 				return;
 			}
 		}
@@ -463,8 +469,7 @@ void __attribute__((noinline)) PID_autotune(float temp, int extruder, int ncycle
     }
     if(((_millis() - t1) + (_millis() - t2)) > (10L*60L*1000L*2L)) {
       SERIAL_PROTOCOLLNPGM("PID Autotune failed! timeout");
-	  pid_tuning_finished = true;
-	  pid_cycle = 0;
+	  pid_autotune_failed();
       return;
     }
     if(pid_cycle > ncycles) {
