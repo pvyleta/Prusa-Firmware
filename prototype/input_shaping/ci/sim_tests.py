@@ -110,8 +110,8 @@ usage: sim_tests.py --stock <stock .elf> [--fts <FTS .elf>] [--harm <.elf>] [--d
 --daily: the owner's daily build (FTS_STEPPER + FTS_HARMONICS + ACCEL_ADXL345, MMU and farm mode off);
 --dailylang: its MK3S_lang_base, the release image. Without --fts (a branch without FTS_STEPPER, such as MK3) only the stock
 runs and checks are done.
-The .hex is expected next to each .elf. MK404 must print 'STACK_MIN_SP 0x....' at exit
-(prototype/input_shaping/ci/mk404-stack.patch). Writes Markdown to $GITHUB_STEP_SUMMARY if set.
+The .hex is expected next to each .elf. MK404 must know --stack-watch, which prints
+'atmega2560 lowest SP: 0x....' at exit. Writes Markdown to $GITHUB_STEP_SUMMARY if set.
 --shard K/N --run-only runs the K-th of N parts of the runs (CI runs the parts on separate runners),
 --check-only checks the out/ directories they left. Exit code 0 when every check passed."""
 import argparse, hashlib, os, re, subprocess, sys, time
@@ -759,7 +759,7 @@ def run1(name, hexes, mk404):
         open(os.path.join(d, 'script.txt'), 'w').write('\n'.join(lines) + '\n')
         # M45 takes 5 minutes alone
         cmd = ['timeout', '900' if test == 'm45.txt' else '600'] + XVFB + \
-              [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '-m', '-f', hexf, '--script', 'script.txt']
+              [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '--stack-watch', '-m', '-f', hexf, '--script', 'script.txt']
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
             cmd += ['-t', 'Power Panic_Power Panic']
@@ -909,7 +909,7 @@ def main():
     minsp, done = {}, set()
     for n in runs:
         L = log(n)
-        m = re.findall(r'STACK_MIN_SP 0x([0-9a-f]+)', L)
+        m = re.findall(r'atmega2560 lowest SP: 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
         # daily_calib ends inside M957's prompt, stock_pidhot inside M303, stock_pidmax stopped by MAXTEMP, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
         ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'stock_pidmax', 'daily_xtext') or n in LANG_HEX

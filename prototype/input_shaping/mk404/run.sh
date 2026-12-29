@@ -17,7 +17,7 @@ if [ -n "$SD" ]; then
 else
   python3 "$here/make_script.py" "$gcode" script.txt "$@"
 fi
-timeout ${MK404_TIMEOUT:-900} $XV ${MK404:-MK404} Prusa_MK3S -g none --test -m -f "$hex" --script script.txt \
+timeout ${MK404_TIMEOUT:-900} $XV ${MK404:-MK404} Prusa_MK3S -g none --test --stack-watch -m -f "$hex" --script script.txt \
   -t 'X_<tmc2130.step_in' -t 'Y_<tmc2130.step_in' -t 'Z_<tmc2130.step_in' -t 'E_<tmc2130.step_in' \
   -t 'X_<tmc2130.dir_in' -t 'Y_<tmc2130.dir_in' -t 'Z_<tmc2130.dir_in' -t 'E_<tmc2130.dir_in' > run.log 2>&1 || echo "MK404 exit code $?"
 rm -f Prusa_MK3S_SDcard.bin

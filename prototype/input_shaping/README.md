@@ -154,8 +154,8 @@ waits for every `ok`, and traces the step and dir pins of the four drivers;
 `mk404/vcd_tool.py` compares two traces.
 
 ```
-# MK404: https://github.com/vintagepc/MK404 (cmake build; with a recent g++ add
-#   -DBUILD_WERROR=0 -DCMAKE_CXX_FLAGS="-include cstdint -include cstdio")
+# MK404: https://github.com/vintagepc/MK404 (cmake build, eeeaaf3 or later for --stack-watch;
+#   with a recent g++ add -DBUILD_WERROR=0)
 export MK404=/path/to/MK404
 cd mk404
 ./run.sh stock_print ../../../build/build_gen/MK3S/MK3S_ENGLISH.hex tests/print.gcode
@@ -533,9 +533,9 @@ call scripts in `ci/`, which also run locally:
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
 - MK404 is pinned to one commit and built with six patches (`ci/mk404-heater-settemp.patch`, `-sd-write` and `-powercut` are described below and in
-  [simulator.md](../../docs/dev/simulator.md)). `ci/mk404-stack.patch` prints the
-  lowest stack pointer seen (`STACK_MIN_SP`) when it exits, leaving out the one or two instructions
-  between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
+  [simulator.md](../../docs/dev/simulator.md)). Its `--stack-watch` prints the
+  lowest stack pointer seen (`lowest SP`) when it exits; `ci/mk404-stack.patch` makes it leave out the one or two
+  instructions between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
   TMC2130 model count MSCNT (register 0x6A) with every step, also against an end stop, as the chip
   does; MK404 reads it as 0 otherwise. It counts up on + moves of every axis, so in MK404 `M594`
   needs `R0` on Y where the printer needs `R1`. The same patch adds script actions for an end stop as on the printer:
