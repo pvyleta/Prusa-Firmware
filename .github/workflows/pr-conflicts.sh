@@ -29,9 +29,10 @@ flag() {
   gh api "repos/$repo/labels/$LABEL" >/dev/null 2>&1 ||
     run gh api -X POST "repos/$repo/labels" -f name="$LABEL" -f color=b60205 \
       -f description="Conflicts with its base branch: merge the base in" || true
-  run gh api -X POST "repos/$repo/issues/$pr/labels" -f "labels[]=$LABEL"
+  # The comment first: a labelled pull request is not looked at again, so a label without its comment tells nobody.
   run gh api -X POST "repos/$repo/issues/$pr/comments" -f body="$MARKER
 $text"
+  run gh api -X POST "repos/$repo/issues/$pr/labels" -f "labels[]=$LABEL"
 }
 
 # Prints "<mergeable> <labelled> <ours> <base ref>" once GitHub knows whether the pull request merges, with mergeable
@@ -42,7 +43,7 @@ pr_state() {
   filter='"\(if .mergeable == null then "unknown" else .mergeable end) \([.labels[].name] | index($l) != null) '
   filter+='\(.head.repo.full_name == $r and .author_association == "OWNER") \(.base.ref)"'
   for ((i = 1; i <= TRIES; i++)); do
-    json=$(gh api "repos/$repo/pulls/$pr")
+    json=$(gh api "repos/$repo/pulls/$pr") || return # set -e does not reach into a command substitution
     if [[ $(jq -r .state <<<"$json") != open ]]; then echo closed; return; fi
     [[ $(jq -r .mergeable <<<"$json") != null ]] && break
     ((i < TRIES)) && sleep "$WAIT"
@@ -51,8 +52,9 @@ pr_state() {
 }
 
 check_pr() {
-  local pr=$1 mergeable labelled ours base
-  read -r mergeable labelled ours base <<<"$(pr_state "$pr")"
+  local pr=$1 state mergeable labelled ours base
+  state=$(pr_state "$pr")
+  read -r mergeable labelled ours base <<<"$state"
   echo "#$pr: mergeable=$mergeable labelled=${labelled:-} ours=${ours:-} base=${base:-}"
   case $mergeable in
     false)
@@ -79,9 +81,9 @@ case ${1:-} in
     prs=()
     for query in "base=$branch" "head=${repo%%/*}:$branch"; do
       for ((page = 1; ; page++)); do
-        mapfile -t batch < <(gh api "repos/$repo/pulls?state=open&$query&per_page=100&page=$page" --jq '.[].number')
-        ((${#batch[@]})) || break
-        prs+=("${batch[@]}")
+        batch=$(gh api "repos/$repo/pulls?state=open&$query&per_page=100&page=$page" --jq '.[].number')
+        [[ -n $batch ]] || break
+        mapfile -t -O "${#prs[@]}" prs <<<"$batch"
       done
     done
     echo "${#prs[@]} open pull request(s) into or from $branch"
