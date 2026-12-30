@@ -1869,6 +1869,8 @@ def main():
     for n in [n for n in runs if n.split('_')[1] in want]:
         L = log(n)
         cur, chop = want[n.split('_')[1]]
+        if n == 'fts_tmcff':
+            cur = dict(cur, Y=(20, 22)) # FTS_STEPPER builds run Y at 22 by default (issue 315)
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
         m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
         x = m.group(1) if m else None
