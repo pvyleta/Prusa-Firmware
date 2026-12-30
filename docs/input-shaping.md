@@ -56,8 +56,8 @@ at 100 mm/s.
   at 600 mm/s the time line shifts. `ci/sim_tests.py` checks 300 mm/s passes (`*_travel`).
 - Motor torque sets the real limit. A 0.9° motor runs at twice the electrical frequency of a stock motor
   at the same speed, so at 24 V its current, and with it its force, falls off sooner. A simulation of
-  the OMC 17HM15-0904S (6 Ω, 12 mH, 0.36 Nm) with ideal current control gives for Y at run current 22 about 30 N up to
-  150 mm/s, 28 N at 200, 25 N at 250 and 22 N at 300 mm/s, about 9 % less when the motor is 60 °C warmer; Y needs
+  the OMC 17HM15-0904S (6 Ω, 12 mH, 0.36 Nm) with ideal current control gives for Y at run current 24 about 32 N up to
+  150 mm/s, 30 N at 200, 26 N at 250 and 22 N at 300 mm/s, about 9 % less when the motor is 60 °C warmer; Y needs
   roughly 10 to 11 N at 4,000 mm/s² with a print on the bed. That is an ideal case, not a measurement: a print on the
   author's printer shifted in Y, cause not proven (issue 315). Stock 1.8° motors keep more of their force at these speeds.
 - Crash detection: when the current falls off at speed, the stallGuard reading falls too, so false
