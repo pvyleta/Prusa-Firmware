@@ -69,6 +69,7 @@ clean:
 AVRFLAGS = -DFTS_STANDALONE -I$(FW) -mmcu=atmega2560 -DF_CPU=16000000UL -Os -flto -Wall -Wextra -Wno-maybe-uninitialized -std=gnu11 -ffunction-sections -fdata-sections -Wl,--gc-sections
 SHAPER ?= 2 57 2 40.4
 out/dump_taps: host/dump_taps.c $(FW)/fts_shapers.c
+	@mkdir -p out
 	$(CC) $(CFLAGS) -o $@ host/dump_taps.c $(FW)/fts_shapers.c -lm
 out/simrun: avr/simrun.c
 	$(CC) $(CFLAGS) -o $@ avr/simrun.c -lsimavr -lelf

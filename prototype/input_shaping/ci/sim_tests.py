@@ -945,6 +945,10 @@ def main():
     check('motor', 'the check finds a burst of 8 steps and a stop from 100 mm/s, and nothing in a ramp',
           len(ev) == 2 and ev[0][0] > 0.06 and not ev[0][2] and ev[1][0] > 0.09 and ev[1][2],
           ', '.join('%.3f mm at %.2f s%s' % (l, t, ' (reported)' if m else '') for l, t, m in ev))
+    tt = np.concatenate([ramp[:1500], ramp[1499] + np.arange(1, 9) * 4e-6]) # the trace ends with the burst
+    ev = V.lag_events({'X': (tt, np.ones(len(tt), dtype=int))}, 'X', LAG_MAX['X'])[1]
+    check('motor', 'the check finds a burst that ends the trace', len(ev) == 1 and ev[0][0] > 0.06,
+          ', '.join('%.3f mm at %.2f s' % (l, t) for l, t, m in ev) or 'nothing found')
     for n in runs:
         p = os.path.join(MK, 'out', n, 'Prusa_MK3S_VCD.vcd')
         if n not in done or not os.path.exists(p): continue
@@ -1950,6 +1954,9 @@ def main():
         m = re.search(r'ADXL345 result (\d+)', log('daily_adxl'))
         check('gcode', 'M955 at start-up: MMU UART off, sensor pins free', bool(m) and m.group(1) in ('2', '3'),
               'M955 result %s (2 or 3 = bus used, no sensor; 1 = pins held by UART2)' % (m.group(1) if m else 'none'))
+        # M74 M900 sets the bed carriage mass (the M of the parameter, not the one of M74); a second M74 reports it
+        r = re.findall(r'M74 W(\d+) M(\d+):', log('daily_adxl'))
+        check('gcode', 'M74 M sets the bed carriage mass', r == [('0', '900')] * 2, 'reports %s (want W0 M900 twice)' % r)
     # --- X/Y acceleration cap: M201 X5000 Y3000, M500, M501; normal mode caps at 4000 with FTS_STEPPER, 2500 on stock,
     # stealth at 960 on both (NORMAL_MAX_ACCEL_XY, SILENT_MAX_ACCEL_XY in variants/MK3S.h) ---
     for n, want in (('stock_acccap', ((2500, 2500), (960, 960))), ('fts_acccap', ((4000, 3000), (960, 960)))):

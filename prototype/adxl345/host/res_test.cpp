@@ -9,12 +9,16 @@
 #include "Marlin.h"
 #include "resonance.h"
 #include "adxl345.h"
+#include "fts_core.h"
 
 ConfigurationStore cs = {{100, 100, 400, 280}};
 static double t_ms;              // simulated time
 static const double ODR = 396.8; // sensor clock 0.8 % slow
 static long taken;               // samples read
 static bool on;
+static double crash_at = 1e30; // a crash stop: the shaking ends at once, the sensor keeps sampling
+static bool crashed;
+static int restarts;           // excitation started again after it
 static double fr, made_ratio = 1, accel_cmd;
 static uint8_t cur_axis;
 static double gain(double f) { const double f0 = 52, z = 0.1, r = f / f0; return 1 / sqrt((1 - r * r) * (1 - r * r) + 4 * z * z * r * r); }
@@ -25,7 +29,8 @@ void manage_heater() { t_ms += 0.2; }
 int printf_P(const char *fmt, ...) { va_list a; va_start(a, fmt); int r = vprintf(fmt, a); va_end(a); return r; }
 void enable_x() {}
 void enable_y() {}
-void st_synchronize() {}
+bool irq_off;
+void st_synchronize() { if (irq_off) { printf("FAIL waits for the moves with the interrupts off\n"); exit(1); } }
 static int shaper_off, shaper_back;
 bool st_fts_set_shaper(uint8_t tx, float, uint8_t ty, float) { if (!tx && !ty) ++shaper_off; return true; }
 void fts_shaper_apply() { ++shaper_back; }
@@ -43,6 +48,7 @@ uint8_t adxl345_read_xyz(int16_t a[3])
 {
     const double t = ++taken / ODR;
     t_ms += 0.6;
+    if (t_ms > crash_at) { on = false; crash_at = 1e30; crashed = true; }
     const double acc = on ? expect(fr) * made_ratio * sin(2 * M_PI * fr * t + 1) / 38.26 : 0; // counts
     const double share[3] = {0.8, 0.5, 0.33};
     const double g[3] = {3, -5, 256};
@@ -51,6 +57,11 @@ uint8_t adxl345_read_xyz(int16_t a[3])
 }
 bool st_fts_excite(uint8_t axis, uint16_t dph, uint16_t amp)
 {
+    if (!on) {
+        if (!amp) return true;
+        if (crashed) ++restarts;
+        st_synchronize();
+    }
     cur_axis = axis; fr = dph * 1000.0 / 65536; on = amp != 0;
     // whole steps: the staircase's fundamental (fts_core.h), what the firmware corrects for
     const double A = amp / 256.0;
@@ -60,7 +71,7 @@ bool st_fts_excite(uint8_t axis, uint16_t dph, uint16_t amp)
     return true;
 }
 bool st_fts_exciting() { return on; }
-int16_t fts_sine(uint16_t ph) { return (int16_t)lround(32767 * sin(2 * M_PI * (ph >> 8) / 256)); }
+avr_int fts_sine(uint16_t ph) { return {(int16_t)lround(32767 * sin(2 * M_PI * (ph >> 8) / 256))}; }
 
 int main()
 {
@@ -96,7 +107,23 @@ int main()
             stall_at = 1e30;
         }
     }
-    if (shaper_off != 3 || shaper_back != 3) { printf("FAIL shaper off %d times, set back %d times (3 sweeps that started)\n", shaper_off, shaper_back); fail = 1; }
+    // a crash stop at any time of the sweep, also while the sensor is sampled: the sweep ends, no new shaking
+    int stops = 0;
+    for (double at = 3000; at < 20000; at += 37, ++stops) {
+        uint16_t out[RES_POINTS];
+        uint8_t detail;
+        restarts = 0; crashed = false; on = false;
+        crash_at = t_ms + at;
+        const double t0 = t_ms;
+        const uint8_t r = res_sweep(0, 75, out, false, &detail);
+        if (r != RES_ERR_STOPPED || restarts || t_ms - t0 > at + 1000) {
+            printf("FAIL crash stop after %.0f ms: sweep returned %d after %.0f ms, %d restarts\n", at, r, t_ms - t0, restarts);
+            fail = 1; break;
+        }
+    }
+    crash_at = 1e30;
+    printf("sweep stopped by a crash at %d times: %s\n", stops, fail ? "FAILED" : "ended each time, no restart");
+    if (shaper_off != 3 + stops || shaper_back != 3 + stops) { printf("FAIL shaper off %d times, set back %d times (%d sweeps that started)\n", shaper_off, shaper_back, 3 + stops); fail = 1; }
     printf("resonance sweep: %s, simulated time %.0f s\n", fail ? "FAILED" : "ok", t_ms / 1000);
     return fail;
 }

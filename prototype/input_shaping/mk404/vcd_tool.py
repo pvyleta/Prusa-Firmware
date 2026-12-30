@@ -130,7 +130,8 @@ def lag(run, a):
     bad = np.nonzero((np.diff(ts) < 0) | (ts[1:] > 1e5))[0] if len(ts) > 1 else []
     if len(bad): ts, sg = ts[:bad[0] + 1], sg[:bad[0] + 1]
     if len(ts) < 2 or ts[0] > 1e5: return None, None
-    t = np.arange(ts[0] - 0.01, ts[-1], 1 / LAG_FS)
+    # past the last step too: a burst or a stop at the end shows only there (not at a reset, which cuts the motion off)
+    t = np.arange(ts[0] - 0.01, ts[-1] + (0 if len(bad) else 0.05), 1 / LAG_FS)
     pos = position({a: (ts, sg)}, a, t) / SPM[a]
     w = 2 * np.pi * LAG_HZ
     b, aa, _ = signal.cont2discrete(([2 * LAG_ZETA * w, w * w], [1, 2 * LAG_ZETA * w, w * w]), 1 / LAG_FS, method='zoh')
