@@ -1,6 +1,6 @@
 # 39. X runs at current 18 by default, E stays at 30
 
-- **Status:** Accepted; amends [ADR 8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md)
+- **Status:** Superseded by [ADR 40](0040-x-19-and-y-24-for-nearly-stock-torque.md)
 - **Date:** 2026-12-30
 - **Decided by:** Owner (more current on E and likely X); the values were worked out for it
 

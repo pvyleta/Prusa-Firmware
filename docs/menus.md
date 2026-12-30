@@ -139,7 +139,7 @@ Changes are applied and stored when you leave the submenu. The defaults depend o
 | hend | Hysteresis end | 0 - 15 | 1 | 0 |
 | tbl | Blanking time | 0 - 3 | 2 | 2 |
 | sync | Chopper PWM sync | 0 - 7 | 0 | 0 |
-| iRun | Run current | 1 - 31 | X 18, Y 22, Z 35, E 30 (`FTS_STEPPER=OFF`: X 16, Y 20) | |
+| iRun | Run current | 1 - 31 | X 19, Y 24, Z 35, E 30 (`FTS_STEPPER=OFF`: X 16, Y 20) | |
 | iHold | Hold current | 0 - 31 | X 16, Y 20, Z 35, E 30 | |
 
 Z runs at 35, which the menu shows as 31; it only changes when you turn the knob. Currents do not change

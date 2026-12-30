@@ -89,7 +89,8 @@
 // signals above 35 mm/s came at -7 (X) and -5 (Y). Runs into the end stop stopped the printer 3 of 3
 // times on X (50 to 120 mm/s); on Y 2 of 3 times at 50, 1 of 3 at 80 and not at 120 mm/s.
 // Higher run currents need lower values: at X 22 / Y 24 and 0 no hit was noticed. X 22 at -5 noticed hits at 50 and
-// 80 mm/s, not at 120. Not measured at X 18 / Y 22, the defaults of FTS_STEPPER builds.
+// 80 mm/s, not at 120. FTS_STEPPER builds run X 19 / Y 24. X 19 is not measured. Y 24 at -3 missed one hit at 50 mm/s
+// and noticed one at 80; -4 and -5 are to be tested with the 35 mm/s limit below (issue 318).
 #define TMC2130_SG_THRS_X_0_9 (-5 & 0x7F)
 #define TMC2130_SG_THRS_Y_0_9 (-3 & 0x7F)
 // Below about 30 mm/s the same values give false stall signals (curves pass through that range), so
@@ -369,7 +370,7 @@
 #define TMC2130_CURRENTS_H {16, 20, 35, 30}  // default holding currents for all axes
 #define TMC2130_CURRENTS_FARM 36             // E 805 mA peak for ECool/farm mode
 #ifdef FTS_STEPPER
-#define TMC2130_CURRENTS_R {18, 22, 35, 30}  // default running currents: more force on X and Y than stock after a layer shift in Y (issue 315)
+#define TMC2130_CURRENTS_R {19, 24, 35, 30}  // default running currents: X and Y torque of 0.9 degree motors about 5 % below stock motors (issue 321)
 #else
 #define TMC2130_CURRENTS_R {16, 20, 35, 30}  // default running currents for all axes
 #endif

@@ -25,8 +25,9 @@ from one microphone position and compare only within a row. How to measure: [pri
 
 ## Crash detection and homing (issues 13, 239, 250)
 
-- Crash detection with run currents X 22 / Y 24 missed every run into the end stop at any usable threshold. With
-  X 16 / Y 20 and thresholds X -5 / Y -3: X stopped 3 of 3 times (50 to 120 mm/s), Y 2 of 3 at 50, 1 of 3 at 80,
+- Crash detection with run currents X 22 / Y 24 missed every run into the end stop at threshold 0. X 22 at -5 caught 50
+  and 80 mm/s, not 120; Y 24 at -3 missed 50 and caught 80, at -5 it caught both with false signals (before the 35 mm/s
+  limit). With X 16 / Y 20 and thresholds X -5 / Y -3: X stopped 3 of 3 times (50 to 120 mm/s), Y 2 of 3 at 50, 1 of 3 at 80,
   none at 120. No false alarms in 5 minutes up to 200 mm/s. Below about 30 mm/s the same thresholds give false
   alarms on curves, so it starts at 35 mm/s. Never tested with a real collision in a print.
 - Homing at the stock threshold 4 on 0.9 degree motors: the stall is reported late, the motor slips a varying

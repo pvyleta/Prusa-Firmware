@@ -43,7 +43,7 @@ decision as noted there.
 | [5](0005-linux-and-ci-build-with-a-patched-avr-gcc.md) | Linux and CI build with a patched avr-gcc 15.3 | Accepted | 2026-12-19 |
 | [6](0006-pressure-advance-is-computed-in-the-step-generator.md) | Pressure advance is computed in the step generator, not ported from Linear Advance 1.5 | Accepted; amended by [ADR 18](0018-linear-advance-is-removed-from-input-shaping-builds.md) | 2026-12-19 |
 | [7](0007-steps-are-placed-at-their-exact-time.md) | Steps are placed at their exact time (event stepping) | Accepted; the older variants are deleted by [ADR 24](0024-all-input-shaping-builds-home-on-the-new-stepper.md) | 2026-12-19 |
-| [8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md) | Motor driver settings: normal mode, constant-torque linearity 25, currents X16 Y20 | Accepted; amended by [ADR 38](0038-y-runs-at-current-22.md) and [ADR 39](0039-x-runs-at-current-18.md) | 2026-12-19 |
+| [8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md) | Motor driver settings: normal mode, constant-torque linearity 25, currents X16 Y20 | Accepted; amended by [ADR 40](0040-x-19-and-y-24-for-nearly-stock-torque.md) | 2026-12-19 |
 | [9](0009-the-daily-build-is-the-only-released-build.md) | The daily build is the owner's build and the only released one | Accepted | 2026-12-23 |
 | [10](0010-work-is-tracked-in-github-issues-with-a-priority.md) | Work is tracked in GitHub issues with a priority label and the issue's own status | Accepted | 2026-12-20 |
 | [11](0011-resonance-calibration-runs-on-the-printer-one-adxl345-software.md) | Resonance calibration runs on the printer: one ADXL345, software I2C, MZV only | Accepted | 2026-12-19 |
@@ -73,5 +73,6 @@ decision as noted there.
 | [35](0035-the-printer-is-not-backed-up-before-flashing.md) | The printer is not backed up before flashing | Accepted | 2026-12-25 |
 | [36](0036-first-layer-calibration-prints-stripes-and-patches.md) | First layer calibration prints stripes and patches from left to right, and the knob ends it | Accepted | 2026-12-25 |
 | [37](0037-contributors-agree-to-a-cla.md) | Contributors agree to a CLA on their pull request | Accepted | 2026-12-28 |
-| [38](0038-y-runs-at-current-22.md) | Y runs at current 22 by default | Accepted; amends [ADR 8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md) | 2026-12-30 |
-| [39](0039-x-runs-at-current-18.md) | X runs at current 18 by default, E stays at 30 | Accepted; amends [ADR 8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md) | 2026-12-30 |
+| [38](0038-y-runs-at-current-22.md) | Y runs at current 22 by default | Superseded by [ADR 40](0040-x-19-and-y-24-for-nearly-stock-torque.md) | 2026-12-30 |
+| [39](0039-x-runs-at-current-18.md) | X runs at current 18 by default, E stays at 30 | Superseded by [ADR 40](0040-x-19-and-y-24-for-nearly-stock-torque.md) | 2026-12-30 |
+| [40](0040-x-19-and-y-24-for-nearly-stock-torque.md) | X runs at 19 and Y at 24, for about 5 % less torque than stock motors | Accepted; amends [ADR 8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md) | 2026-12-30 |

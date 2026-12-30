@@ -1,6 +1,6 @@
 # 38. Y runs at current 22 by default
 
-- **Status:** Accepted; amends [ADR 8](0008-motor-driver-settings-normal-mode-constant-torque-linearity-25.md)
+- **Status:** Superseded by [ADR 40](0040-x-19-and-y-24-for-nearly-stock-torque.md)
 - **Date:** 2026-12-30
 - **Decided by:** Owner
 
