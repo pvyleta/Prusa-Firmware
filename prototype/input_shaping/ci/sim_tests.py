@@ -218,6 +218,11 @@ RUNS = {
     'daily_pparc': ('daily', 'power_panic_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     'daily_crarc': ('daily', 'crash_arc.txt', DAILY_PRINT + ['M900 K%g' % PA_K]),
     'stock_pparck': ('stock', 'power_panic_arc.txt', ['M900 K%g' % PA_K]),
+    # a crash, and a stall while the printer recovers from it: MK404 holds the stall output, so the second
+    # crash is taken the moment crash detection is on again, while the first lines are read back from the
+    # SD card (issue 311)
+    'stock_crrec': ('stock', 'crash_recover.txt', []),
+    'daily_crrec': ('daily', 'crash_recover.txt', DAILY_PRINT),
     # Pause and resume, stop, and a filament change with the answers on the display, in the same short curved
     # moves: stock against the daily build with pressure advance and tone cancelling
     'stock_m601':  ('stock', 'pause_arc.txt', ['M900 K%g' % PA_K]),
@@ -317,6 +322,7 @@ RUNS = {
 PACAP_SAME = 1.03              # daily: moves with M900 K0.05 take at most this times their time with K0
 PACAP_STOCK = 1.2              # stock, and daily with M572 W0: at least this (the E jerk cap, 180 mm/s^2 here; MK404 ~1.35)
 ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash (MK404: 0.026; 0.117 without the fix, issue 262)
+CRREC_E_STEPS = 10            # E steps, crash_recover.txt (MK404: stock -1, daily 0; +671 and +672 without the fix, issue 311)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
@@ -327,7 +333,7 @@ ARC_MAX = 1.36
 LANG_HEX = {'dailylang_xtext': None, 'dailylang_xtext_stale': 'stale', 'dailylang_en': None, 'dailylang_sdbgmenu': None, 'dailylang_sdbgonly': None, 'dailylang_kill': None, 'dailylang_sd_many': None, 'dailylang_switch': None, 'dailylang_update': None, 'dailylang_stale': 'stale', 'dailylang_stale_set': 'stale', 'dailylang_stale_pp': 'stale', 'dailylang_badcs': 'badcs',
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
-SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
+SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'crash_recover.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
 # The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
 # that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
@@ -385,7 +391,7 @@ for b in ('stock', 'harm', 'daily'):
 # on #106, longest of a kind), to start the longest first and to split the runs into --shard parts
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
-        'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
+        'mbl': 95, 'pparc': 45, 'crash': 45, 'crrec': 60, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
         'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
@@ -1576,6 +1582,22 @@ def main():
              abs(float(counts[-1][0]) - 50) < 0.01 and abs(float(counts[-1][1]) - 50) < 0.01
         check('crash', '%s: X stall detected, recovered' % n, ok,
               'final X%s Y%s' % counts[-1] if counts else 'no position reported')
+
+    # A crash stop comes from an interrupt. When it came while get_command() read the SD card, the lines
+    # it went on to queue ran after the stop's own commands: lifted off the print and with relative E
+    # (issue 311; 2.4 mm of filament too much in this file, on the stock firmware too). Now the extruder
+    # makes the steps of the G-code; a stop in the middle of a move may cost or add a step.
+    for n in [n for n in ('stock_crrec', 'daily_crrec') if n in runs]:
+        L = log(n)
+        want = gcode_e_steps(os.path.join(MK, 'tests', 'power_panic_arc.sd.gcode'))
+        try:
+            got = abs(vcd(n)['E'][1].sum())
+        except OSError:
+            got = None
+        ncr = L.count('enqueing "CRASH_DETECTED')
+        check('crash', '%s: no line of the file runs after a crash stop' % n,
+              got is not None and ncr == 2 and 'Done printing file' in L and abs(got - want) <= CRREC_E_STEPS,
+              '%d crashes, E %s steps (the G-code asks for %d)' % (ncr, got, want))
 
     # --- power panic ---
     def motor_stop(r, tp, first, pause=0.02):
