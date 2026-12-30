@@ -31,24 +31,24 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   MK404; the AVR harness runs on the distribution's unpatched simavr; sent upstream, fork issue 85): simavr and
   MK404 never run an interrupt whose flag was set while it was masked. The real chip latches it.
   Symptoms: a dropped INT4 (power panic) edge, lost ticks.
-- **EEPROM writes take no time** in simavr: the firmware never waits its 3.4 ms a byte. The stock power panic handler
-  reports about 150 ms and takes about 1 s with the wait. The external flash does take its (maximum) times.
+- **EEPROM write time, serial overrun, time with interrupts off**: three CI patches add what simavr lacks:
+  `simavr-eeprom-time` (3.4 ms a byte; first start: 179), `simavr-uart-overrun` (`RX OVERRUN`,
+  `RX waited`), `simavr-irq-off` (stretches from 100 us, by place). The `chip` checks read them.
 - **Writing `TIFR1` clears all of its flags**, and `sbi PINx` is done as read-modify-write and toggles other pins.
   Use `ldi` + `out`.
 - **`Board::WaitMs` counts instructions, not time**: `WaitMs(7000)` was more than 10 s of firmware time. To time
   something, count `M155 S1` reports.
 - **`ScriptHost::SetTimeoutMs` overflows above about 134000**: every line then times out at once. Use 120000. A
   script prints FINISHED even after TIMED OUT.
-- **Timing depends on the exact binary**, including the version string from `git describe`. A test that sits near a
-  limit can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
-- **The thermal model sits at its trip edge** in heated profile prints (hundreds of "TM: error" lines); warm runs
-  set `M310 S0`. Hot start: `Heater_H::SetTemp(220)`, not 215, or `M109 S215` never returns.
-- **PID autotune never finishes** in MK404 (the thermal model stops the heater at the first cycle) unless `M310 S0` turns
-  the model off (`mk404/tests/pid_menu_fail.txt`). Simulator only.
+- **Timing depends on the exact binary**, including the version string from `git describe`: a test near a limit
+  can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
+- **The thermal model needs `Heater_H::Model()`** (`ci/mk404-hotend-model.patch`: block, fan-dependent cooling,
+  sensor lag as in the firmware's model). Without it a heated print logs hundreds of "TM: error" lines and PID
+  autotune never finishes. Hot start: `Heater_H::SetTemp(217)` after it, or `M109 S215` never returns.
 - **The MMU is firmware 1.0.6** (old protocol): only the error screens can be tested.
 - **Motors never lose steps**: they follow any step train. The `motor` check of `sim_tests.py` says where a real
   one could not (`vcd_tool.lag()`); a stop passes only at a stall the driver reports or a power panic (both traced).
-- No EEPROM or SD write time, no UART overrun, no CMD18/CMD25 on the SD card.
+- No SD write time, no CMD18/CMD25 on the SD card.
 - With `M350 X8 Y8` on simulated stock motors there are 50 steps/mm, not 100.
 
 ## Scripting MK404
@@ -58,8 +58,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 - G80 lifts 5 mm per point unless the EEPROM holds a valid skew matrix (the ZCAL pokes in `sim_tests.py`).
 - The stepper type and its thresholds load only at boot: after poking them, `Board::Reset()`.
 - Knob: the first twist after a change of direction is mostly lost (it depends on the phase to a few ms: when a
-  language run picks the wrong row after an unrelated change, change its first wait), twists in menus need about 100 ms between steps, and
-  a menu row carries over into the next dialog (a "No" may be preselected).
+  run picks the wrong row after an unrelated change, wait for the menu's text before twisting), twists need about
+  100 ms between steps, and a menu row carries over into the next dialog (a "No" may be preselected).
 - `LCD::WaitForText` only sees lines redrawn since the last match: wait on a row right after opening a menu.
 - M600 dialogue: "press the knob to unload", press; "successful", press; "Insert filament", wait 2 s, press;
   "Changed correctly", press.

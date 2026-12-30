@@ -1,0 +1,169 @@
+MK404 (after the other mk404-*.patch files): an opt-in model of the hotend for Heater. MK404's heater knows
+neither the print fan nor the values of the firmware's thermal model, and its nozzle loses heat faster than
+that model expects, so a heated print logged hundreds of "TM: error" lines and the runs turned the model
+off (M310 S0). Heater_H::Model() turns this on: a block of 12.1 J/K heated by 38 W times the duty, cooled
+through a resistance that follows the print fan (the firmware's E3D V6 table, 20.5 to 10.1 K/W), sensor
+2.1 s behind the block. Without the call nothing changes.
+Apply with: git apply mk404-hotend-model.patch
+
+diff --git a/parts/boards/EinsyRambo.cpp b/parts/boards/EinsyRambo.cpp
+index 853bd1e..aeb79c0 100644
+--- a/parts/boards/EinsyRambo.cpp
++++ b/parts/boards/EinsyRambo.cpp
+@@ -115,6 +115,7 @@ namespace Boards
+ 
+ 		AddHardware(hExtruder, nullptr, GetDIRQ(HEATER_0_PIN));
+ 		hExtruder.ConnectTo(Heater::TEMP_OUT, tExtruder.GetIRQ(Thermistor::TEMP_IN));
++		fPrint.ConnectTo(Fan::SPEED_OUT, hExtruder.GetIRQ(Heater::FAN_IN));
+ 
+ 		AddHardware(m_buzzer);
+ 		m_buzzer.ConnectFrom(GetDIRQ(BEEPER),Beeper::DIGITAL_IN);
+diff --git a/parts/components/Heater.cpp b/parts/components/Heater.cpp
+index 7d8db12..333cc54 100644
+--- a/parts/components/Heater.cpp
++++ b/parts/components/Heater.cpp
+@@ -34,8 +34,43 @@
+ #endif
+ 
+ 
++// Adds the heater's on time since the last call (the heater pin is switched many times a tick).
++void Heater::Integrate()
++{
++	avr_cycle_count_t now = m_pAVR->cycle;
++	m_fOn += (static_cast<double>(m_uiPWM)/255.0)*static_cast<double>(now - m_cntLast);
++	m_cntLast = now;
++}
++
++void Heater::OnFanChanged(struct avr_irq_t *, uint32_t value)
++{
++	// rpm of the print fan (5000 at full speed) -> the 16 steps of the firmware's model
++	m_uiFan = std::min(15U, (value*16U)/5000U);
++}
++
+ avr_cycle_count_t Heater::OnTempTick(avr_t * pAVR, avr_cycle_count_t)
+ {
++	if (m_bModel)
++	{
++		static const float fR[16] = {20.5f, 18.4f, 16.7f, 15.2f, 14.1f, 13.3f, 12.7f, 12.1f, 11.7f, 11.3f, 11.f, 10.8f, 10.6f, 10.4f, 10.2f, 10.1f};
++		Integrate();
++		avr_cycle_count_t span = pAVR->cycle - m_cntTick;
++		if (span > 0)
++		{
++			float fDuty = m_bStopTicking ? 0.f : static_cast<float>(m_fOn/static_cast<double>(span));
++			float fDt = static_cast<float>(span)/static_cast<float>(pAVR->frequency);
++			m_fBlock += fDt*(m_fP*fDuty - (m_fBlock - m_fAmbientTemp)/fR[m_uiFan])/m_fC;
++		}
++		m_fOn = 0; m_cntTick = pAVR->cycle;
++		m_fCurrentTemp = m_fDelay[m_uiDelayPos];	// the block 2.1 s ago
++		m_fDelay[m_uiDelayPos] = m_fBlock;
++		m_uiDelayPos = (m_uiDelayPos + 1U) % 21U;
++		float v = (m_fCurrentTemp - m_fColdTemp) / (m_fHotTemp - m_fColdTemp);
++		SetLerp(255.F*v);
++		RaiseIRQ(TEMP_OUT,static_cast<int>(m_fCurrentTemp*256.f));
++		RegisterTimerUsec(m_fcnTempTick,100000,this);
++		return 0;
++	}
+ 	if (m_bStopTicking)
+ 	{
+ 		return 0;
+@@ -71,17 +106,27 @@ avr_cycle_count_t Heater::OnTempTick(avr_t * pAVR, avr_cycle_count_t)
+ 
+ void Heater::Reset()
+ {
++	// the cycle counter starts again: the model's on time is counted from here
++	m_fOn = 0; m_cntLast = m_cntTick = m_pAVR->cycle;
+ 	RegisterTimerUsec(m_fcnTempTick, 100000, this);
+ }
+ 
+ void Heater::OnPWMChanged(struct avr_irq_t *,uint32_t value)
+ {
++	if (m_bModel)
++	{
++		Integrate();
++	}
+     if (m_bAuto) // Only update if auto (pwm-controlled). Else user supplied RPM.
+ 	{
+         m_uiPWM = value;
+ 	}
+ 	TRACE(printf("New PWM: %02x\n",value));
+-    if (m_uiPWM > 0)
++    if (m_bModel)
++	{
++		// its tick runs all the time
++	}
++    else if (m_uiPWM > 0)
+ 	{
+         RegisterTimerUsec(m_fcnTempTick, 100000, this);
+ 	}
+@@ -133,6 +178,7 @@ Heater::Heater(float fThermalMass, float fAmbientTemp, bool bIsBed,
+ 	RegisterActionAndMenu("Resume", "Resumes auto PWM control and clears the 'stopheating' flag",ActResume);
+ 	RegisterAction("SetTemp","Sets the current temperature (a warm printer); the heater model goes on from it",ActSetTemp, {ArgType::Float});
+ 	RegisterActionAndMenu("StopHeating","Stops heating, as if a thermal runaway is happening due to loose heater or thermistor",ActStopHeating);
++	RegisterAction("Model","A physical model from here on: heats with the power of the heater, loses heat to the air (more with the print fan), the sensor reads the block 2.1 s late; the E3D V6 of the firmware's thermal model",ActModel);
+ }
+ 
+ Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vector<std::string> &vArgs)
+@@ -151,7 +197,16 @@ Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vecto
+ 		case ActStopHeating:
+ 			m_bStopTicking = true;
+ 			return LineStatus::Finished;
++		case ActModel:
++			m_bModel = true;
++			m_fBlock = m_fCurrentTemp;
++			for (auto &f : m_fDelay) f = m_fBlock;
++			m_fOn = 0; m_cntLast = m_cntTick = m_pAVR->cycle;
++			RegisterTimerUsec(m_fcnTempTick, 100000, this);
++			return LineStatus::Finished;
+ 		case ActSetTemp:
++			m_fBlock = stof(vArgs.at(0));
++			for (auto &f : m_fDelay) f = m_fBlock;
+ 			m_fCurrentTemp = stof(vArgs.at(0));
+ 			RaiseIRQ(TEMP_OUT,static_cast<int>(m_fCurrentTemp*256.f));
+ 			RegisterTimerUsec(m_fcnTempTick, 300000, this);
+@@ -169,6 +224,7 @@ void Heater::Init(struct avr_t * avr, avr_irq_t *irqPWM, avr_irq_t *irqDigital)
+ 
+     RegisterNotify(PWM_IN, MAKE_C_CALLBACK(Heater,OnPWMChanged),this);
+     RegisterNotify(DIGITAL_IN, MAKE_C_CALLBACK(Heater,OnDigitalChanged),this);
++    RegisterNotify(FAN_IN, MAKE_C_CALLBACK(Heater,OnFanChanged),this);
+ 
+ 
+ 	auto &TH = TelemetryHost::GetHost();
+diff --git a/parts/components/Heater.h b/parts/components/Heater.h
+index 41d259d..319c612 100644
+--- a/parts/components/Heater.h
++++ b/parts/components/Heater.h
+@@ -39,7 +39,7 @@
+ class Heater : public BasePeripheral, public Scriptable, public GLIndicator
+ {
+ public:
+-    #define IRQPAIRS _IRQ(PWM_IN,"<heater.pwm_in") _IRQ(DIGITAL_IN,"<heater.digital_in") _IRQ(TEMP_OUT,">heater.temp_out") _IRQ(ON_OUT,">heater.on")
++    #define IRQPAIRS _IRQ(PWM_IN,"<heater.pwm_in") _IRQ(DIGITAL_IN,"<heater.digital_in") _IRQ(TEMP_OUT,">heater.temp_out") _IRQ(ON_OUT,">heater.on") _IRQ(FAN_IN,"<heater.fan_in")
+     #include "IRQHelper.h"
+ 
+ 
+@@ -74,9 +74,24 @@ public:
+ 			ActSetPWM,
+ 			ActResume,
+ 			ActStopHeating,
+-			ActSetTemp
++			ActSetTemp,
++			ActModel
+ 		};
+ 
++		// The physical model (action Model): C dT/dt = P duty - (T - ambient) / R(fan), read by the sensor
++		// with a delay. The numbers are the firmware's thermal model of the E3D V6 (thermal_model/e3d_v6.h).
++		void Integrate();
++		void OnFanChanged(avr_irq_t *irq, uint32_t value);
++		bool m_bModel = false;
++		float m_fP = 38.f, m_fC = 12.1f;
++		float m_fBlock = 25.f;				// temperature of the block
++		float m_fDelay[21] = {};			// its last 2.1 s, one a tick
++		uint8_t m_uiDelayPos = 0;
++		uint8_t m_uiFan = 0;				// print fan, 0-15
++		avr_cycle_count_t m_cntLast = 0;	// up to here the heater's on time is in m_fOn
++		avr_cycle_count_t m_cntTick = 0;	// start of this tick
++		double m_fOn = 0;					// cycles at full power since m_cntTick
++
+         // Hook for PWM change
+         void OnPWMChanged(avr_irq_t *irq, uint32_t value);
+ 

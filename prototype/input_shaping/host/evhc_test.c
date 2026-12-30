@@ -44,6 +44,15 @@ int main(void)
     double maxerr = 0, maxus = 0, sum2 = 0; long nus = 0;
     srand(1);
     fts_init();
+    // The speed thresholds of the quarters: fts_hc_gate() works them out with one 16 bit division (it runs
+    // with interrupts off). They must be from + (full - from) * k / 3, for every span and remainder.
+    for (uint32_t from = 0; from < 65536; from += 4369)
+        for (uint32_t full = from; full < 65536; ++full) {
+            fts_hc_gate(0, (uint16_t)from, (uint16_t)full, 0);
+            for (uint8_t k = 0; k < 4; ++k)
+                if (hc_thresh[0][k] != (uint16_t)(from + (full - from) * k / 3)) ++bad;
+        }
+    fts_init();
     for (int round = 0; round < 40; ++round) {
         if (round == 0) make_table(0, 0, 0, 0);
         else make_table((rand() % 300) / 1000.0, rand() % 7, (rand() % 150) / 1000.0, rand() % 7);

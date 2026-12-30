@@ -34,7 +34,10 @@ def load(path, stops=None):
                 if m: ids[p[3]] = (m.group(1), m.group(2))
                 elif p[4].startswith('Power') and 'Panic' in ''.join(p[4:]): ids[p[3]] = ('panic', 'panic')
             elif line.startswith('#'):
-                t = int(line[1:]) * scale
+                t, before = int(line[1:]) * scale, t
+                # a reset (power panic) starts the time stamps anew: lag() looks at the steps up to it,
+                # so what the restarted firmware does to the stall outputs is no stop on purpose
+                if t < before or t > 1e5: stops = None
             elif line and line[0] in '01' and line[1:] in ids:
                 a, kind = ids[line[1:]]
                 v = int(line[0])
