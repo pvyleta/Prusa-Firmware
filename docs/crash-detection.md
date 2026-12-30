@@ -25,7 +25,8 @@ Crash detection is on and off in Settings > Crash det. (normal mode only).
   stall, but hits against an end stop were missed.
 - Lower currents make stallGuard more sensitive: at X 12 / Y 16 with threshold -3 all hits at 50 and
   80 mm/s were caught without false alarms; at 120 mm/s most were still missed.
-- The author chose X 16 / Y 20 as the default, closer to stock torque.
+- The author chose X 16 / Y 20, closer to stock torque. Since a layer shift in Y, `FTS_STEPPER` builds run Y at 22 by
+  default, about 9 % more force. The threshold stays at -3: a little less sensitive on Y, not measured at 22.
 
 Try your own printer with the read-out: run your fastest moves between `TMC_SG_START` and `TMC_SG_STOP`,
 lower the threshold until the free moves just stay clear, and check that a deliberate stall is caught.

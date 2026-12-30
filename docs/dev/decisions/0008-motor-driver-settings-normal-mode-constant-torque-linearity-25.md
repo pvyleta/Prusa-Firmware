@@ -1,6 +1,6 @@
 # 8. Motor driver settings: normal mode, constant-torque linearity 25, currents X16 Y20
 
-- **Status:** Accepted
+- **Status:** Accepted; the Y run current is amended by [ADR 38](0038-y-runs-at-current-22.md)
 - **Date:** 2026-12-19
 - **Decided by:** Owner
 

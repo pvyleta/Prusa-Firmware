@@ -88,7 +88,8 @@
 // microsteps and the default run currents below (X 16, Y 20), see issue 13. The first false stall
 // signals above 35 mm/s came at -7 (X) and -5 (Y). Runs into the end stop stopped the printer 3 of 3
 // times on X (50 to 120 mm/s); on Y 2 of 3 times at 50, 1 of 3 at 80 and not at 120 mm/s.
-// Higher run currents need lower values: at X 22 / Y 24 and 0 no hit was noticed.
+// Higher run currents need lower values: at X 22 / Y 24 and 0 no hit was noticed. Not measured at Y 22, the default
+// of FTS_STEPPER builds.
 #define TMC2130_SG_THRS_X_0_9 (-5 & 0x7F)
 #define TMC2130_SG_THRS_Y_0_9 (-3 & 0x7F)
 // Below about 30 mm/s the same values give false stall signals (curves pass through that range), so
@@ -367,7 +368,11 @@
 //new settings is possible for vsense = 1, running current value > 31 set vsense to zero and shift both currents by 1 bit right (Z axis only)
 #define TMC2130_CURRENTS_H {16, 20, 35, 30}  // default holding currents for all axes
 #define TMC2130_CURRENTS_FARM 36             // E 805 mA peak for ECool/farm mode
+#ifdef FTS_STEPPER
+#define TMC2130_CURRENTS_R {16, 22, 35, 30}  // default running currents: Y 22 for more force on the bed after a layer shift (issue 315)
+#else
 #define TMC2130_CURRENTS_R {16, 20, 35, 30}  // default running currents for all axes
+#endif
 #define TMC2130_CURRENTS_R_HOME {8, 10, 20, 18}  // homing running currents for all axes
 
 #define TMC2130_STEALTH_Z

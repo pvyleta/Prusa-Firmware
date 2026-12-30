@@ -62,6 +62,8 @@ from one microphone position and compare only within a row. How to measure: [pri
 - Circles from the SD card, tone cancelling, E and pressure advance on: G2 r30 at F9000 1.35 s a circle (1.76 s
   before the planner work), the same as without E: the firmware keeps up. Over USB the same test is slower.
 - Acceleration to 2.5 times the stock limit at up to 200 mm/s on an empty cold bed lost no position.
+- A real print on a hot bed after a day of printing shifted about 17 mm in Y, unnoticed by crash detection
+  (2026-12-30, Y current 20, issue 315). Cause not proven: heat, bed drag or the nozzle catching the print.
 
 ## Input shaper (issues 15, 88)
 
