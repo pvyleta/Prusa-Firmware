@@ -10,7 +10,7 @@ simavr counts 11 bits per character (it always adds a parity bit), so the second
 Apply with: git -C 3rdParty/simavr apply simavr-uart-overrun.patch
 
 diff --git a/simavr/sim/avr_uart.c b/simavr/sim/avr_uart.c
-index 9af7cf8..9504e84 100644
+index 9af7cf8..026b424 100644
 --- a/simavr/sim/avr_uart.c
 +++ b/simavr/sim/avr_uart.c
 @@ -96,6 +96,10 @@ avr_uart_txc_raise(
@@ -121,7 +121,15 @@ index 9af7cf8..9504e84 100644
  
  	return v;
  }
-@@ -418,20 +451,17 @@ avr_uart_irq_input(
+@@ -387,6 +420,7 @@ avr_uart_write(
+ 			avr_cycle_timer_cancel(avr, avr_uart_rxc_raise, p);
+ 			// flush the Receive Buffer
+ 			uart_fifo_reset(&p->input);
++			p->rx_have = p->rx_lost = 0;
+ 			// clear the rxc interrupt flag
+ 			avr_uart_clear_interrupt(avr, &p->rxc);
+ 		}
+@@ -418,20 +452,17 @@ avr_uart_irq_input(
  	//avr_regbit_clear(avr, p->upe);
  	//avr_regbit_clear(avr, p->rxb8);
  
@@ -152,7 +160,7 @@ index 9af7cf8..9504e84 100644
  	}
  
  	TRACE(printf("UART IRQ in %02x (%d/%d) %s\n", value, p->input.read, p->input.write, uart_fifo_isfull(&p->input) ? "FULL!!" : "");)
-@@ -458,6 +488,7 @@ avr_uart_reset(
+@@ -458,6 +489,7 @@ avr_uart_reset(
  	avr_cycle_timer_cancel(avr, avr_uart_txc_raise, p);
  	uart_fifo_reset(&p->input);
  	p->tx_cnt =  0;

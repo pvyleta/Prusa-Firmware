@@ -40,8 +40,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   something, count `M155 S1` reports.
 - **`ScriptHost::SetTimeoutMs` overflows above about 134000**: every line then times out at once. Use 120000. A
   script prints FINISHED even after TIMED OUT.
-- **Timing depends on the exact binary**, including the version string from `git describe`. A test that sits near a
-  limit can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
+- **Timing depends on the exact binary**, including the version string from `git describe`: a test near a limit
+  can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
 - **The thermal model needs `Heater_H::Model()`** (`ci/mk404-hotend-model.patch`: block, fan-dependent cooling,
   sensor lag as in the firmware's model). Without it a heated print logs hundreds of "TM: error" lines and PID
   autotune never finishes. Hot start: `Heater_H::SetTemp(217)` after it, or `M109 S215` never returns.

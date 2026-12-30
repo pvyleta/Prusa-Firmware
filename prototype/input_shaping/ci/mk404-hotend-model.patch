@@ -19,7 +19,7 @@ index 853bd1e..aeb79c0 100644
  		AddHardware(m_buzzer);
  		m_buzzer.ConnectFrom(GetDIRQ(BEEPER),Beeper::DIGITAL_IN);
 diff --git a/parts/components/Heater.cpp b/parts/components/Heater.cpp
-index 7d8db12..461dca5 100644
+index 7d8db12..333cc54 100644
 --- a/parts/components/Heater.cpp
 +++ b/parts/components/Heater.cpp
 @@ -34,8 +34,43 @@
@@ -66,7 +66,14 @@ index 7d8db12..461dca5 100644
  	if (m_bStopTicking)
  	{
  		return 0;
-@@ -76,12 +111,20 @@ void Heater::Reset()
+@@ -71,17 +106,27 @@ avr_cycle_count_t Heater::OnTempTick(avr_t * pAVR, avr_cycle_count_t)
+ 
+ void Heater::Reset()
+ {
++	// the cycle counter starts again: the model's on time is counted from here
++	m_fOn = 0; m_cntLast = m_cntTick = m_pAVR->cycle;
+ 	RegisterTimerUsec(m_fcnTempTick, 100000, this);
+ }
  
  void Heater::OnPWMChanged(struct avr_irq_t *,uint32_t value)
  {
@@ -88,7 +95,7 @@ index 7d8db12..461dca5 100644
  	{
          RegisterTimerUsec(m_fcnTempTick, 100000, this);
  	}
-@@ -133,6 +176,7 @@ Heater::Heater(float fThermalMass, float fAmbientTemp, bool bIsBed,
+@@ -133,6 +178,7 @@ Heater::Heater(float fThermalMass, float fAmbientTemp, bool bIsBed,
  	RegisterActionAndMenu("Resume", "Resumes auto PWM control and clears the 'stopheating' flag",ActResume);
  	RegisterAction("SetTemp","Sets the current temperature (a warm printer); the heater model goes on from it",ActSetTemp, {ArgType::Float});
  	RegisterActionAndMenu("StopHeating","Stops heating, as if a thermal runaway is happening due to loose heater or thermistor",ActStopHeating);
@@ -96,7 +103,7 @@ index 7d8db12..461dca5 100644
  }
  
  Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vector<std::string> &vArgs)
-@@ -151,7 +195,16 @@ Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vecto
+@@ -151,7 +197,16 @@ Scriptable::LineStatus Heater::ProcessAction(unsigned int iAct, const std::vecto
  		case ActStopHeating:
  			m_bStopTicking = true;
  			return LineStatus::Finished;
@@ -113,7 +120,7 @@ index 7d8db12..461dca5 100644
  			m_fCurrentTemp = stof(vArgs.at(0));
  			RaiseIRQ(TEMP_OUT,static_cast<int>(m_fCurrentTemp*256.f));
  			RegisterTimerUsec(m_fcnTempTick, 300000, this);
-@@ -169,6 +222,7 @@ void Heater::Init(struct avr_t * avr, avr_irq_t *irqPWM, avr_irq_t *irqDigital)
+@@ -169,6 +224,7 @@ void Heater::Init(struct avr_t * avr, avr_irq_t *irqPWM, avr_irq_t *irqDigital)
  
      RegisterNotify(PWM_IN, MAKE_C_CALLBACK(Heater,OnPWMChanged),this);
      RegisterNotify(DIGITAL_IN, MAKE_C_CALLBACK(Heater,OnDigitalChanged),this);

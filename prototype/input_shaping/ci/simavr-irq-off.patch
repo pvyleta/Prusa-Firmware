@@ -1,12 +1,13 @@
 simavr (MK404's 3rdParty/simavr): report how long the firmware keeps interrupts off. Nothing in stock
 simavr or MK404 measures it, and a serial character, a stepper tick or a power panic edge that comes in
 such a stretch waits for its end. Each stretch of 100 us or more is kept by the place where interrupts
-went off (an interrupt vector, or the instruction after a cli), and a place is reported each time its
-longest stretch grows by an eighth ("atmega2560: interrupts off for ... us from PC=... to PC=...").
+went off (an interrupt vector, or the instruction after a cli) and by how it ended (a reti, or the place
+where the firmware set the flag), and is reported whenever it is the longest so far of its kind
+("atmega2560: interrupts off for ... us from PC=... to PC=..."): the longest of every kind is in the log.
 Apply with: git -C 3rdParty/simavr apply simavr-irq-off.patch
 
 diff --git a/simavr/sim/sim_avr.c b/simavr/sim/sim_avr.c
-index 61e0155..8159183 100644
+index 61e0155..876de8d 100644
 --- a/simavr/sim/sim_avr.c
 +++ b/simavr/sim/sim_avr.c
 @@ -188,6 +188,7 @@ avr_reset(
@@ -17,50 +18,63 @@ index 61e0155..8159183 100644
  	avr->cycle = 0; // Prevent crash
  }
  
-@@ -364,6 +365,30 @@ avr_callback_sleep_raw(
+@@ -364,11 +365,43 @@ avr_callback_sleep_raw(
  	return;
  }
  
 +// The I flag is set again: how long were interrupts off? Each stretch of 100 us or more is kept by the place
-+// where they went off (an interrupt vector, or the instruction after a cli), and a place is reported each time
-+// its longest stretch grows by an eighth: a handful of lines per place and run.
++// where they went off (an interrupt vector, or the instruction after a cli) and by how it ended: a reti, or
++// the place where the firmware set the flag itself. A stretch is reported whenever it is the longest so far
++// of its kind, so the longest of every kind is in the log: a handful of lines per kind and run.
 +static void
 +avr_irq_off_end(
-+		avr_t * avr)
++		avr_t * avr,
++		int reti)
 +{
-+	avr_cycle_count_t d = avr->cycle - avr->irq_off_since;
++	const unsigned n = sizeof(avr->irq_off_site) / sizeof(avr->irq_off_site[0]);
++	const uint32_t us = avr_cycles_to_usec(avr, avr->cycle - avr->irq_off_since);
++	const avr_flashaddr_t end = reti ? 1 : avr->pc;	// 1: no instruction is there
++	unsigned i = 0;
 +	avr->irq_off = 0;
-+	if (d < avr_usec_to_cycles(avr, 100))
++	if (us < 100)
 +		return;
-+	for (unsigned i = 0; i < sizeof(avr->irq_off_site) / sizeof(avr->irq_off_site[0]); i++) {
-+		if (avr->irq_off_site[i].max && avr->irq_off_site[i].pc != avr->irq_off_pc)
-+			continue;
-+		if (d > avr->irq_off_site[i].max + avr->irq_off_site[i].max / 8) {
-+			avr->irq_off_site[i].pc = avr->irq_off_pc;
-+			avr->irq_off_site[i].max = d;
-+			printf("%s: interrupts off for %u us from PC=%04x to PC=%04x\n", avr->mmcu,
-+					(unsigned)avr_cycles_to_usec(avr, d), avr->irq_off_pc, avr->pc);
-+		}
-+		return;
++	while (i < n && avr->irq_off_site[i].max &&
++			(avr->irq_off_site[i].pc != avr->irq_off_pc || avr->irq_off_site[i].end != end))
++		i++;
++	if (i < n) {	// with the table full, every stretch is reported
++		if (us <= avr->irq_off_site[i].max)
++			return;
++		avr->irq_off_site[i].pc = avr->irq_off_pc;
++		avr->irq_off_site[i].end = end;
++		avr->irq_off_site[i].max = us;
 +	}
++	printf("%s: interrupts off for %u us from PC=%04x to PC=%04x\n", avr->mmcu,
++			(unsigned)us, avr->irq_off_pc, avr->pc);
 +}
 +
  void
  avr_callback_run_raw(
  		avr_t * avr)
-@@ -383,6 +408,11 @@ avr_callback_run_raw(
+ {
+ 	avr_flashaddr_t new_pc = avr->pc;
++	// is this instruction a reti? (for the time with interrupts off)
++	const int reti = avr->state == cpu_Running && avr->flash[new_pc] == 0x18 && avr->flash[new_pc + 1] == 0x95;
+ 
+ 	if (avr->state == cpu_Running) {
+ 		new_pc = avr_run_one(avr);
+@@ -383,6 +416,11 @@ avr_callback_run_raw(
  
  	avr->pc = new_pc;
  
 +	// the I flag right after the instruction: a reti sets it even when the next interrupt is taken at
 +	// once, and that one is a stretch of its own
 +	if (avr->irq_off && avr->sreg[S_I])
-+		avr_irq_off_end(avr);
++		avr_irq_off_end(avr, reti);
 +
  	if (avr->state == cpu_Sleeping) {
  		if (!avr->sreg[S_I]) {
  			if (avr->log)
-@@ -404,6 +434,14 @@ avr_callback_run_raw(
+@@ -404,6 +442,14 @@ avr_callback_run_raw(
  		if (avr->interrupt_state)
  			avr_service_interrupts(avr);
  	}
@@ -71,23 +85,23 @@ index 61e0155..8159183 100644
 +			avr->irq_off_pc = avr->pc;
 +		}
 +	} else if (avr->irq_off)
-+		avr_irq_off_end(avr);
++		avr_irq_off_end(avr, 0);
  }
  
  
 diff --git a/simavr/sim/sim_avr.h b/simavr/sim/sim_avr.h
-index 71c3f4f..5c47b7e 100644
+index 71c3f4f..880b7de 100644
 --- a/simavr/sim/sim_avr.h
 +++ b/simavr/sim/sim_avr.h
 @@ -233,6 +233,12 @@ typedef struct avr_t {
  	 */
  	avr_run_t	run;
  
-+	// time with interrupts off: since when and from where, and the longest per place (see sim_avr.c)
++	// time with interrupts off: since when and from where, and the longest in us per place and end (see sim_avr.c)
 +	uint8_t				irq_off;
 +	avr_cycle_count_t	irq_off_since;
 +	avr_flashaddr_t		irq_off_pc;
-+	struct { avr_flashaddr_t pc; avr_cycle_count_t max; } irq_off_site[48];
++	struct { avr_flashaddr_t pc, end; uint32_t max; } irq_off_site[96];
 +
  	/*!
  	 * Sleep default behaviour.
