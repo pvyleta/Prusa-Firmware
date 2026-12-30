@@ -12,9 +12,12 @@ import numpy as np
 AX = 'XYZE'
 SPM = {'X': 100.0, 'Y': 100.0, 'Z': 400.0, 'E': 280.0}
 
-def load(path):
-    """-> {axis: (times [s], signed steps)}; the sign is the level of the dir pin."""
+def load(path, stops=None):
+    """-> {axis: (times [s], signed steps)}; the sign is the level of the dir pin.
+    stops: a dict that gets {axis: [times the stall output of its driver changed]} and 'panic': [times of the
+    power panic warning], for the traces that have them."""
     ids, scale = {}, 1e-8
+    if stops is not None: stops.update({a: [] for a in AX}, panic=[])
     steps = {a: ([], []) for a in AX}
     dirv = {a: 0 for a in AX}
     first_dir = {a: None for a in AX}
@@ -27,14 +30,19 @@ def load(path):
                 scale = int(m.group(1)) * {'ns': 1e-9, 'us': 1e-6, 'ms': 1e-3}[m.group(2)]
             elif line.startswith('$var'):
                 p = line.split()
-                m = re.match(r'([XYZE])_<tmc2130\.(step|dir)_in', p[4])
+                m = re.match(r'([XYZE])_[<>]tmc2130\.(step|dir|diag)_', p[4])
                 if m: ids[p[3]] = (m.group(1), m.group(2))
+                elif p[4].startswith('Power') and 'Panic' in ''.join(p[4:]): ids[p[3]] = ('panic', 'panic')
             elif line.startswith('#'):
                 t = int(line[1:]) * scale
             elif line and line[0] in '01' and line[1:] in ids:
                 a, kind = ids[line[1:]]
                 v = int(line[0])
-                if kind == 'dir':
+                if kind in ('diag', 'panic'):
+                    # a stall: either edge (the level depends on how the firmware has set the output up, and it
+                    # sets it up anew around a homing move); the power panic warning is low
+                    if stops is not None and (kind == 'diag' or v == 0): stops[a].append(t)
+                elif kind == 'dir':
                     if first_dir[a] is None: first_dir[a] = (t, v)
                     dirv[a] = v
                 else:
@@ -109,6 +117,38 @@ def ringing(run, a, f0, zeta=0.1):
     y = signal.lfilter(b.ravel(), aa, pos - pos[0]) + pos[0]
     end = np.searchsorted(t, t1)
     return np.abs(y[end:] - pos[end:]).max() * 1000.0
+
+LAG_HZ, LAG_ZETA, LAG_FS = 70.0, 0.7, 8000.0
+
+def lag(run, a):
+    """How far a mass on a spring (LAG_HZ, damping LAG_ZETA, with no lag at steady speed) falls behind the
+    commanded position of axis a: -> (times, |lag| in mm), or (None, None) without steps. A real motor follows
+    its steps like this, and loses them when it is asked for a jump: a stop from 50 mm/s is 0.07 mm here, a
+    burst of n steps is n steps. A trace with a reset in it (power panic) counts up to the reset."""
+    from scipy import signal
+    ts, sg = run[a]
+    bad = np.nonzero((np.diff(ts) < 0) | (ts[1:] > 1e5))[0] if len(ts) > 1 else []
+    if len(bad): ts, sg = ts[:bad[0] + 1], sg[:bad[0] + 1]
+    if len(ts) < 2 or ts[0] > 1e5: return None, None
+    t = np.arange(ts[0] - 0.01, ts[-1], 1 / LAG_FS)
+    pos = position({a: (ts, sg)}, a, t) / SPM[a]
+    w = 2 * np.pi * LAG_HZ
+    b, aa, _ = signal.cont2discrete(([2 * LAG_ZETA * w, w * w], [1, 2 * LAG_ZETA * w, w * w]), 1 / LAG_FS, method='zoh')
+    return t, np.abs(signal.lfilter(b.ravel(), aa, pos - pos[0]) + pos[0] - pos)
+
+def lag_events(run, a, limit, stops=(), after=0.06):
+    """The stretches where the lag of axis a is over limit [mm]: -> (largest lag anywhere, [(lag, time, meant)]).
+    meant: the stretch began within `after` seconds of one of the times in stops (a stall the driver reported,
+    a power panic): the firmware stopped the motor on purpose."""
+    t, d = lag(run, a)
+    if t is None: return 0.0, []
+    over = np.nonzero(d > limit)[0]
+    ev = []
+    if len(over):
+        for g in np.split(over, np.nonzero(np.diff(t[over]) > 0.05)[0] + 1):
+            i = g[d[g].argmax()]
+            ev.append((float(d[i]), float(t[i]), any(-0.002 <= t[g[0]] - s <= after for s in stops)))
+    return float(d.max()), ev
 
 if __name__ == '__main__':
     cmd = sys.argv[1]

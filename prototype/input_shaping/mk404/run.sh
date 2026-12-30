@@ -19,7 +19,8 @@ else
 fi
 timeout ${MK404_TIMEOUT:-900} $XV ${MK404:-MK404} Prusa_MK3S -g none --test --stack-watch -m -f "$hex" --script script.txt \
   -t 'X_<tmc2130.step_in' -t 'Y_<tmc2130.step_in' -t 'Z_<tmc2130.step_in' -t 'E_<tmc2130.step_in' \
-  -t 'X_<tmc2130.dir_in' -t 'Y_<tmc2130.dir_in' -t 'Z_<tmc2130.dir_in' -t 'E_<tmc2130.dir_in' > run.log 2>&1 || echo "MK404 exit code $?"
+  -t 'X_<tmc2130.dir_in' -t 'Y_<tmc2130.dir_in' -t 'Z_<tmc2130.dir_in' -t 'E_<tmc2130.dir_in' \
+  -t 'X_>tmc2130.diag_out' -t 'Y_>tmc2130.diag_out' -t 'Z_>tmc2130.diag_out' > run.log 2>&1 || echo "MK404 exit code $?"
 rm -f Prusa_MK3S_SDcard.bin
 tr -d '\000' < run.log | sed 's/\x1b\[[0-9;]*m//g' | grep -av "ALSA\|Duplicate\|busy:" | cut -c1-200 > clean.log
 grep -a "Count X\|TIMED OUT" clean.log | tail -3

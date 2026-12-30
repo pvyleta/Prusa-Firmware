@@ -100,6 +100,9 @@ and checks what can be checked without a printer:
   - tuned X/Y homing (issue 250, HOMING_AUTOTUNE, on in the daily build): finds the middle of the thresholds that
     neither slip nor stop early, tunes again when the value starts to slip, homes as before when none works, never
     tunes after a crash, and always ends at the same place;
+  - every step trace (issue 304): the simulated motors follow any steps, a real one does not. A mass on a spring
+    that follows the steps of each axis never falls more than LAG_MAX behind (a burst of steps, a jump in speed, a
+    reversal at speed), except where a driver reports a stall or the power panic warning comes;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -394,6 +397,15 @@ def shard(runs, k, n, jobs):
     return [r for r in runs if part[r] == k]
 
 PAUSE_GAP = 300e-6             # a step gap this much over the step period in a steady pass is a pause
+# mm a mass on a spring may fall behind the steps of an axis (vcd_tool.lag()), in every traced run: what a motor is
+# asked to jump. MK404, all runs: X and Y 0.046 (travel at 300 mm/s; printing 0.02 to 0.035), a stop of the print from
+# the menu 0.047, Z 0.020, E 0.022 (retracts). Over the limit only where the firmware stops a motor on purpose: a
+# stall the driver reports (homing 0.05 to 0.08, a crash) and a power panic (0.10).
+LAG_MAX = {'X': 0.055, 'Y': 0.055, 'Z': 0.03, 'E': 0.04}
+LAG_STOP_MAX = 0.13
+# run: (axis, mm, why) it may be over the limit there
+LAG_KNOWN = {'daily_pacap': ('E', 0.10, 'M572 W0, pressure advance without smoothing: the advance of the speed a move '
+                             'starts with (0.24 mm here, e/D 0.5) is stepped at once, 68 steps in 3 ms')}
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -762,7 +774,7 @@ def run1(name, hexes, mk404):
               [mk404, 'Prusa_MK3S', '-g', 'none', '--test', '--stack-watch', '-m', '-f', hexf, '--script', 'script.txt']
         if any(l.startswith('TelHost::StartTrace') for l in lines):
             cmd += sum([['-t', '%s_<tmc2130.%s_in' % (ax, k)] for ax in 'XYZE' for k in ('step', 'dir')], [])
-            cmd += ['-t', 'Power Panic_Power Panic']
+            cmd += ['-t', 'Power Panic_Power Panic'] + sum([['-t', '%s_>tmc2130.diag_out' % ax] for ax in 'XYZ'], [])
         sd = os.path.join(MK, 'tests', 'power_panic.sd.gcode' if test.startswith('pp_cut') else SD_FILE.get(test, os.path.splitext(test)[0] + '.sd.gcode'))
         img = os.path.join(d, 'Prusa_MK3S_SDcard.bin')
         if os.path.exists(sd):
@@ -920,6 +932,32 @@ def main():
             print('    | ' + '\n    | '.join([l for l in L.splitlines() if l.strip()][-45:]), flush=True)
         if ok: done.add(n)
         if m: minsp[n] = int(m[-1], 16)
+
+    # --- every step trace: steps a motor could follow (the simulated motors follow anything) ---
+    # the check itself, on made-up steps: a ramp from 8 to 100 mm/s, 0.3 s at 100 mm/s with a burst of 8 steps in
+    # it, a stop at once (which the driver reports, as at an end stop), and a step 0.2 s later
+    ramp = np.cumsum(1 / np.linspace(800, 10000, 4600))
+    tt = ramp[-1] + np.arange(1, 3001) * 1e-4
+    tt = np.concatenate([ramp, tt[:1500], tt[1499] + np.arange(1, 9) * 4e-6, tt[1500:], [tt[-1] + 0.2]])
+    ev = V.lag_events({'X': (tt, np.ones(len(tt), dtype=int))}, 'X', LAG_MAX['X'], [tt[-2]])[1]
+    check('motor', 'the check finds a burst of 8 steps and a stop from 100 mm/s, and nothing in a ramp',
+          len(ev) == 2 and ev[0][0] > 0.06 and not ev[0][2] and ev[1][0] > 0.09 and ev[1][2],
+          ', '.join('%.3f mm at %.2f s%s' % (l, t, ' (reported)' if m else '') for l, t, m in ev))
+    for n in runs:
+        p = os.path.join(MK, 'out', n, 'Prusa_MK3S_VCD.vcd')
+        if n not in done or not os.path.exists(p): continue
+        stops = {}
+        r = V.load(p, stops)
+        worst, bad = [], []
+        for ax in 'XYZE':
+            limit = LAG_MAX[ax]
+            if n in LAG_KNOWN and LAG_KNOWN[n][0] == ax: limit = LAG_KNOWN[n][1]
+            mx, ev = V.lag_events(r, ax, limit, stops[ax] + stops['panic'])
+            worst.append('%s %.3f' % (ax, mx))
+            bad += ['%s %.3f mm at %.2f s%s' % (ax, l, t, ' (a stop on purpose)' if meant else '')
+                    for l, t, meant in ev if not meant or l > LAG_STOP_MAX]
+        check('motor', '%s: no jump a motor could not follow' % n, not bad,
+              ('lag ' + ', '.join(worst) + ' mm') if not bad else '; '.join(bad[:6]))
 
     # --- step traces ---
     def same_motion(ref, oth, strict):

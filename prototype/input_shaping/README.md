@@ -528,6 +528,10 @@ call scripts in `ci/`, which also run locally:
     right place and at its height;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in, in its E frame;
+  - every step trace (`motor`, issue 304): MK404's motors follow any steps, so the trace of each axis is given to a
+    mass on a spring (70 Hz, damping 0.7, `vcd_tool.lag()`), and how far it falls behind says what the motor is
+    asked to jump: a stop from 50 mm/s is 0.07 mm, a burst of n steps is n steps. At most `LAG_MAX` (X, Y 0.055 mm,
+    Z 0.03, E 0.04) in every run, more only where a driver reports a stall or the power panic warning comes;
   - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404

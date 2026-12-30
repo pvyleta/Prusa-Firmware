@@ -44,7 +44,9 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 - **PID autotune never finishes** in MK404 (the thermal model stops the heater at the first cycle) unless `M310 S0` turns
   the model off (`mk404/tests/pid_menu_fail.txt`). Simulator only.
 - **The MMU is firmware 1.0.6** (old protocol): only the error screens can be tested.
-- No lost steps, no EEPROM or SD write time, no UART overrun, no CMD18/CMD25 on the SD card.
+- **Motors never lose steps**: they follow any step train. The `motor` check of `sim_tests.py` says where a real
+  one could not (`vcd_tool.lag()`); a stop passes only at a stall the driver reports or a power panic (both traced).
+- No EEPROM or SD write time, no UART overrun, no CMD18/CMD25 on the SD card.
 - With `M350 X8 Y8` on simulated stock motors there are 50 steps/mm, not 100.
 
 ## Scripting MK404
