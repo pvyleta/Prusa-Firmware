@@ -364,7 +364,22 @@ static void uvlo_drain_reset() {
 }
 
 
-void uvlo_() {
+#ifdef FAST_POWER_PANIC
+// Neither handler returns to what it interrupted, so both start on an empty stack: INT4_vect drops what the main
+// loop and the interrupts it came in had on theirs. The handler needs about 0.3 KB itself and 0.25 KB for the
+// interrupts of its moves, and the main loop can be 0.5 KB deep in a print (0.6 KB in a home that tunes) of the
+// 1.2 KB there are. Not inlined: a frame made before the stack is emptied would lie where the new stack grows.
+#define PP_HANDLER __attribute__((noinline))
+#define PP_EMPTY_STACK() (SP = RAMEND)
+#else
+#define PP_HANDLER
+#define PP_EMPTY_STACK() do {} while (0)
+#endif //FAST_POWER_PANIC
+
+PP_HANDLER void uvlo_() {
+#if defined(FAST_POWER_PANIC) && defined(TEST_LOG)
+    const uint16_t stack_used = RAMEND - SP; // the return address and the registers this function keeps
+#endif
     unsigned long time_start = _millis();
 
     // True if a print is already saved to RAM
@@ -569,6 +584,9 @@ void uvlo_() {
 #endif //FAST_POWER_PANIC
 
     printf_P(_N("UVLO - end %d\n"), _millis() - time_start);
+#if defined(FAST_POWER_PANIC) && defined(TEST_LOG)
+    printf_P(PSTR("UVLO stack %u\n"), stack_used);
+#endif
     WRITE(BEEPER,HIGH);
 
     // All is set: with all the juice left, try to move extruder away to detach the nozzle completely from the print
@@ -588,7 +606,7 @@ void uvlo_() {
 }
 
 
-static void uvlo_tiny() {
+PP_HANDLER static void uvlo_tiny() {
     unsigned long time_start = _millis();
 
     // Conserve power as soon as possible.
@@ -697,12 +715,14 @@ ISR(INT4_vect) {
     if (eeprom_read_byte((uint8_t*)EEPROM_UVLO) == PowerPanic::NO_PENDING_RECOVERY)
     {
         if(printer_active()) {
+            PP_EMPTY_STACK();
             uvlo_();
         }
     } else {
         // There is already a pending recovery waiting. Power outage in this scenario
         // arrives before we can fully recover the print. In that case call a 'tiny'
         // version of uvlo_() which doesn't overwrite the print state already waiting in EEPROM
+        PP_EMPTY_STACK();
         uvlo_tiny();
     }
 }
