@@ -1,0 +1,179 @@
+simavr (MK404's 3rdParty/simavr): a UART receiver that loses characters as the ATmega2560 does. The chip
+holds two received characters and a third in its shift register; a character whose start bit comes while
+all three are taken is lost. Stock simavr queues 64 characters and hands them to the firmware whenever it
+reads, so time with interrupts off never costs a character. With this, the characters come in at the baud
+rate whatever the firmware does, a lost one is reported ("UARTn: RX OVERRUN ...") and so is each new record
+of how long a received character waited to be read ("UARTn: RX waited ... us of ..."; from the second
+number on the next character on the wire is lost; the PC is where interrupts were off when it came in).
+simavr counts 11 bits per character (it always adds a parity bit), so the second number is 187 us at
+115200 baud, where the chip has 174 us.
+Apply with: git -C 3rdParty/simavr apply simavr-uart-overrun.patch
+
+diff --git a/simavr/sim/avr_uart.c b/simavr/sim/avr_uart.c
+index 9af7cf8..9504e84 100644
+--- a/simavr/sim/avr_uart.c
++++ b/simavr/sim/avr_uart.c
+@@ -96,6 +96,10 @@ avr_uart_txc_raise(
+ 	return 0; // stop TX pump
+ }
+ 
++// The receiver of the chip holds two characters and a third in its shift register. A character whose start
++// bit comes while all three are taken is lost (data overrun), whatever the firmware reads later. input holds the
++// characters in the order of the wire: the first rx_have are received, the others are still to come, one every
++// cycles_per_byte. This timer runs at the end of each character on the wire.
+ static avr_cycle_count_t
+ avr_uart_rxc_raise(
+ 		struct avr_t * avr,
+@@ -103,17 +107,37 @@ avr_uart_rxc_raise(
+ 		void * param)
+ {
+ 	avr_uart_t * p = (avr_uart_t *)param;
+-	if (avr_regbit_get(avr, p->rxen)) {
+-		// rxc should be rased continiosly untill input buffer is empty
+-		if (!uart_fifo_isempty(&p->input)) {
+-			if (!avr_regbit_get(avr, p->rxc.raised)) {
++	if (!avr_regbit_get(avr, p->rxen))
++		return 0;
++	uint16_t n = uart_fifo_get_read_size(&p->input);
++	if (n > p->rx_have) {
++		if (p->rx_lost) {
++			// take it out of the queue
++			uint16_t buf[64];
++			uint16_t lost = 0;
++			for (uint16_t i = 0; i < n; i++) buf[i] = uart_fifo_read(&p->input);
++			for (uint16_t i = 0; i < n; i++)
++				if (i == p->rx_have) lost = buf[i]; else uart_fifo_write(&p->input, buf[i]);
++			n--;
++			avr_regbit_set(avr, p->dor);
++			p->rx_overruns++;
++			printf("UART%c: RX OVERRUN %u: lost 0x%02X, the firmware read nothing for %u us (PC=%04x)\n", p->name,
++					(unsigned)p->rx_overruns, (unsigned)(lost & 0xFF),
++					(unsigned)avr_cycles_to_usec(avr, when - p->rxc_raise_time), avr->pc);
++		} else {
++			if (!p->rx_have)
+ 				p->rxc_raise_time = when;
+-				p->rx_cnt = 0;
+-			}
++			p->rx_time[p->rx_have] = when;
++			p->rx_pc[p->rx_have] = avr->sreg[S_I] ? 0 : avr->pc;
++			p->rx_have++;
+ 			avr_raise_interrupt(avr, &p->rxc);
+-			return when + p->cycles_per_byte;
+ 		}
+ 	}
++	if (n > p->rx_have) {
++		// the next one starts now
++		p->rx_lost = p->rx_have >= 3;
++		return when + p->cycles_per_byte;
++	}
+ 	return 0;
+ }
+ 
+@@ -188,15 +212,22 @@ avr_uart_read(
+ 		//return 0;
+ 		goto avr_uart_read_check;
+ 	}
+-	if (!uart_fifo_isempty(&p->input)) { // probably redundant check
++	if (p->rx_have) {
+ 		v = (uint8_t)uart_fifo_read(&p->input) & 0xFF;
+-		p->rx_cnt++;
+-		if ((p->rx_cnt > 1) && // UART actually has 2-character rx buffer
+-				((avr->cycle-p->rxc_raise_time)/p->rx_cnt < p->cycles_per_byte)) {
+-			// prevent the firmware from reading input characters with non-realistic high speed
+-			avr_uart_clear_interrupt(avr, &p->rxc);
+-			p->rx_cnt = 0;
++		// How long it waited: two character times and the next character on the wire is lost. Each new
++		// record of a character time or more is reported.
++		avr_cycle_count_t wait = avr->cycle - p->rx_time[0];
++		if (wait > p->rx_wait_max) {
++			p->rx_wait_max = wait;
++			if (wait >= p->cycles_per_byte)
++				printf("UART%c: RX waited %u us of %u (interrupts off at PC=%04x)\n", p->name,
++						(unsigned)avr_cycles_to_usec(avr, wait),
++						(unsigned)avr_cycles_to_usec(avr, 2 * p->cycles_per_byte), (unsigned)p->rx_pc[0]);
+ 		}
++		p->rx_time[0] = p->rx_time[1]; p->rx_time[1] = p->rx_time[2];
++		p->rx_pc[0] = p->rx_pc[1]; p->rx_pc[1] = p->rx_pc[2];
++		p->rx_have--;
++		p->rxc_raise_time = avr->cycle;
+ 	} else {
+ 		AVR_LOG(avr, LOG_TRACE, "UART%c: BUG: rxc raised with empty rx buffer\n", p->name);
+ 	}
+@@ -207,15 +238,17 @@ avr_uart_read(
+ 	v = avr_core_watch_read(avr, addr);
+ 
+ avr_uart_read_check:
++	if (!p->rx_have)
++		avr_uart_clear_interrupt(avr, &p->rxc);
++	else if (avr_regbit_get(avr, p->rxen))
++		avr_raise_interrupt(avr, &p->rxc); // more to read: the interrupt comes again at once
+ 	if (uart_fifo_isempty(&p->input)) {
+ 		avr_cycle_timer_cancel(avr, avr_uart_rxc_raise, p);
+-		avr_uart_clear_interrupt(avr, &p->rxc);
+ 		avr_raise_irq(p->io.irq + UART_IRQ_OUT_XOFF, 0);
+ 		avr_raise_irq(p->io.irq + UART_IRQ_OUT_XON, 1);
+ 	}
+-	if (!uart_fifo_isfull(&p->input)) {
+-		avr_regbit_clear(avr, p->dor);
+-	}
++	// the overrun flag goes with the read that follows the lost character
++	avr_regbit_clear(avr, p->dor);
+ 
+ 	return v;
+ }
+@@ -418,20 +451,17 @@ avr_uart_irq_input(
+ 	//avr_regbit_clear(avr, p->upe);
+ 	//avr_regbit_clear(avr, p->rxb8);
+ 
+-	if (uart_fifo_isempty(&p->input) &&
+-			(avr_cycle_timer_status(avr, avr_uart_rxc_raise, p) == 0)
+-			) {
+-		avr_cycle_timer_register(avr, p->cycles_per_byte, avr_uart_rxc_raise, p); // start the rx pump
+-		p->rx_cnt = 0;
+-		avr_regbit_clear(avr, p->dor);
+-	} else if (uart_fifo_isfull(&p->input)) {
+-		avr_regbit_setto(avr, p->dor, 1);
+-	}
+-	if (!avr_regbit_get(avr, p->dor)) { // otherwise newly received character must be rejected
+-		uart_fifo_write(&p->input, value); // add to fifo
+-	} else {
+-		AVR_LOG(avr, LOG_ERROR, "UART%c: %s: RX buffer overrun, lost char=%c=0x%02X\n", p->name, __func__,
++	if (uart_fifo_isfull(&p->input)) {
++		// the sender ignored XOFF: not an overrun of the chip
++		AVR_LOG(avr, LOG_ERROR, "UART%c: %s: input queue full, lost char=%c=0x%02X\n", p->name, __func__,
+ 				(char)value, (uint8_t)value );
++		return;
++	}
++	uart_fifo_write(&p->input, value); // add to fifo
++	if (avr_cycle_timer_status(avr, avr_uart_rxc_raise, p) == 0) {
++		// the line was idle: this character starts now
++		p->rx_lost = p->rx_have >= 3;
++		avr_cycle_timer_register(avr, p->cycles_per_byte, avr_uart_rxc_raise, p); // start the rx pump
+ 	}
+ 
+ 	TRACE(printf("UART IRQ in %02x (%d/%d) %s\n", value, p->input.read, p->input.write, uart_fifo_isfull(&p->input) ? "FULL!!" : "");)
+@@ -458,6 +488,7 @@ avr_uart_reset(
+ 	avr_cycle_timer_cancel(avr, avr_uart_txc_raise, p);
+ 	uart_fifo_reset(&p->input);
+ 	p->tx_cnt =  0;
++	p->rx_have = p->rx_lost = 0;
+ 
+ 	avr_regbit_set(avr, p->ucsz);
+ 	avr_regbit_clear(avr, p->ucsz2);
+diff --git a/simavr/sim/avr_uart.h b/simavr/sim/avr_uart.h
+index 107359e..47b642d 100644
+--- a/simavr/sim/avr_uart.h
++++ b/simavr/sim/avr_uart.h
+@@ -121,6 +121,12 @@ typedef struct avr_uart_t {
+ 	uart_fifo_t	input;
+ 	uint8_t		tx_cnt;			// number of unsent characters in the output buffer
+ 	uint32_t	rx_cnt;			// number of characters read by app since rxc_raise_time
++	uint8_t		rx_have;		// characters received and not read yet: the first rx_have of input (2 buffered + shift register)
++	uint8_t		rx_lost;		// the character now on the wire started with all three places taken: it is lost
++	uint32_t	rx_overruns;	// characters lost this way
++	avr_cycle_count_t rx_time[3];	// when each received character came in
++	avr_cycle_count_t rx_wait_max;	// the longest a received character waited to be read
++	uint32_t	rx_pc[3];		// where the firmware was when each came in, if interrupts were off (else 0)
+ 
+ 	uint32_t		flags;
+ 	avr_cycle_count_t cycles_per_byte;

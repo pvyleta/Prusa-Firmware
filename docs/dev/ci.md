@@ -31,5 +31,5 @@ page holds what is not obvious from them.
 - **Known flakes, each seen once:** parallel `cmake` configures racing on generated files ("unknown target
   MK3S_ENGLISH"), and `apt` downloads taking the whole 30 minutes of a `sim-run`. Re-running the failed jobs fixed
   both.
-- **The simulator patches** (`ci/mk404-*.patch`, `ci/simavr-masked-irq.patch`) stay until upstream takes the fixes
-  (fork issues 85 to 87).
+- **The simulator patches** (`ci/mk404-*.patch`, `ci/simavr-*.patch`) stay until upstream takes the fixes
+  (fork issues 85 to 87; EEPROM time, UART overrun and interrupts-off time were not offered yet).

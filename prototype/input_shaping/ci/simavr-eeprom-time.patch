@@ -1,0 +1,50 @@
+simavr (MK404's 3rdParty/simavr): an EEPROM write takes 3.4 ms, as on the ATmega2560. Stock simavr stores
+the byte and clears EEPE at once, so the firmware never waits: saving n bytes takes n x 3.4 ms on the
+printer and no time in the simulator. With this, EEPE stays set until the write is done; a write or read
+started in that time is ignored and reported ("EEPROM: *** access while a write is in progress").
+Apply with: git -C 3rdParty/simavr apply simavr-eeprom-time.patch
+
+diff --git a/simavr/sim/avr_eeprom.c b/simavr/sim/avr_eeprom.c
+index 49c7b16..3cc1f5b 100644
+--- a/simavr/sim/avr_eeprom.c
++++ b/simavr/sim/avr_eeprom.c
+@@ -43,6 +43,8 @@ static avr_cycle_count_t
+ 		void * param)
+ {
+ 	avr_eeprom_t * p = (avr_eeprom_t *)param;
++	// the write is done: EEPE reads 0 again
++	avr_regbit_clear(p->io.avr, p->eepe);
+ 	avr_raise_interrupt(p->io.avr, &p->ready);
+ 	return 0;
+ }
+@@ -56,8 +58,18 @@ avr_eeprom_write(
+ {
+ 	avr_eeprom_t * p = (avr_eeprom_t *)param;
+ 	uint8_t eempe = avr_regbit_get(avr, p->eempe);
++	// a write is in progress for 3.4 ms: EEPE stays set, and the chip ignores a new write and gives no
++	// valid read until then (the firmware has to wait, as avr-libc does)
++	uint8_t busy = avr_cycle_timer_status(avr, avr_eei_raise, p) != 0;
+ 
+ 	avr_core_watch_write(avr, addr, v);
++	if (busy) {
++		if ((eempe && avr_regbit_get(avr, p->eepe) && (v & (1 << p->eepe.bit))) || avr_regbit_get(avr, p->eere))
++			printf("EEPROM: *** access while a write is in progress, ignored (PC=%04x)\n", avr->pc);
++		avr_regbit_set(avr, p->eepe);
++		avr_regbit_clear(avr, p->eere);
++		return;
++	}
+ 
+ 	if (!eempe && avr_regbit_get(avr, p->eempe)) {
+ 		avr_cycle_timer_register(avr, 4, avr_eempe_clear, p);
+@@ -90,8 +102,9 @@ avr_eeprom_write(
+ 		//	printf("eeprom read %04x : %02x\n", addr, p->eeprom[addr]);
+ 	}
+ 
+-	// autocleared
+-	avr_regbit_clear(avr, p->eepe);
++	// EERE clears at once, EEPE when the write is done (avr_eei_raise)
++	if (!avr_cycle_timer_status(avr, avr_eei_raise, p))
++		avr_regbit_clear(avr, p->eepe);
+ 	avr_regbit_clear(avr, p->eere);
+ }
+ 

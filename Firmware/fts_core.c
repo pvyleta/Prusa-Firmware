@@ -837,8 +837,14 @@ static void hc_gain_rest(uint8_t a)
 void fts_hc_gate(uint8_t a, uint16_t from, uint16_t full, uint16_t max)
 {
     if (full < from) full = from;
-    for (uint8_t k = 0; k < 4; ++k)
-        hc_thresh[a][k] = from + (uint16_t)(((uint32_t)(full - from) * k) / 3);
+    // from + (full - from) * k / 3 for k = 0..3, with one 16 bit division: this runs with
+    // interrupts off, and four 32 bit divisions took 150 us of the 250 us it then lasted,
+    // more than the two bytes the serial receiver can hold (174 us at 115200 baud).
+    const uint16_t span = full - from, third = span / 3;
+    hc_thresh[a][0] = from;
+    hc_thresh[a][1] = from + third;
+    hc_thresh[a][2] = full - third - (span != (uint16_t)(third * 3));
+    hc_thresh[a][3] = full;
     hc_max[a] = max;
     if (full || max) hc_gated |= (uint8_t)(1 << a); else hc_gated &= (uint8_t)~(1 << a);
     hc_gain_rest(a);

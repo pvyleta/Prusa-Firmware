@@ -532,6 +532,14 @@ call scripts in `ci/`, which also run locally:
     mass on a spring (70 Hz, damping 0.7, `vcd_tool.lag()`), and how far it falls behind says what the motor is
     asked to jump: a stop from 50 mm/s is 0.07 mm, a burst of n steps is n steps. At most `LAG_MAX` (X, Y 0.055 mm,
     Z 0.03, E 0.04) in every run, more only where a driver reports a stall or the power panic warning comes;
+  - the chip's timing (`chip`, issue 304): three patches of MK404's simavr make an EEPROM write take 3.4 ms
+    (`ci/simavr-eeprom-time.patch`), lose a serial character that the firmware does not read in time
+    (`ci/simavr-uart-overrun.patch`: two wait in the receiver, a third in its shift register, the start bit of a
+    fourth costs it) and report every stretch of 100 us or more with interrupts off by the place it starts
+    (`ci/simavr-irq-off.patch`). No run loses a character or lets one wait until the next would be lost, none
+    touches the EEPROM during a write, and outside start-up, power panic and the stop or pause of a print interrupts are off for
+    at most `IRQ_OFF_MAX` (150 us; M594 took 250 us before). `stock_uartover` shows that the simulator does lose
+    characters: a line sent after `M112`;
   - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404

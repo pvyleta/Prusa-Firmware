@@ -104,6 +104,11 @@ and checks what can be checked without a printer:
   - every step trace (issue 304): the simulated motors follow any steps, a real one does not. A mass on a spring
     that follows the steps of each axis never falls more than LAG_MAX behind (a burst of steps, a jump in speed, a
     reversal at speed), except where a driver reports a stall or the power panic warning comes;
+  - chip (issue 304): with the simulator's EEPROM taking 3.4 ms a write, its serial receiver losing a character
+    that is not read in time and its record of time with interrupts off (ci/simavr-*.patch), no run loses a
+    character or lets one wait until the next would be lost, none touches the EEPROM during a write, and
+    interrupts are never off for more than IRQ_OFF_MAX outside start-up, power panic and where a print stops
+    or pauses;
   - stack: the deepest stack seen in any run leaves at least MIN_FREE bytes untouched;
   - size: flash fits the 248 KB application area.
 
@@ -285,6 +290,9 @@ RUNS = {
     'stock_pidfan': ('stock', 'pid_fan.txt', []),
     'stock_pidmax': ('stock', 'pid_maxtemp.txt', []),
     'stock_pidmenu': ('stock', 'pid_menu_fail.txt', []),
+    # M112, then a line while the firmware is halted with interrupts off: the simulator must lose characters
+    # there (ci/simavr-uart-overrun.patch), or the check that no other run loses one proves nothing
+    'stock_uartover': ('stock', 'uart_overrun.txt', []),
     'stock_m85':   ('stock', 'm85.txt', []),
     'daily_m85':   ('daily', 'm85.txt', []),
     # PINDA temperature calibration: G75 prints what G80 computes at every probed point
@@ -386,7 +394,7 @@ for b in ('stock', 'harm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'uartover': 8, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -408,6 +416,18 @@ LAG_STOP_MAX = 0.13
 # run: (axis, mm, why) it may be over the limit there
 LAG_KNOWN = {'daily_pacap': ('E', 0.10, 'M572 W0, pressure advance without smoothing: the advance of the speed a move '
                              'starts with (0.24 mm here, e/D 0.5) is stepped at once, 68 steps in 3 ms')}
+
+# us the firmware may keep interrupts off (ci/simavr-irq-off.patch reports every stretch of 100 us or more). The
+# serial receiver holds two characters and a third in its shift register: at 115200 baud a character that is
+# not read within 174 us costs the next one, and the receive interrupt needs a few us of that itself. MK404, all
+# runs: 143 us (disable_heater(), stock code), 111 us (M594 and its settings at the start; 250 us before issue 304).
+IRQ_OFF_MAX = 150
+# Places that may take longer, by a part of the symbol the stretch starts in: (what, us). Where a print is stopped
+# or paused (also by a crash, a filament runout, M600) stock holds interrupts off for 0.6 ms and the fork for 0.9 ms.
+IRQ_STOP_US = 2000
+IRQ_OFF_KNOWN = {'__init': ('start-up', 5000), '__vector_5': ('power panic', 40000),
+                 'print_stop': ('stop or pause', IRQ_STOP_US), 'UnconditionalStop': ('stop or pause', IRQ_STOP_US),
+                 'stop_and_save_print_to_ram': ('stop or pause', IRQ_STOP_US)}
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -925,8 +945,8 @@ def main():
         L = log(n)
         m = re.findall(r'atmega2560 lowest SP: 0x([0-9a-f]+)', L)
         counts = re.findall(r'Count X: ?([-\d.]+) Y:([-\d.]+)', L)
-        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, stock_pidmax stopped by MAXTEMP, _zcrash halted, _m85 killed, _m45 inside M45: no M114 answer to wait for
-        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'stock_pidmax', 'daily_xtext') or n in LANG_HEX
+        # daily_calib ends inside M957's prompt, stock_pidhot inside M303, stock_pidmax stopped by MAXTEMP, _zcrash halted, _m85 and stock_uartover killed, _m45 inside M45: no M114 answer to wait for
+        ok = bool(m) and 'TIMED OUT' not in L and (bool(counts) or n in ('daily_calib', 'stock_pidhot', 'stock_pidmax', 'daily_xtext', 'stock_uartover') or n in LANG_HEX
                                                          or n.endswith(('_zcrash', '_m85', '_m45')))  # halted / killed / still in M45
         check('run', n, ok, 'finished' if ok else 'did not finish, see out/%s/clean.log' % n)
         if not ok:
@@ -960,6 +980,54 @@ def main():
                     for l, t, meant in ev if not meant or l > LAG_STOP_MAX]
         check('motor', '%s: no jump a motor could not follow' % n, not bad,
               ('lag ' + ', '.join(worst) + ' mm') if not bad else '; '.join(bad[:6]))
+
+    # --- what the chip does and stock simavr does not: a serial character is lost when the firmware does not read
+    # in time, an EEPROM write takes 3.4 ms, and time with interrupts off delays everything else
+    # (ci/simavr-uart-overrun.patch, simavr-eeprom-time.patch, simavr-irq-off.patch) ---
+    import bisect
+    fsym = {}
+    def place(b, pc):
+        """Symbol a program counter lies in; an interrupt vector by its avr-libc name."""
+        if pc < 0xE4: return '__vector_%d' % (pc // 4)
+        if b not in fsym:
+            nm = subprocess.run([tool('nm'), elfs[b]], capture_output=True, text=True).stdout if b in elfs else ''
+            fsym[b] = sorted((int(v, 16), sym) for v, sym in re.findall(r'^([0-9a-f]+) [TtWw] (\S+)$', nm, re.M))
+        i = bisect.bisect_right(fsym[b], (pc, '\x7f')) - 1
+        return fsym[b][i][1] if i >= 0 else 'PC=%04x' % pc
+    lost, waits, ee, off, known, logs = [], [], [], [], {}, 0
+    for n in runs:
+        L = log(n)
+        if not L: continue
+        logs += 1
+        b = 'dailylang' if n in LANG_HEX else RUNS[n][0]
+        if n != 'stock_uartover':
+            if 'RX OVERRUN' in L: lost.append('%s %d' % (n, L.count('RX OVERRUN')))
+            waits += [(int(w), int(of), n) for w, of in re.findall(r'RX waited (\d+) us of (\d+)', L)]
+        if 'EEPROM: ***' in L: ee.append(n)
+        for us, pc in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+)', L):
+            us, sym = int(us), place(b, int(pc, 16))
+            k = next((k for k in IRQ_OFF_KNOWN if k in sym), None)
+            if k:
+                what, limit = IRQ_OFF_KNOWN[k]
+                known[what] = max(known.get(what, 0), us)
+                if us <= limit: continue
+            off.append((us, sym, n))
+    if 'stock_uartover' in runs:
+        L = log('stock_uartover')
+        nlost = L.count('RX OVERRUN')
+        check('chip', 'a line sent while the firmware is halted (M112) loses characters in the simulator',
+              'kill() called' in L and nlost >= 10, '%d characters lost' % nlost)
+    if logs:
+        late = [w for w in waits if w[0] >= w[1]]
+        check('chip', 'no serial character is lost, none waits so long that the next one would be', not lost and not late,
+              '; '.join(lost + ['%s: %d us of %d' % (n, w, of) for w, of, n in late][:4]) if lost or late else
+              '%d runs; longest wait %s' % (logs, '%d us of %d (%s)' % max(waits) if waits else 'under one character'))
+        check('chip', 'no EEPROM access while a write is in progress', not ee, ', '.join(ee[:6]) if ee else '%d runs' % logs)
+        over = sorted((o for o in off if o[0] > IRQ_OFF_MAX), reverse=True)
+        check('chip', 'interrupts off for at most %d us outside start-up, power panic and where a print stops or pauses' % IRQ_OFF_MAX, not over,
+              '; '.join('%d us in %s (%s)' % o for o in over[:4]) if over else
+              'longest %s; %s' % ('%d us in %s (%s)' % max(off) if off else 'under 100 us',
+                                  ', '.join('%s %d us' % kv for kv in sorted(known.items()))))
 
     # --- step traces ---
     def same_motion(ref, oth, strict):
