@@ -25,9 +25,12 @@ Numbers are for avr-gcc 15.3 and the date given; measure again before relying on
 - **Stack:** `ci/stack_check.py` allows 300 B per function. Recursion over SD folders (`M20`) and a 675 B frame in
   the PINDA temperature table were real overflows it and the stack analysis found (issues 241, 219).
 - **A handler that never returns starts on an empty stack.** The power panic handler does (`PP_EMPTY_STACK()`,
-  issue 306): on top of the main loop (0.36 to 0.64 KB) and of the producer it came in, its 0.3 KB and the 0.25 KB
-  of its moves' interrupts did not fit the 1.2 KB at the worst moment. The main loop, the temperature manager and
-  a full tick with a nested one add up to about 1.0 KB (12-30).
+  issue 306): on top of the main loop and of the producer it came in, its 0.3 KB and the 0.25 KB of its moves'
+  interrupts did not fit the 1.2 KB at the worst moment.
+- **Under 0.1 KB of the stack is spare at the worst moment (12-30, static analysis).** The main loop is 0.36 KB
+  deep waiting in a move, 0.6 KB in a tuning home or when a filament runout comes in while a move waits for the
+  planner, 0.75 KB if that happens in an arc with a temperature alert drawn at once. The temperature manager, a
+  tick with its producer and one short interrupt nest to 0.37 KB on top. New static RAM is paid from the rest.
 - **The tick of the new stepper must not be held up.** Any interrupt that can run for more than a few tens of
   microseconds is masked while the tick runs (issue 75). A late tick is an audible click.
 
