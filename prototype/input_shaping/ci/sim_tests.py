@@ -683,7 +683,9 @@ def sd_bgmenu_script(d, mk404, only=False):
     the file; Convert and print converts it (percentage), removes the .bgcode and starts the print of the G-code.
     only: with the filament sensor on and no filament, Convert and print asks first (Cancel: back to the list); then
     Convert only, which prints nothing, cancelled once with the knob. The converted file gets the directory entry
-    of a deleted one, whose long name is still there and must not show up. The G-code BGONLY_N times, to have time for it."""
+    of a deleted one, whose long name is still there and must not show up. The G-code BGONLY_N times, to have time for it.
+    A short command sent during that conversion, when the receive interrupt is off, is answered right after it: its
+    three characters wait in the receiver (the simulator lost that interrupt before ci/simavr-uart-overrun.patch kept it)."""
     sd_image(d, {'stale_name_%d.gcode' % i: ('M117\n', 1700000000) for i in range(3)} if only else {}, mk404)
     if only:
         with open(os.path.join(d, 'Prusa_MK3S_SDcard.bin'), 'r+b') as f:
@@ -714,8 +716,9 @@ def sd_bgmenu_script(d, mk404, only=False):
           'Board::WaitMs(300)', 'Encoder::PressAndRelease()', 'LCD::WaitForText(>bgmenu.bgcode,-1)'] + ask + pick_only + conv +
          ['Board::WaitMs(1000)', 'Encoder::PressAndRelease()', 'Serial0::WaitForLineContains(bgcode: result 6)',
           'Board::WaitMs(1500)'] + menu + ask + pick_only if only else []) + \
-        conv + ['Serial0::WaitForLineContains(bgcode: result 0)',
-         *(['LCD::WaitForText(Conversion finished,3)', 'Board::WaitMs(3000)',
+        conv + [*(['Serial0::WaitForLineContains(conversion mode)', 'Board::WaitMs(500)', 'Serial0::SendGCode(G4)'] if only else []),
+                'Serial0::WaitForLineContains(bgcode: result 0)',
+         *(['Serial0::WaitForLine(ok)', 'LCD::WaitForText(Conversion finished,3)', 'Board::WaitMs(3000)',
             'Serial0::SendGCode(M20 L)', 'Serial0::WaitForLineContains(End file list)'] if only else
            ['Serial0::WaitForLineContains(bgmenu start)']),
          'Serial0::SendGCode(M118 E1 printing)', 'Serial0::WaitForLineContains(printing)',
@@ -1015,7 +1018,9 @@ def main():
         b = 'dailylang' if n in LANG_HEX else RUNS[n][0]
         if n != 'stock_uartover':
             if 'RX OVERRUN' in L: lost.append('%s %d' % (n, L.count('RX OVERRUN')))
-            waits += [(int(w), int(of), n) for w, of in re.findall(r'RX waited (\d+) us of (\d+)', L)]
+            # the .bgcode converter keeps the receive interrupt off for seconds: sd_bgmenu_only sends three characters then
+            if RUNS[n][1] != 'sd_bgmenu_only':
+                waits += [(int(w), int(of), n) for w, of in re.findall(r'RX waited (\d+) us of (\d+)', L)]
         if 'EEPROM: ***' in L: ee.append(n)
         # after a reti the second PC is where the interrupt came in, not where the firmware set the flag
         for us, pc, end, reti in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+) to PC=([0-9a-f]+)( \(reti\))?', L):

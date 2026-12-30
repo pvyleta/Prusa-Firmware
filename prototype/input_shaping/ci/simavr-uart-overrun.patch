@@ -7,10 +7,11 @@ of how long a received character waited to be read ("UARTn: RX waited ... us of 
 number on the next character on the wire is lost; the PC is where interrupts were off when it came in).
 simavr counts 11 bits per character (it always adds a parity bit), so the second number is 187 us at
 115200 baud, where the chip has 174 us.
-Apply with: git -C 3rdParty/simavr apply simavr-uart-overrun.patch
+Apply after simavr-masked-irq.patch (the receive interrupt uses its keep_masked):
+git -C 3rdParty/simavr apply simavr-uart-overrun.patch
 
 diff --git a/simavr/sim/avr_uart.c b/simavr/sim/avr_uart.c
-index 9af7cf8..026b424 100644
+index 9af7cf8..c60dfe4 100644
 --- a/simavr/sim/avr_uart.c
 +++ b/simavr/sim/avr_uart.c
 @@ -96,6 +96,10 @@ avr_uart_txc_raise(
@@ -168,6 +169,16 @@ index 9af7cf8..026b424 100644
  
  	avr_regbit_set(avr, p->ucsz);
  	avr_regbit_clear(avr, p->ucsz2);
+@@ -517,6 +549,9 @@ avr_uart_init(
+ 	p->flags = AVR_UART_FLAG_POLL_SLEEP|AVR_UART_FLAG_STDIO;
+ 
+ 	avr_register_io(avr, &p->io);
++	// a character that came in while RXCIE was off interrupts once it is on (simavr-masked-irq.patch): the
++	// receiver no longer raises the flag again by itself while characters wait
++	p->rxc.keep_masked = 1;
+ 	avr_register_vector(avr, &p->rxc);
+ 	avr_register_vector(avr, &p->txc);
+ 	avr_register_vector(avr, &p->udrc);
 diff --git a/simavr/sim/avr_uart.h b/simavr/sim/avr_uart.h
 index 107359e..47b642d 100644
 --- a/simavr/sim/avr_uart.h
