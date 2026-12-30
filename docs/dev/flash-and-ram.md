@@ -31,6 +31,9 @@ Numbers are for avr-gcc 15.3 and the date given; measure again before relying on
   deep waiting in a move, 0.6 KB in a tuning home or when a filament runout comes in while a move waits for the
   planner, 0.75 KB if that happens in an arc with a temperature alert drawn at once. The temperature manager, a
   tick with its producer and one short interrupt nest to 0.37 KB on top. New static RAM is paid from the rest.
+- **Deepest stack seen in the simulator: 951 B of 1,181 B** (language build, 12-30): the .bgcode converter's file work
+  (0.61 KB, of which `bgcode_convert()` is 454 B) under the full nest of 341 B. `sim_tests.py` wants 200 B untouched
+  (`MIN_FREE`, 256 B before; the owner agreed on 12-30); issue 316 is to make that frame smaller.
 - **The tick of the new stepper must not be held up.** Any interrupt that can run for more than a few tens of
   microseconds is masked while the tick runs (issue 75). A late tick is an audible click.
 

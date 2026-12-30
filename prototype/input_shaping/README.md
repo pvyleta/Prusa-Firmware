@@ -540,7 +540,7 @@ call scripts in `ci/`, which also run locally:
     touches the EEPROM during a write, and outside start-up, power panic and the stop or pause of a print interrupts are off for
     at most `IRQ_OFF_MAX` (150 us; M594 took 250 us before). `stock_uartover` shows that the simulator does lose
     characters: a line sent after `M112`;
-  - at least `MIN_FREE` (256) bytes of RAM never touched by the stack in any run.
+  - at least `MIN_FREE` (200; 256 before issue 316) bytes of RAM never touched by the stack in any run.
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.

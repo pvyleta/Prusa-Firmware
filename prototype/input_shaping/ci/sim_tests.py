@@ -134,7 +134,9 @@ import vcd_tool as V
 
 RAMEND = 0x21FF
 FLASH_LIMIT = 253952          # 256 KB minus the 8 KB bootloader
-MIN_FREE = int(os.environ.get('MIN_FREE', 256))
+# 200 since issue 316 (256 before): the language build reaches 951 B of its 1,181 B (230 B untouched) when the full
+# interrupt nest comes during the .bgcode converter's file work. Back up when that frame is smaller.
+MIN_FREE = int(os.environ.get('MIN_FREE', 200))
 MZV = 'M960 T2 X57 Y40.4'
 RING_RATIO = 0.25             # shaped ringing must be below this fraction of stock
 PA_K = 0.05                   # M900 K for the pressure advance runs
