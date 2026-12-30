@@ -37,7 +37,7 @@ static int16_t r_off[3];
 // leak in), 128 itself clipped to 127.
 static int8_t res_ref(uint16_t p)
 {
-    const int16_t v = (fts_sine(p) + 128) >> 8;
+    const int16_t v = ((fts_sine(p) >> 1) + 64) >> 7; // (sine + 128) >> 8, but that sum overflows 16 bits at the peak
     return (int8_t)(v > 127 ? 127 : v);
 }
 
@@ -101,7 +101,18 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
         // f + 0.37 Hz: a whole-Hz frequency can lock to the 1 ms tick (125 Hz = 8 ticks), which makes
         // the whole-step staircase differ from the model below by up to 16 %
         dph = (uint16_t)(((uint32_t)f * 8389 + 64) >> 7) + RES_F_OFS; // f * 65.536 + 0.37 Hz
-        if (!st_fts_excite(axis, dph, (uint16_t)amp)) { res = RES_ERR_MOVE; break; }
+        // a crash stop ends the sweep: st_fts_excite() would start the shaking again. The stop comes from an
+        // interrupt, so the check and the change are one step. (The start waits for the moves: interrupts on.)
+        bool go = true;
+        if (f == RES_F_MIN) go = st_fts_excite(axis, dph, (uint16_t)amp);
+        else {
+            CRITICAL_SECTION_START;
+            if (!st_fts_exciting()) res = RES_ERR_STOPPED;
+            else go = st_fts_excite(axis, dph, (uint16_t)amp);
+            CRITICAL_SECTION_END;
+        }
+        if (!go) res = RES_ERR_MOVE;
+        if (res != RES_OK) break;
         const uint32_t sdph = dph * q;
         // whole cycles, at least 2 and about 0.25 s, in samples
         const uint8_t cyc = f < 8 ? 2 : (uint8_t)((f + 3) / 4);
@@ -110,8 +121,9 @@ uint8_t res_sweep(uint8_t axis, uint8_t accel_per_hz, uint16_t *out, bool echo, 
         for (uint8_t tries = 0; ; ) {
             // settle: the ramp and the delay line at the start, the transient of the step otherwise
             res_drop((f == RES_F_MIN ? 200 : 100) + 1000 / f, &lost);
-            if (!st_fts_exciting()) { res = RES_ERR_STOPPED; break; }
-            if (res_lockin(n, sdph)) break;
+            const bool ok = st_fts_exciting() && res_lockin(n, sdph);
+            if (!st_fts_exciting()) { res = RES_ERR_STOPPED; break; } // also in the middle of the samples
+            if (ok) break;
             if (++tries == 3) { res = RES_ERR_DATA; break; }
         }
         if (res != RES_OK) break;

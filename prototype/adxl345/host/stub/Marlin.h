@@ -7,6 +7,9 @@
 #define Y_AXIS 1
 unsigned long _millis();
 int printf_P(const char *fmt, ...);
+extern bool irq_off;
+#define CRITICAL_SECTION_START irq_off = true
+#define CRITICAL_SECTION_END irq_off = false
 void enable_x();
 void enable_y();
 struct ConfigurationStore { float axis_steps_per_mm[4]; };
