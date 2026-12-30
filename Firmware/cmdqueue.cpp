@@ -584,6 +584,16 @@ void get_command()
   while( !card.eof() && !stop_buffering) {
     int16_t n=card.getFilteredGcodeChar();
     char serial_char = (char)n;
+    // Crash detection stops the print from an interrupt (stop_and_save_print_to_ram()): it empties the
+    // queue, queues its own commands and clears sdprinting. When that happened in this loop, the line
+    // being read is dropped and no more of the file is queued: the lines would run after the stop's
+    // commands, lifted off the print and with relative E. The resume reads the file again from the
+    // saved position.
+    if (!card.sdprinting) {
+      comment_mode = false;
+      serial_count = 0;
+      return;
+    }
     if( serial_char == '\n'
      || serial_char == '\r'
      || serial_char == '#'
@@ -627,11 +637,13 @@ void get_command()
       // which corresponds to a maximum repeat frequency of 280.70 kHz.
       // This blocking is safe in the context of a 10kHz stepper driver interrupt
       // or a 115200 Bd serial line receive interrupt, which will not trigger faster than 12kHz.
-      ++ buflen;
-      bufindw += len;
-      sdpos_atomic = card.get_sdpos();
-      if (bufindw == sizeof(cmdbuffer))
-          bufindw = 0;
+      if (card.sdprinting) { // not stopped from an interrupt since the test above
+        ++ buflen;
+        bufindw += len;
+        sdpos_atomic = card.get_sdpos();
+        if (bufindw == sizeof(cmdbuffer))
+            bufindw = 0;
+      }
       sei();
 
       comment_mode = false; //for new command
@@ -649,7 +661,7 @@ void get_command()
         cmdbuffer[bufindw+CMDHDRSIZE+serial_count++] = serial_char;
     }
   }
-  if(card.eof())
+  if(card.eof() && card.sdprinting) // (not after a stop from an interrupt: its print is not finished)
   {
       // file was fully buffered, but commands might still need to be planned!
       // do *not* clear sdprinting until all SD commands are consumed to ensure

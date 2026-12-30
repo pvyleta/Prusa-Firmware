@@ -25,6 +25,8 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
 - **StallGuard is ideal.** MK404 stalls at once. Real 0.9 degree motors slip two to four electrical periods before
   the driver reports. Never trust the simulator alone for homing or crash detection. `SetRebound`, `AddStop`,
   `SetSlips` in `ci/mk404-mscnt.patch` model a slipping stop.
+- **A stall output stays on** for seconds after `X::Stall()` and `X::Reset()`: a stall injected while crash
+  detection is off (during a crash recovery) is taken the moment it is back on (`*_crrec`, issue 311).
 - **A masked interrupt is lost** without `ci/simavr-masked-irq.patch` (the CI and the build steps above apply it to
   MK404; the AVR harness runs on the distribution's unpatched simavr; sent upstream, fork issue 85): simavr and
   MK404 never run an interrupt whose flag was set while it was masked. The real chip latches it.
