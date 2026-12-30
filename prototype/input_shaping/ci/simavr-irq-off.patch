@@ -3,11 +3,12 @@ simavr or MK404 measures it, and a serial character, a stepper tick or a power p
 such a stretch waits for its end. Each stretch of 100 us or more is kept by the place where interrupts
 went off (an interrupt vector, or the instruction after a cli) and by how it ended (a reti, or the place
 where the firmware set the flag), and is reported whenever it is the longest so far of its kind
-("atmega2560: interrupts off for ... us from PC=... to PC=..."): the longest of every kind is in the log.
+("atmega2560: interrupts off for ... us from PC=... to PC=...", with " (reti)" where the second PC is
+only where the interrupt came in): the longest of every kind is in the log.
 Apply with: git -C 3rdParty/simavr apply simavr-irq-off.patch
 
 diff --git a/simavr/sim/sim_avr.c b/simavr/sim/sim_avr.c
-index 61e0155..876de8d 100644
+index 61e0155..a640eaa 100644
 --- a/simavr/sim/sim_avr.c
 +++ b/simavr/sim/sim_avr.c
 @@ -188,6 +188,7 @@ avr_reset(
@@ -48,8 +49,8 @@ index 61e0155..876de8d 100644
 +		avr->irq_off_site[i].end = end;
 +		avr->irq_off_site[i].max = us;
 +	}
-+	printf("%s: interrupts off for %u us from PC=%04x to PC=%04x\n", avr->mmcu,
-+			(unsigned)us, avr->irq_off_pc, avr->pc);
++	printf("%s: interrupts off for %u us from PC=%04x to PC=%04x%s\n", avr->mmcu,
++			(unsigned)us, avr->irq_off_pc, avr->pc, reti ? " (reti)" : "");
 +}
 +
  void

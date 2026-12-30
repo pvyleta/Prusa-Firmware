@@ -1017,10 +1017,11 @@ def main():
             if 'RX OVERRUN' in L: lost.append('%s %d' % (n, L.count('RX OVERRUN')))
             waits += [(int(w), int(of), n) for w, of in re.findall(r'RX waited (\d+) us of (\d+)', L)]
         if 'EEPROM: ***' in L: ee.append(n)
-        for us, pc, end in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+) to PC=([0-9a-f]+)', L):
+        # after a reti the second PC is where the interrupt came in, not where the firmware set the flag
+        for us, pc, end, reti in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+) to PC=([0-9a-f]+)( \(reti\))?', L):
             us, sym = int(us), place(b, int(pc, 16))
             k = next((k for k, v in IRQ_OFF_KNOWN.items() if (k == sym if '__vector' in sym else k in sym)
-                      and (v[2] is None or v[2] in place(b, int(end, 16)))), None)
+                      and (v[2] is None or (not reti and v[2] in place(b, int(end, 16))))), None)
             if k:
                 what, limit, _ = IRQ_OFF_KNOWN[k]
                 known[what] = max(known.get(what, 0), us)
