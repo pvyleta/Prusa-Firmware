@@ -25,6 +25,7 @@ and checks what can be checked without a printer:
     by name and by time;
   - fast power panic (issue 266, daily build): the power goes off 10 and 60 ms after the warning, again during the
     recovery, and again while the next start copies the saved state: the print ends where it should, at its height;
+    the handler starts on an empty stack, not on top of what it interrupted;
   - power panic, and a crash, on a curve of short moves: the print resumes from the move the
     motors were in (not from one the shaper has taken but not stepped yet), in its E frame;
     These crash and power panic checks also run on the daily build (event stepping, tone cancelling), the
@@ -149,6 +150,7 @@ MBL_SAVE = 5.0                # s, G80 7x7 with the shaper must be at least this
 MBL_HOME_EXTRA = 1.5
 MBL_STOCK_PROBING = 37.6      # s, the daily build's G80 7x7 in MK404 while it probed on the stock interrupt (before issue 201)
 PP_HOME_EXTRA = 25    # ms
+PP_STACK_MAX = 32     # B of stack in use when the power panic handler starts (FAST_POWER_PANIC: 15 in MK404)
 PP_SAVE_MAX = 10      # ms from the warning to the saved state, 4.8 ms of it the flash chip (FAST_POWER_PANIC, issue 266)
 G28_HOME_EXTRA = 0.5  # s, over the three G28 of hc_home.gcode against the stock firmware (MK404: 17.88 s against
 # 17.56 s; 0.13 s of it is the homing, measured against the same build homing on the stock interrupt while there
@@ -1581,6 +1583,14 @@ def main():
         check('power', '%s: recovered, print finished' % n, ok,
               'final X%s Y%s Z%s E%s' % counts[-1] if counts else 'no position reported')
         if ue: uvlo_ms[n] = int(ue.group(1))
+        # The handler never returns to what it interrupted, so it starts on an empty stack (issue 306): its own 0.3 KB
+        # and the interrupts of its moves no longer come on top of the main loop and of the interrupt it came in
+        # (MK404, 84 panics at other moments of this print: up to 822 B of the 1,182 B, and more than there is at
+        # the worst moment by the call graph). What is in use when it starts: 15 B; without the fix 398 B in this run.
+        if n == 'daily_pp':
+            st = re.search(r'UVLO stack (\d+)', L)
+            check('power', '%s: the handler starts on an empty stack' % n, st is not None and int(st.group(1)) <= PP_STACK_MAX,
+                  '%s B in use when it starts (at most %d)' % (st.group(1) if st else 'no report of the', PP_STACK_MAX))
     # The retract and the Z lift of the power panic run on the time-sliced path, without
     # the shaper delay. They may not hold the handler up: it has to finish on the capacitors.
     if 'stock_pp' in uvlo_ms and 'daily_pp' in uvlo_ms:

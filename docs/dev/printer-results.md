@@ -91,4 +91,4 @@ from one microphone position and compare only within a row. How to measure: [pri
 
 Pressure advance on a real print (never checked), junction deviation corners,
 arcs by chord error, crash and power panic resume point with pressure advance (issue 221), the M20 stack fix (issue
-241), language switch after flashing, the text and firmware mismatch screens, the hot-chamber stress run.
+241), the power panic handler on an empty stack (issue 306), language switch after flashing, the text and firmware mismatch screens, the hot-chamber stress run.

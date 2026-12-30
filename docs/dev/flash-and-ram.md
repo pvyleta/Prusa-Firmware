@@ -24,6 +24,10 @@ Numbers are for avr-gcc 15.3 and the date given; measure again before relying on
 - **EEPROM** only grows (`AGENTS.md`). New items go below the lowest used address and are range checked when read.
 - **Stack:** `ci/stack_check.py` allows 300 B per function. Recursion over SD folders (`M20`) and a 675 B frame in
   the PINDA temperature table were real overflows it and the stack analysis found (issues 241, 219).
+- **A handler that never returns starts on an empty stack.** The power panic handler does (`PP_EMPTY_STACK()`,
+  issue 306): on top of the main loop (0.36 to 0.64 KB) and of the producer it came in, its 0.3 KB and the 0.25 KB
+  of its moves' interrupts did not fit the 1.2 KB at the worst moment. The main loop, the temperature manager and
+  a full tick with a nested one add up to about 1.0 KB (12-30).
 - **The tick of the new stepper must not be held up.** Any interrupt that can run for more than a few tens of
   microseconds is masked while the tick runs (issue 75). A late tick is an audible click.
 
