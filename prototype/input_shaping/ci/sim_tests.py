@@ -422,13 +422,15 @@ LAG_KNOWN = {'daily_pacap': ('E', 0.10, 'M572 W0, pressure advance without smoot
 # runs: 143 us (disable_heater(), stock code), 111 us (M594 and its settings at the start; 250 us before issue 304).
 IRQ_OFF_MAX = 150
 # Places that may take longer, by a part of the symbol the stretch starts in (an interrupt vector: its whole name):
-# (what, us, builds). Where a print is stopped or paused (also by a crash, a filament runout, M600) stock holds
-# interrupts off for 0.6 ms and the fork for 0.9 ms; on stock a crash does it inside the stepper interrupt.
+# (what, us, where it must end). Where a print is stopped or paused (also by a crash, a filament runout, M600)
+# stock holds interrupts off for 0.6 ms and the fork for 0.9 ms. On stock a crash does it inside the stepper
+# interrupt (tmc2130_st_isr() calls stop_and_save_print_to_ram(), whose sei() ends the stretch): only such a
+# stretch may start at that interrupt, every other run of it stays under IRQ_OFF_MAX.
 IRQ_STOP_US = 2000
 IRQ_OFF_KNOWN = {'__init': ('start-up', 5000, None), '__vector_5': ('power panic', 40000, None),
                  'print_stop': ('stop or pause', IRQ_STOP_US, None), 'UnconditionalStop': ('stop or pause', IRQ_STOP_US, None),
                  'stop_and_save_print_to_ram': ('stop or pause', IRQ_STOP_US, None),
-                 '__vector_17': ('stop or pause', IRQ_STOP_US, ('stock',))}
+                 '__vector_17': ('stop or pause', IRQ_STOP_US, 'stop_and_save_print_to_ram')}
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -1005,10 +1007,10 @@ def main():
             if 'RX OVERRUN' in L: lost.append('%s %d' % (n, L.count('RX OVERRUN')))
             waits += [(int(w), int(of), n) for w, of in re.findall(r'RX waited (\d+) us of (\d+)', L)]
         if 'EEPROM: ***' in L: ee.append(n)
-        for us, pc in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+)', L):
+        for us, pc, end in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+) to PC=([0-9a-f]+)', L):
             us, sym = int(us), place(b, int(pc, 16))
             k = next((k for k, v in IRQ_OFF_KNOWN.items() if (k == sym if '__vector' in sym else k in sym)
-                      and (v[2] is None or b in v[2])), None)
+                      and (v[2] is None or v[2] in place(b, int(end, 16)))), None)
             if k:
                 what, limit, _ = IRQ_OFF_KNOWN[k]
                 known[what] = max(known.get(what, 0), us)
