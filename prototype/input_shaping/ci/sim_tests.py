@@ -422,12 +422,14 @@ LAG_KNOWN = {'daily_pacap': ('E', 0.10, 'M572 W0, pressure advance without smoot
 # not read within 174 us costs the next one, and the receive interrupt needs a few us of that itself. MK404, all
 # runs: 143 us (disable_heater(), stock code), 111 us (M594 and its settings at the start; 250 us before issue 304).
 IRQ_OFF_MAX = 150
-# Places that may take longer, by a part of the symbol the stretch starts in: (what, us). Where a print is stopped
-# or paused (also by a crash, a filament runout, M600) stock holds interrupts off for 0.6 ms and the fork for 0.9 ms.
+# Places that may take longer, by a part of the symbol the stretch starts in (an interrupt vector: its whole name):
+# (what, us, builds). Where a print is stopped or paused (also by a crash, a filament runout, M600) stock holds
+# interrupts off for 0.6 ms and the fork for 0.9 ms; on stock a crash does it inside the stepper interrupt.
 IRQ_STOP_US = 2000
-IRQ_OFF_KNOWN = {'__init': ('start-up', 5000), '__vector_5': ('power panic', 40000),
-                 'print_stop': ('stop or pause', IRQ_STOP_US), 'UnconditionalStop': ('stop or pause', IRQ_STOP_US),
-                 'stop_and_save_print_to_ram': ('stop or pause', IRQ_STOP_US)}
+IRQ_OFF_KNOWN = {'__init': ('start-up', 5000, None), '__vector_5': ('power panic', 40000, None),
+                 'print_stop': ('stop or pause', IRQ_STOP_US, None), 'UnconditionalStop': ('stop or pause', IRQ_STOP_US, None),
+                 'stop_and_save_print_to_ram': ('stop or pause', IRQ_STOP_US, None),
+                 '__vector_17': ('stop or pause', IRQ_STOP_US, ('stock',))}
 
 results = []   # (section, check, ok, detail)
 symbols = {}   # build -> {RAM variable: address}, for {name} in a raw MK404 script
@@ -1006,9 +1008,10 @@ def main():
         if 'EEPROM: ***' in L: ee.append(n)
         for us, pc in re.findall(r'interrupts off for (\d+) us from PC=([0-9a-f]+)', L):
             us, sym = int(us), place(b, int(pc, 16))
-            k = next((k for k in IRQ_OFF_KNOWN if k in sym), None)
+            k = next((k for k, v in IRQ_OFF_KNOWN.items() if (k == sym if '__vector' in sym else k in sym)
+                      and (v[2] is None or b in v[2])), None)
             if k:
-                what, limit = IRQ_OFF_KNOWN[k]
+                what, limit, _ = IRQ_OFF_KNOWN[k]
                 known[what] = max(known.get(what, 0), us)
                 if us <= limit: continue
             off.append((us, sym, n))
