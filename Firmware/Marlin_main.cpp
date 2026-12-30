@@ -1949,7 +1949,8 @@ void fts_bed_clear() {
 // a stop: it waits for Y to stand still for a shaper length, as at the layer change (fts_set_taps_live).
 static void gcode_M74() {
     const float was = fts_freq_y();
-    if (code_seen('M')) {
+    // the first M is the one of M74 itself
+    if (code_seen('M') && (strchr_pointer = strchr(strchr_pointer + 1, 'M')) != NULL) {
         const uint16_t m = code_value_long();
         if (m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX) fts_carriage_g = m;
     }
