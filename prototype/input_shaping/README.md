@@ -544,7 +544,7 @@ call scripts in `ci/`, which also run locally:
 
   Printing from the SD card also exercises the card's CRC check (`SD_CHECK_AND_RETRY`): MK404
   sends a real CRC with every block. `mk404/run.sh` prints from a card when `SD=<8.3 name>` is set.
-- MK404 is pinned to one commit and built with six patches (`ci/mk404-heater-settemp.patch`, `-sd-write` and `-powercut` are described below and in
+- MK404 is pinned to one commit and built with ten patches (`ci/mk404-heater-settemp.patch`, `-hotend-model`, `-sd-write` and `-powercut` are described below and in
   [simulator.md](../../docs/dev/simulator.md)). Its `--stack-watch` prints the
   lowest stack pointer seen (`lowest SP`) when it exits; `ci/mk404-stack.patch` makes it leave out the one or two
   instructions between the two halves of an SP write (`out SPH` ... `out SPL`), where SP is up to 256 B off. `ci/mk404-mscnt.patch` makes the
@@ -563,8 +563,12 @@ call scripts in `ci/`, which also run locally:
   stale-flag path is covered only by the MK404 runs with the patch.
 
 The stock profile prints start warm: `ci/mk404-heater-settemp.patch` adds the script action
-`Heater_B::SetTemp` / `Heater_H::SetTemp`, which sets the bed (62 C) and nozzle (220 C) before
-the firmware boots, so M190 and M109 return at once and the heater model goes on from there. The
+`Heater_B::SetTemp` / `Heater_H::SetTemp`, which sets the bed (62 C) and nozzle (217 C) before
+the firmware boots, so M190 and M109 return at once and the heater model goes on from there. They run
+with the firmware's thermal model on: `ci/mk404-hotend-model.patch` adds `Heater_H::Model()`, a hotend
+with the block (12.1 J/K, 38 W), the fan-dependent cooling and the 2.1 s sensor lag of the firmware's own
+E3D V6 values, and the `heat` check wants no "TM: error" line in these prints (MK404's plain heater gave
+about 250 in each, so the runs had the model off until issue 304). The
 2.5 minutes of simulated heat-up from cold are tested on their own in `mk404/tests/warmup.gcode`
 (stock, `FTS_STEPPER` + `FTS_HARMONICS`): heats to 215 / 60 C,
 homes, no thermal error. A profile run takes about 95 s on 4 busy cores here and 140-190 s on a CI runner (the `ran` lines

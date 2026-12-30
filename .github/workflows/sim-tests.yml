@@ -161,7 +161,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch', 'prototype/input_shaping/ci/mk404-powercut.patch', 'prototype/input_shaping/ci/simavr-eeprom-time.patch', 'prototype/input_shaping/ci/simavr-uart-overrun.patch', 'prototype/input_shaping/ci/simavr-irq-off.patch') }}-ubuntu-24.04-boot
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch', 'prototype/input_shaping/ci/mk404-powercut.patch', 'prototype/input_shaping/ci/mk404-hotend-model.patch', 'prototype/input_shaping/ci/simavr-eeprom-time.patch', 'prototype/input_shaping/ci/simavr-uart-overrun.patch', 'prototype/input_shaping/ci/simavr-irq-off.patch') }}-ubuntu-24.04-boot
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -176,6 +176,8 @@ jobs:
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-sd-write.patch"
         # Board::PowerCutUs, and a flash chip that takes its time to program and erase (power panic)
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-powercut.patch"
+        # Heater_H::Model(): a hotend that the firmware's thermal model agrees with
+        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-hotend-model.patch"
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-masked-irq.patch"
         # an EEPROM write takes 3.4 ms, a UART receiver that loses characters, time with interrupts off
         git -C 3rdParty/simavr apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/simavr-eeprom-time.patch"

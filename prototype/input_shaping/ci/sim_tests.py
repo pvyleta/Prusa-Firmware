@@ -336,14 +336,13 @@ LANG_HEX = {'dailylang_xtext': None, 'dailylang_xtext_stale': 'stale', 'dailylan
             'dailylang_none': 'none'}
 # A raw MK404 script prints tests/<script>.sd.gcode from the SD card, or the file named here.
 SD_FILE = {'crash_arc.txt': 'power_panic_arc.sd.gcode', 'pause_arc.txt': 'power_panic_arc.sd.gcode', 'stop_arc.txt': 'power_panic_arc.sd.gcode'}
-# The profile prints start warm (bed 62 C, nozzle 220 C before boot: M190 / M109 return at once,
+# The profile prints start warm (bed 62 C, nozzle 217 C before boot: M190 / M109 return at once,
 # mk404-heater-settemp.patch); the heat-up from cold is the warmup runs' (stock and the two builds
-# that mask the temperature interrupts the most). M310 S0 (RAM only) turns the thermal model off in
-# these runs: MK404's hotend loses heat faster than the firmware's default model expects, so every
-# profile print (stock too) logs ~250 "TM: error" warnings, and whether they add up to "TM: error
-# triggered" (heaters off, print stopped) depends on the binary's timing: the profile print of one FTS build tripped on
-# a version-number-only change. The thermal runaway and min/max temperature checks stay on; the
-# warmup runs keep the model on and count its warnings.
+# that mask the temperature interrupts the most). The thermal model is on in them: Heater_H::Model()
+# (mk404-hotend-model.patch) gives MK404's hotend the block, the fan-dependent cooling and the sensor lag
+# of the firmware's own model. Without it the nozzle lost heat faster than the model expects, every profile
+# print logged ~250 "TM: error" warnings, whether they added up to "TM: error triggered" depended on the
+# binary's timing, and the runs had to turn the model off (M310 S0). Now a warning in them is a finding.
 # G75 after M861 !: Z shift in steps at 40, 41, ... C (the log keeps the first 200 characters of a line).
 # The interpolation took 675 B of stack for its arrays (852 B deep on stock, 922 B on the daily build, which has
 # 1.3 KB in all), now 331 B (548 B and 578 B).
@@ -351,7 +350,7 @@ TCAL_STEPS = [8.0, 10.47, 13.33, 16.55, 20.11, 24.0, 28.19, 32.69, 37.49, 42.59,
               80.0, 87.51, 95.35, 103.43, 111.68]
 TCAL_STACK_MAX = 700
 MID_E = 0.25                  # mm of filament the daily build may differ from stock over a paused print (stock's linear advance adds 0.19 mm at an M601)
-WARM = ['Heater_B::SetTemp(62)', 'Heater_H::SetTemp(220)', 'M310 S0']
+WARM = ['Heater_B::SetTemp(62)', 'Heater_H::Model()', 'Heater_H::SetTemp(217)']
 # curves in short G1 moves from the SD card (issue 131); warm only so that the script does not wait a minute
 RUNS['daily_tiny'] = ('daily', 'tiny_moves.gcode', WARM + [MZV, 'M594 X C99 D171 R0', 'M594 Y C100 D8 R0', 'M594 E1', 'M900 K0.05'], 'tiny.gco')
 for ax in 'XY':
@@ -1281,6 +1280,13 @@ def main():
               'M105 %s, homing %.0f s after power on (simulated), %d TM warnings%s' % (
                   'T%s B%s' % (m[-1][0], m[-1][2]) if m else 'missing', t, L.count('TM: error'),
                   ', ' + ', '.join(sorted(set(bad))) if bad else ''))
+
+    # --- the profile prints run heated with the thermal model on (issue 304): it must stay quiet ---
+    warm = [n for n in sorted(done) if RUNS[n][2][:len(WARM)] == WARM]
+    if warm:
+        tm = {n: log(n).count('TM: error') for n in warm}
+        check('heat', 'heated prints with the thermal model on: no warning of the model', not any(tm.values()),
+              '%d runs' % len(warm) if not any(tm.values()) else ', '.join('%s %d' % kv for kv in tm.items() if kv[1]))
 
     # --- the 1 ms tick is never held up (issue 75) ---
     for b in ('fts', 'harm'):

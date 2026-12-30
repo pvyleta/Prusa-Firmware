@@ -40,10 +40,9 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   script prints FINISHED even after TIMED OUT.
 - **Timing depends on the exact binary**, including the version string from `git describe`. A test that sits near a
   limit can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
-- **The thermal model sits at its trip edge** in heated profile prints (hundreds of "TM: error" lines); warm runs
-  set `M310 S0`. Hot start: `Heater_H::SetTemp(220)`, not 215, or `M109 S215` never returns.
-- **PID autotune never finishes** in MK404 (the thermal model stops the heater at the first cycle) unless `M310 S0` turns
-  the model off (`mk404/tests/pid_menu_fail.txt`).
+- **The thermal model needs `Heater_H::Model()`** (`ci/mk404-hotend-model.patch`: block, fan-dependent cooling,
+  sensor lag as in the firmware's model). Without it a heated print logs hundreds of "TM: error" lines and PID
+  autotune never finishes. Hot start: `Heater_H::SetTemp(217)` after it, or `M109 S215` never returns.
 - **The MMU is firmware 1.0.6** (old protocol): only the error screens can be tested.
 - **Motors never lose steps**: they follow any step train. The `motor` check of `sim_tests.py` says where a real
   one could not (`vcd_tool.lag()`); a stop passes only at a stall the driver reports or a power panic (both traced).
