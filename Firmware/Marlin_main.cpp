@@ -1948,10 +1948,9 @@ void fts_bed_clear() {
 // M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes once Y moves 0.5 Hz, never with
 // a stop: it waits for Y to stand still for a shaper length, as at the layer change (fts_set_taps_live).
 static void gcode_M74() {
-    const float was = fts_freq_y();
     // the first M is the one of M74 itself
     if (code_seen('M') && (strchr_pointer = strchr(strchr_pointer + 1, 'M')) != NULL) {
-        const uint16_t m = code_value_long();
+        const long m = code_value_long();
         if (m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX) fts_carriage_g = m;
     }
     const uint16_t bed = fts_bed_g;
@@ -1961,7 +1960,9 @@ static void gcode_M74() {
     // could change: the frequency then stays at the lowest one that keeps it (5 kg on the bed).
     float fy = fts_freq_y();
     uint8_t r = 0;
-    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f) {
+    // against the frequency in use, not the one before this M74: M changes also add up, and one that
+    // could not be applied (see above) is made up for by the next M74
+    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - fts_y_now) >= 0.5f) {
         const uint8_t ty = fts_shaper_active_type();
         const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? ty : 0;
         while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], ty, fy)) == 2 && fy + 0.5f < fts_y_now)
