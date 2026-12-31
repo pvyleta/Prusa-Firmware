@@ -25,6 +25,9 @@ page holds what is not obvious from them.
 - **`cla.yml`** sets the status `CLA` on pull requests of others than the owner
   ([decision 37](decisions/0037-contributors-agree-to-a-cla.md)). Anybody can start it, so its token must stay limited
   to `statuses: write` (`pull-requests: write` could approve), and it must never check out a pull request's code.
+- **GitHub blocks `pull_request_target`** by default in public repositories; the run ends in `startup_failure`. An
+  Actions policy (Settings > Actions > Policies) allows it for `cla.yml` only. The policy names the file and lists the
+  events it may use, so renaming `cla.yml` or giving it another event needs the policy changed too, by the owner.
 - **SonarQube Cloud** (`sonar.yml`, project `pvyleta_Prusa-Firmware`): analyses `Firmware/` with the compile
   commands of the daily build, without a secret. The rule about `volatile` in C++20 is ignored on purpose, and
   coverage is excluded so that the built-in quality gate can pass.
