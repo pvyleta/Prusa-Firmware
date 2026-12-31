@@ -1880,8 +1880,8 @@ def main():
 
     # --- RAM-only test commands: TMC_SET_CUR_, the sync field of TMC_SET_CHOP_, TMC_SET_CRASH ---
     # tmc_gcode.txt sets X to run 12 / hold 9, sends Y 40 (refused), X chopper 3 5 1 2 with sync 6
-    # (bytes d3 d0), then crash detection off and on again, a bare TMC_SET_CRASH (only reports) and
-    # X with a negative hold (refused, X stays 12 / 9).
+    # (bytes d3 d0) and once more with a word in place of sync (stays 6), then
+    # crash detection off and on again, a bare TMC_SET_CRASH (only reports) and X with a negative hold (refused, X stays 12 / 9).
     if 'stock_tmcgc' in runs:
         L = log('stock_tmcgc')
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
@@ -2066,8 +2066,11 @@ def main():
         check('gcode', 'M955 at start-up: MMU UART off, sensor pins free', bool(m) and m.group(1) in ('2', '3'),
               'M955 result %s (2 or 3 = bus used, no sensor; 1 = pins held by UART2)' % (m.group(1) if m else 'none'))
         # M74 M900 sets the bed carriage mass (the M of the parameter, not the one of M74); a second M74 reports it
-        r = re.findall(r'M74 W(\d+) M(\d+):', log('daily_adxl'))
-        check('gcode', 'M74 M sets the bed carriage mass', r == [('0', '900')] * 2, 'reports %s (want W0 M900 twice)' % r)
+        # M66436 is out of range (900 in 16 bits). Then with the shaper on and 1000 g on the bed: M900 to M860 and to
+        # M820 are each below the 0.5 Hz that changes the Y shaper, together above it.
+        r = re.findall(r'M74 W(\d+) M(\d+): Y ([\d.]+)', log('daily_adxl'))
+        want = [('0', '1200', '0.0')] + [('0', '900', '0.0')] * 2 + [('1000', '900', '27.8'), ('1000', '860', '27.8'), ('1000', '820', '27.1')]
+        check('gcode', 'M74 M sets the bed carriage mass', r == want, 'reports %s (want %s)' % (r, want))
     # --- X/Y acceleration cap: M201 X5000 Y3000, M500, M501; normal mode caps at 4000 with FTS_STEPPER, 2500 on stock,
     # stealth at 960 on both (NORMAL_MAX_ACCEL_XY, SILENT_MAX_ACCEL_XY in variants/MK3S.h) ---
     for n, want in (('stock_acccap', ((2500, 2500), (960, 960))), ('fts_acccap', ((4000, 3000), (960, 960)))):

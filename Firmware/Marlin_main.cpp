@@ -1948,10 +1948,9 @@ void fts_bed_clear() {
 // M74 [W<g on the bed>] [M<g bed carriage>]: the Y shaper changes once Y moves 0.5 Hz, never with
 // a stop: it waits for Y to stand still for a shaper length, as at the layer change (fts_set_taps_live).
 static void gcode_M74() {
-    const float was = fts_freq_y();
     // the first M is the one of M74 itself
     if (code_seen('M') && (strchr_pointer = strchr(strchr_pointer + 1, 'M')) != NULL) {
-        const uint16_t m = code_value_long();
+        const long m = code_value_long();
         if (m >= FTS_CARRIAGE_G_MIN && m <= FTS_CARRIAGE_G_MAX) fts_carriage_g = m;
     }
     const uint16_t bed = fts_bed_g;
@@ -1961,7 +1960,9 @@ static void gcode_M74() {
     // could change: the frequency then stays at the lowest one that keeps it (5 kg on the bed).
     float fy = fts_freq_y();
     uint8_t r = 0;
-    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - was) >= 0.5f) {
+    // against the frequency in use, not the one before this M74: M changes also add up, and one that
+    // could not be applied (see above) is made up for by the next M74
+    if (fts_shaper_freq[Y_AXIS] > 0 && fabsf(fy - fts_y_now) >= 0.5f) {
         const uint8_t ty = fts_shaper_active_type();
         const uint8_t tx = fts_shaper_freq[X_AXIS] > 0 ? ty : 0;
         while ((r = st_fts_set_shaper_live(tx, fts_shaper_freq[X_AXIS], ty, fy)) == 2 && fy + 0.5f < fts_y_now)
@@ -4957,38 +4958,29 @@ void process_commands()
 			axis = (axis == 'E')?3:(axis - 'X');
 			if (axis < 4)
 			{
-				uint8_t chop0 = tmc2130_chopper_config[axis].toff;
-				uint8_t chop1 = tmc2130_chopper_config[axis].hstr;
-				uint8_t chop2 = tmc2130_chopper_config[axis].hend;
-				uint8_t chop3 = tmc2130_chopper_config[axis].tbl;
-				uint8_t chop4 = tmc2130_chopper_config[axis].sync;
-				char* str_end = 0;
-				if (CMDBUFFER_CURRENT_STRING[14])
+				uint8_t chop[5] = {
+					tmc2130_chopper_config[axis].toff,
+					tmc2130_chopper_config[axis].hstr,
+					tmc2130_chopper_config[axis].hend,
+					tmc2130_chopper_config[axis].tbl,
+					tmc2130_chopper_config[axis].sync // optional fifth value: PWM sync (ChopSync2), 0-7
+				};
+				// A value counts only where digits were read: a trailing space or word leaves the rest as it is.
+				char* str = CMDBUFFER_CURRENT_STRING + 14;
+				for (uint8_t i = 0; i < 5; i++)
 				{
-					chop0 = (uint8_t)parse_long(CMDBUFFER_CURRENT_STRING + 14, &str_end, 10) & 15;
-					if (str_end && *str_end)
-					{
-						chop1 = (uint8_t)parse_long(str_end, &str_end, 10) & 7;
-						if (str_end && *str_end)
-						{
-							chop2 = (uint8_t)parse_long(str_end, &str_end, 10) & 15;
-							if (str_end && *str_end)
-							{
-								chop3 = (uint8_t)parse_long(str_end, &str_end, 10) & 3;
-								// optional fifth value: PWM sync (ChopSync2), 0-7
-								if (str_end && *str_end)
-									chop4 = (uint8_t)parse_long(str_end, &str_end, 10) & 7;
-							}
-						}
-					}
+					char* str_end = str;
+					const uint8_t val = (uint8_t)parse_long(str, &str_end, 10);
+					if (str_end == str) break;
+					chop[i] = val;
+					str = str_end;
 				}
-				tmc2130_chopper_config[axis].toff = chop0;
-				tmc2130_chopper_config[axis].hstr = chop1 & 7;
-				tmc2130_chopper_config[axis].hend = chop2 & 15;
-				tmc2130_chopper_config[axis].tbl = chop3 & 3;
-				tmc2130_chopper_config[axis].sync = chop4;
+				tmc2130_chopper_config[axis].toff = chop[0] & 15;
+				tmc2130_chopper_config[axis].hstr = chop[1] & 7;
+				tmc2130_chopper_config[axis].hend = chop[2] & 15;
+				tmc2130_chopper_config[axis].tbl = chop[3] & 3;
+				tmc2130_chopper_config[axis].sync = chop[4] & 7;
 				tmc2130_setup_chopper(axis, tmc2130_mres[axis]);
-				//printf_P(_N("TMC_SET_CHOP_%c %d %d %d %d\n"), "xyze"[axis], chop0, chop1, chop2, chop3);
 			}
 		}
 	}

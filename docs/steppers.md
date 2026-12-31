@@ -9,8 +9,9 @@ title: 0.9° steppers and driver tuning
 ## Stepper types
 
 Settings > HW Setup > Custom steppers has a type per axis: *Prusa* (stock 1.8°), *Moons* (MS17HA2P4100)
-and *OMC* (17HM15-0904S). A 0.9° motor runs at 8 microsteps instead of 16, so steps/mm stay as stock and
-the Einsy does not have to make twice as many steps. Selecting a type applies it at once and stores it.
+and *OMC* (17HM15-0904S). A 0.9° motor runs at half the microsteps (X, Y and Z 8 instead of 16, E 16 instead
+of 32), so steps/mm stay as stock and the Einsy does not have to make twice as many steps. Selecting a type
+applies it at once and stores it.
 
 Use the same motor type on X and Y: some feed rates are shared between the two axes.
 

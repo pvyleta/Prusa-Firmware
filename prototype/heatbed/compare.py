@@ -26,6 +26,10 @@ def stretch_stats(e, end, n=16, W=16000000):
 (ra, ea), (rb, eb) = load(sys.argv[1]), load(sys.argv[2])
 da, sa = stretch_stats(ra, ea); db, sb = stretch_stats(rb, eb)
 ok = True
+# pinrun or the PWM setup broken for both builds: two empty recordings would match each other
+if da[4] < 40:  # stretch 4 of main.cpp: duty 64 of 127
+    print('FAIL bed PWM: pin high only %.2f %% in stretch 4 (duty 64) of the reference, recording is broken' % da[4])
+    ok = False
 for i, (x, y, p, q) in enumerate(zip(da, db, sa, sb)):
     # the first PWM cycle of a stretch can start a little earlier or later: allow 0.5 % of a second
     bad = abs(x - y) > 0.5 or q > p
