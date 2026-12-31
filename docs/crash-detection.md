@@ -15,7 +15,7 @@ writing the EEPROM:
 | `TMC_SG_START_X` … `TMC_SG_STOP` | Prints average and lowest stallGuard reading between the two, and how often the stall output fired |
 | `TMC_SET_SGT_X n` | stallGuard threshold until restart; lower is more sensitive, negative allowed |
 | `TMC_SET_CUR_X run [hold]` | Motor current until restart |
-| `TMC_SET_CRASH 0\|1` | Crash detection off / on until restart, or until a crash recovery or a cancelled print goes back to the menu setting |
+| `TMC_SET_CRASH 0\|1` | Crash detection off / on until restart, or until a print is recovered or cancelled after a crash, which goes back to the menu setting |
 
 Crash detection is on and off in Settings > Crash det. (normal mode only).
 
