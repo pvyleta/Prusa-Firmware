@@ -39,7 +39,7 @@ Other builds only show a message; untick Printer Settings > General > Supports b
 | `TMC_SET_CUR_<axis>` | `run [hold]`, driver units: run 1-31, hold 0-31 | RAM, out-of-range refused |
 | `TMC_SET_WALG` | `0` stock, `1` constant torque, `254` stored one | RAM, wave algorithm for the next `TMC_SET_WAVE_` |
 | `TMC_SET_WAVE_<axis>` | linearity value | RAM (stock command) |
-| `TMC_SET_CRASH` | `0\|1` | RAM, crash detection off / on; without a value only reports |
+| `TMC_SET_CRASH` | `0\|1` | RAM, crash detection off / on; a crash recovery or a cancelled print goes back to the menu setting; without a value only reports |
 | `TMC_SET_SGT_<axis>` | stallGuard threshold, negative allowed | RAM |
 | `TMC_SG_START_<axis>`, `TMC_SG_STOP` | | stallGuard read-out |
 | `M914` / `M915` | `P` store, `R` back to stored | Normal / stealth mode (stock) |

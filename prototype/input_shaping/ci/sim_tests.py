@@ -1880,8 +1880,8 @@ def main():
 
     # --- RAM-only test commands: TMC_SET_CUR_, the sync field of TMC_SET_CHOP_, TMC_SET_CRASH ---
     # tmc_gcode.txt sets X to run 12 / hold 9, sends Y 40 (refused), X chopper 3 5 1 2 with sync 6
-    # (bytes d3 d0), then crash detection off and on again, a bare TMC_SET_CRASH (only reports) and
-    # X with a negative hold (refused, X stays 12 / 9).
+    # (bytes d3 d0) and once more with a word in place of sync (stays 6), then
+    # crash detection off and on again, a bare TMC_SET_CRASH (only reports) and X with a negative hold (refused, X stays 12 / 9).
     if 'stock_tmcgc' in runs:
         L = log('stock_tmcgc')
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
