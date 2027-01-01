@@ -2070,6 +2070,7 @@ def main():
         # M820 are each below the 0.5 Hz that changes the Y shaper, together above it.
         r = re.findall(r'M74 W(\d+) M(\d+): Y ([\d.]+)', log('daily_adxl'))
         want = [('0', '1200', '0.0')] + [('0', '900', '0.0')] * 2 + [('1000', '900', '27.8'), ('1000', '860', '27.8'), ('1000', '820', '27.1')]
+        check('gcode', 'the M74 test runs with the MZV shaper', 'Input shaping S1 T2 X57.0 Y40.4' in log('daily_adxl'))
         check('gcode', 'M74 M sets the bed carriage mass', r == want, 'reports %s (want %s)' % (r, want))
     # --- X/Y acceleration cap: M201 X5000 Y3000, M500, M501; normal mode caps at 4000 with FTS_STEPPER, 2500 on stock,
     # stealth at 960 on both (NORMAL_MAX_ACCEL_XY, SILENT_MAX_ACCEL_XY in variants/MK3S.h) ---
