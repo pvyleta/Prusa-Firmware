@@ -564,10 +564,15 @@ bool tmc2130_update_sg()
 		tmc2130_sg_measure_cnt++;
 		if (tstep0 <= thr && tstep1 <= thr)
 		{
-			tmc2130_sg_measure_valid++;
-			if (sg == 0) tmc2130_sg_measure_zero++;
+			// full: zero and diag stop with it, they are parts of it
+			const bool count = tmc2130_sg_measure_valid != 0xffff;
+			if (count)
+			{
+				tmc2130_sg_measure_valid++;
+				if (sg == 0) tmc2130_sg_measure_zero++;
+			}
 			if (sg < tmc2130_sg_measure_min) { tmc2130_sg_measure_min = sg; tmc2130_sg_measure_min_tstep = tstep1; }
-			if (tmc2130_sample_diag() & (1 << tmc2130_sg_measure)) tmc2130_sg_measure_diag++;
+			if (count && (tmc2130_sample_diag() & (1 << tmc2130_sg_measure))) tmc2130_sg_measure_diag++;
 		}
 		return true;
 	}

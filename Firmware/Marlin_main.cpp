@@ -2526,25 +2526,22 @@ static uint8_t pa_smooth_half = 20; // M572 W / 2 in ticks (FTS_PA_HALF, 0.04 s)
 #endif
 static void set_advance_K(float newK) {
 #ifdef LA_NOCOMPAT
-    if (newK >= 0 && newK < LA_K_MAX)
-        extruder_advance_K = newK;
-    else
-        SERIAL_ECHOLNPGM("K out of allowed range!");
+    const bool valid = newK >= 0 && newK < LA_K_MAX;
 #else
     if (newK == 0)
-    {
-        extruder_advance_K = 0;
         la10c_reset();
+    else
+        newK = la10c_value(newK);
+    const bool valid = !(newK < 0);
+#endif
+    if (valid)
+    {
+        CRITICAL_SECTION_START; // a stepper interrupt reads it
+        extruder_advance_K = newK;
+        CRITICAL_SECTION_END;
     }
     else
-    {
-        newK = la10c_value(newK);
-        if (newK < 0)
-            SERIAL_ECHOLNPGM("K out of allowed range!");
-        else
-            extruder_advance_K = newK;
-    }
-#endif
+        SERIAL_ECHOLNPGM("K out of allowed range!");
 
     SERIAL_ECHO_START;
     SERIAL_ECHOPGM("Advance K=");

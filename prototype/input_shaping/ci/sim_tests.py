@@ -249,6 +249,7 @@ RUNS = {
     'stock_tmcff': ('stock', 'tmc_blank.txt', []),
     'fts_tmcff':   ('fts', 'tmc_blank.txt', []),
     'stock_tmcgc': ('stock', 'tmc_gcode.txt', []),
+    'stock_chopmenu': ('stock', 'chopper_menu_open.txt', []),
     'stock_dbadhex': ('stock', 'dcode_badhex.txt', []),
     'stock_tmnan': ('stock', 'tm_nan.txt', []),
     'stock_fserr': ('stock', 'fsensor_error.txt', []),
@@ -335,6 +336,7 @@ ARCRES_DEV = 0.04             # mm, r5 arcs resumed after a crash (MK404: 0.026;
 CRREC_E_STEPS = 10            # E steps, crash_recover.txt (MK404: stock -1, daily 0; +671 and +672 without the fix, issue 311)
 ARCERR_GAIN = 0.95             # r60 circle time at 200 mm/s with arc pieces from the chord error vs M214 E0
 ARCERR_DEV = 0.035             # mm, peak to peak distance of the r2.5 path from a circle (MK404: 0.027, 0.051 with E0)
+ARC_OFF = 0.1                 # mm, how far off the path the motors may stand when a print on it stops
 JD_GAIN = 0.90                # r60 circle time with junction deviation vs M205 J0 (MK404: 2.02 vs 2.45 s, 187 vs 154 mm/s)
 # s per r = 30 circle at 150 mm/s: 1.26 s as commanded, ~1.31 s as measured here with the start ramp.
 # Before issue 131: 1.77 s (M594 + E), 1.84 s (and linear advance K0.05 as the PrusaSlicer profiles set it).
@@ -401,7 +403,7 @@ for b in ('stock', 'harm', 'daily'):
 # of about equal time. Runs not listed count 30 s.
 COST = {'tuneX0.9': 60, 'tuneY0.9': 60, 'tuneX1.8': 60, 'tuneY1.8': 60, 'tunecrash': 45, 'm45': 400, 'mblfail': 190, 'mblpp': 60, 'homepp': 45, 'belt': 60, 'homecal': 45, 'zcrash': 25, 'hchkX': 75, 'hchkY': 75, 'hchk9X': 75, 'hchk9Y': 75, 'profile': 190, 'warmup': 179, 'pause': 95, 'pp': 68, 'ppcut10': 60, 'ppcut60': 60, 'ppcutrec': 70, 'ppcutcopy': 60, 'ppcutflag': 60, 'ppcuterase': 60, 'sdtime': 49, 'crarc': 49, 'sdname': 48, 'sdbgcode': 25, 'sddeep': 7, 'reprint': 25, 'sdbgmenu': 40, 'sdbgonly': 45,
         'mbl': 95, 'pparc': 45, 'crash': 45, 'crrec': 60, 'hcset': 44, 'hcz': 45, 'settings': 37, 'home': 34, 'hchome': 29, 'garbage': 26,
-        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 4, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'uartover': 8, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
+        'print': 25, 'paoff': 25, 'ringy': 16, 'pa': 15, 'ringx': 11, 'tmcee': 10, 'tmcff': 7, 'tmcgc': 6, 'chopmenu': 25, 'tcal': 5, 'arcres': 55, 'm601': 40, 'm603': 40, 'm600': 150, 'dbadhex': 5, 'm85': 35, 'tmnan': 8, 'fserr': 10, 'adxl': 5, 'menuopen': 25, 'menuedit': 25, 'menudec': 20, 'calib': 25, 'lay1press': 140, 'lay1end': 330, 'pidhot': 110, 'pidfan': 30, 'pidmax': 30, 'pidmenu': 60, 'uartover': 8, 'fanff': 150, 'travel': 30, 'arc': 40, 'arcla': 40, 'extreme': 90, 'tiny': 60, 'jd': 45, 'arcerr': 50, 'mk35': 150, 'pacap': 20, 'switch': 60, 'stale_set': 90, 'sd_many': 12}
 def cost(name):
     return COST.get(name.split('_', 1)[1], 30)
 
@@ -1820,9 +1822,9 @@ def main():
         if skipped > 0: where = 'motors %.2f mm before the start of the move resumed' % skipped
         elif replayed > 0: where = 'motors %.2f mm past the end of the move resumed' % replayed
         else: where = 'motors inside the move resumed'
-        ok = skipped <= 0.1 and replayed <= 0.1 and e0 - 0.02 <= es <= e1 + 0.02
+        ok = best[0] <= ARC_OFF and skipped <= 0.1 and replayed <= 0.1 and e0 - 0.02 <= es <= e1 + 0.02
         check('power', '%s: resumes in the move it stopped in' % n, ok,
-              '%s, saved E%.3f (move E%.3f..%.3f)' % (where, es, e0, e1))
+              '%s, %.3f mm off the path, saved E%.3f (move E%.3f..%.3f)' % (where, best[0], es, e0, e1))
 
     # --- arcs stopped with another M204 behind them (issue 262): two crashes in a chain of r = 5 arcs (a third within 45 s would ask at the display). A resumed arc is
     # cut into 9 pieces instead of 14 or the other way round; counted by piece number, it went on at another place and
@@ -1887,12 +1889,24 @@ def main():
         got = {ax: (int(h), int(r)) for ax, h, r in re.findall(r'^([XYZE])[\t.](\d+)[\t.](\d+)\.?$', L, re.M)}
         m = re.search(r'^[0-9a-f]+ +([0-9a-f]{2} [0-9a-f]{2})', L[L.find('Read/Write SRAM'):], re.M)
         x = m.group(1) if m else None
-        crash = re.findall(r'crashdet (\d)', L)
+        crash = re.findall(r'crashdet (\d)', L.partition('SG avg')[0])  # the read-out's line has one too
         ok = got.get('X') == (9, 12) and got.get('Y') == (20, 20) and x == 'd3 d0' and crash == ['0', '1', '1'] and \
             'X run 12 hold 9' in L and 'Y run 20 hold 20' in L and L.count('X run 12 hold 9') == 2
         check('gcode', 'TMC_SET_CUR, TMC_SET_CHOP sync, TMC_SET_CRASH', ok,
               'M913 H/R %s, X chopper %s, crashdet %s' % (' '.join('%s%d/%d' % ((a,) + v) for a, v in sorted(got.items())) or 'none',
               x, '/'.join(crash) or 'none'))
+        # the read-out's count of valid readings, written to 65534 before a move, stops at 65535 and does not wrap
+        sg = re.search(r'SG avg .* valid (\d+)', L)
+        check('gcode', 'TMC_SG_STOP: the count of valid readings stops at 65535', bool(sg) and sg.group(1) == '65535',
+              'valid %s' % (sg.group(1) if sg else 'missing'))
+
+    # --- chopper menu left open while G-code sets other currents (issue 335): chopper_menu_open.txt opens X chopper cfg,
+    # sends TMC_SET_CUR_X 12 9 and leaves without an edit: the menu must not put its old 16 / 16 back. Then it raises Irun
+    # by one in the menu, sends hold 8 and leaves: the edit counts, the untouched hold stays as the G-code set it ---
+    if 'stock_chopmenu' in done:
+        got = re.findall(r'^X[\t.](\d+)[\t.](\d+)\.?$', log('stock_chopmenu'), re.M)
+        check('eeprom', 'currents set by G-code while the chopper menu is open are kept on leaving it',
+              got == [('9', '12'), ('8', '13')], 'X hold/run ' + (', '.join('/'.join(g) for g in got) or 'missing'))
 
     # --- D2/D3 with a bad hex digit in X: parse_hex() returned -(bytes parsed), which became a count of
     # ~65535, and D3 then wrote that many bytes of stack to the EEPROM (minutes, and the whole EEPROM

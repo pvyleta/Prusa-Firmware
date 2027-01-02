@@ -205,8 +205,10 @@ int main(int argc, char **argv)
         if (sscanf(getenv("FTS_STALL"), "%x", &a) == 1) stall_addr = (int)a;
         stall_pin(0, 1); stall_pin(1, 1);
     }
-    while (!done && avr->cycle < limit) {
-        avr_run(avr);
+    int st = cpu_Running;
+    // a stopped or crashed CPU no longer counts cycles: it would never reach the limit
+    while (!done && st != cpu_Done && st != cpu_Crashed && avr->cycle < limit) {
+        st = avr_run(avr);
         track();
         if (stall_addr >= 0) stall_poll();
         if (t_last_step != seen_last) { seen_last = t_last_step; busy_at_last = busy_total; }
@@ -247,7 +249,7 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < 0x20000; ++i) if (prof[i]) fprintf(pf, "%x %llu\n", i * 2, prof[i]);
         fclose(pf);
     }
-    printf("%s\n", done ? "finished" : "TIMEOUT");
+    printf("%s\n", done ? "finished" : st == cpu_Done || st == cpu_Crashed ? "CPU STOPPED" : "TIMEOUT");
     if (out) fclose(out);
     return done ? 0 : 1;
 }

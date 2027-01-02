@@ -31,10 +31,11 @@ def analyse(ts):
     e = k - M @ coef                       # position error in steps, one sample per step
     w = np.hanning(len(e)); S = np.abs(np.fft.rfft(e * w)) * 2 / w.sum()
     f = np.fft.rfftfreq(len(e), 1 / rate)
+    # S has the height of single peaks; a sum over the Hann window's bins counts 1.5 times the power
     band = (f > 40) & (f < 2000)
     top = np.argsort(np.where(band, S, 0))[-3:][::-1]
     return dict(rate=rate, a1=a1 * 1000, a2=a2 * 1000, rms=e.std() * 1000,
-                band=np.sqrt((S[band] ** 2).sum() / 2) * 1000,
+                band=np.sqrt((S[band] ** 2).sum() / 2 / 1.5) * 1000,
                 tones=', '.join('%.0f Hz %.1f' % (f[i], S[i] * 1000) for i in top))
 
 for d in sys.argv[1:]:

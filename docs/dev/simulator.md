@@ -38,8 +38,9 @@ here was learned the hard way; add to it when a simulator fools you. `ci/` and `
   Use `ldi` + `out`.
 - **`Board::WaitMs` counts instructions, not time**: `WaitMs(7000)` was more than 10 s of firmware time. To time
   something, count `M155 S1` reports.
-- **`ScriptHost::SetTimeoutMs` overflows above about 134000**: every line then times out at once. Use 120000. A
-  script prints FINISHED even after TIMED OUT.
+- **`ScriptHost::SetTimeoutMs` overflows above about 134000** (32 bits of cycles): every line then times out at
+  once, or from 268000 on after the rest (300000 gives 31.6 s). Use 120000. A script prints FINISHED even after
+  TIMED OUT.
 - **Timing depends on the exact binary**, including the version string from `git describe`: a test near a limit
   can fail for one commit only. To reproduce a CI binary, the clone must describe the same version.
 - **The thermal model needs `Heater_H::Model()`** (`ci/mk404-hotend-model.patch`: block, fan-dependent cooling,
