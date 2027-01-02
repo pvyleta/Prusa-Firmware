@@ -1,8 +1,8 @@
 --- a/parts/Board.cpp
 +++ b/parts/Board.cpp
-@@ -572,7 +572,13 @@
- 				avr_reset(m_pAVR);
- 				avr_regbit_set(m_pAVR, m_pAVR->reset_flags.extrf);
+@@ -589,7 +589,13 @@
+ 					uiSPSplit--;
+ 				}
  			}
 +			const uint64_t profC0 = m_pAVR->cycle;
  			state = avr_run(m_pAVR);
@@ -11,10 +11,10 @@
 +				m_prof[m_pAVR->interrupts.running_ptr > 0 ? 8 : (m_pAVR->data[0x3E] & 7)] += d;
 +				m_prof[9] += d;
 +			}
- 			if (bStackWatch)
+ 			if (bStackWatch && !uiSPSplit)
  			{
  				uint16_t uiSP = m_pAVR->data[R_SPL] | (m_pAVR->data[R_SPH] << 8U);
-@@ -588,6 +594,7 @@
+@@ -605,6 +611,7 @@
  				}
  			}
  		}
@@ -28,7 +28,7 @@
  			uint64_t m_uiCutCycle = 0; // the power goes off here
  			const uint8_t *m_pCutByte = nullptr; // or when this byte of the EEPROM is no longer
  			uint8_t m_uiCutOld = 0;
-+			uint64_t m_prof[10] = {}; // cycles per GPIOR0 tag, [8] in interrupts, [9] total
++			uint64_t m_prof[10] = {}; // cycles per GPIOR0 tag, [8] in interrupts, [9] all tagged
  
  			enum class StateReset {
  				IDLE,
