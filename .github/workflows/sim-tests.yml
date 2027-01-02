@@ -13,7 +13,7 @@ on:
 env:
   # MK404 is pinned so a change upstream cannot change the results; bump on purpose.
   MK404_REPO: https://github.com/vintagepc/MK404
-  MK404_REF: eeeaaf33fb07b67d713dc31d17ed3b884d526ba9
+  MK404_REF: 4c492aef5d8559b2c250aebea20595c1d001a533
 
 concurrency:
   group: sim-tests-${{ github.ref }}
@@ -152,8 +152,8 @@ jobs:
         cat stack.md; cat stack.md >> "$GITHUB_STEP_SUMMARY"
         exit $rc
 
-    # ---- MK404, patched to skip half-written stack pointers in --stack-watch, to count the TMC2130's
-    #      MSCNT, to start a heater warm (Heater_*::SetTemp), and its simavr to keep interrupt
+    # ---- MK404, patched to count the TMC2130's MSCNT,
+    #      to start a heater warm (Heater_*::SetTemp), and its simavr to keep interrupt
     #      flags raised while masked, to take 3.4 ms for an EEPROM write and to lose UART characters
     #      (as the chip does), and to report time with interrupts off ----
     - name: Cache MK404
@@ -161,7 +161,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/mk404-bin
-        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-stack.patch', 'prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch', 'prototype/input_shaping/ci/mk404-powercut.patch', 'prototype/input_shaping/ci/mk404-hotend-model.patch', 'prototype/input_shaping/ci/simavr-eeprom-time.patch', 'prototype/input_shaping/ci/simavr-uart-overrun.patch', 'prototype/input_shaping/ci/simavr-irq-off.patch') }}-ubuntu-24.04-boot
+        key: mk404-${{ env.MK404_REF }}-${{ hashFiles('prototype/input_shaping/ci/mk404-mscnt.patch', 'prototype/input_shaping/ci/simavr-masked-irq.patch', 'prototype/input_shaping/ci/mk404-heater-settemp.patch', 'prototype/input_shaping/ci/mk404-sd-write.patch', 'prototype/input_shaping/ci/mk404-powercut.patch', 'prototype/input_shaping/ci/mk404-hotend-model.patch', 'prototype/input_shaping/ci/simavr-eeprom-time.patch', 'prototype/input_shaping/ci/simavr-uart-overrun.patch', 'prototype/input_shaping/ci/simavr-irq-off.patch') }}-ubuntu-24.04-boot
     - name: Build MK404
       if: steps.mk404-cache.outputs.cache-hit != 'true'
       run: |
@@ -169,7 +169,6 @@ jobs:
         git remote add origin "$MK404_REPO"
         git fetch -q --depth 1 origin "$MK404_REF" && git checkout -q FETCH_HEAD
         git submodule update -q --init --recursive --depth 1
-        git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-stack.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-mscnt.patch"
         git apply "$GITHUB_WORKSPACE/prototype/input_shaping/ci/mk404-heater-settemp.patch"
         # its SD card never answered a block write: the .bgcode conversion writes the G-code
