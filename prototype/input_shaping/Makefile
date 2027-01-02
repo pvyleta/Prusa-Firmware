@@ -72,6 +72,7 @@ out/dump_taps: host/dump_taps.c $(FW)/fts_shapers.c
 	@mkdir -p out
 	$(CC) $(CFLAGS) -o $@ host/dump_taps.c $(FW)/fts_shapers.c -lm
 out/simrun: avr/simrun.c
+	@mkdir -p out
 	$(CC) $(CFLAGS) -o $@ avr/simrun.c -lsimavr -lelf
 out/avr_%.elf: out/blocks_%.h out/dump_taps avr/main.c $(FW)/fts_core.c $(FW)/fts_core.h
 	./out/dump_taps $(SHAPER) > out/taps.h

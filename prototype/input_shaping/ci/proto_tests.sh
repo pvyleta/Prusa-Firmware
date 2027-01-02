@@ -19,7 +19,7 @@ make -s all >/dev/null || { echo "host build failed"; exit 1; }
 # all but 0.5 % of the steps. Sets cmp_out and cpu.
 avr_check() {
   rm -f out/avr_$p.elf
-  avr_out=$(EV_REPORT=1 AVREXTRA="$4" ./run_avr.sh $p 2 57 2 40.4 2>&1)
+  avr_out=$(EV_REPORT=1 AVREXTRA="$4" ./run_avr.sh $p 2 57 2 40.4 2>&1) || { echo "FAIL $p $1: AVR run"; fail=1; }
   echo "== $p, $1"; echo "$avr_out"
   echo "$avr_out" | grep -q "^RAM [0-9a-f]*: 00 00 00 00 00 00$" || { echo "FAIL $p $1: counters (idle, held, shifts, resync shifts, late steps)"; fail=1; }
   echo "$avr_out" | grep -q "^E steps ahead of a waiting X / Y step: 0$" || { echo "FAIL $p $1: E fast path ahead of a waiting X / Y step"; fail=1; }
@@ -149,7 +149,8 @@ echo "" >> "$sum"; echo "| path | 100 us stall pulses |" >> "$sum"
 echo "|---|---|" >> "$sum"
 for p in circle fast; do
   rm -f out/avr_$p.elf
-  st=$(STALL=1 ./run_avr.sh $p 2 57 2 40.4 2>&1 | grep "^stall pulses")
+  st=$(STALL=1 ./run_avr.sh $p 2 57 2 40.4 2>&1) || { echo "FAIL stall latch $p: AVR run: $(echo "$st" | tail -1)"; fail=1; }
+  st=$(echo "$st" | grep "^stall pulses")
   echo "== $p, stall pulses: ${st:-none}"
   echo "$st" | python3 -c "
 import sys, re

@@ -2675,7 +2675,7 @@ void lcd_e_stepper_set()
 }
 
 typedef struct
-{	// 13bytes + 8bytes = 21bytes total
+{	// 13bytes + 10bytes = 23bytes total
     menu_data_edit_t reserved; //13 bytes reserved for number editing functions
 	uint8_t status;            // 1byte
 	uint8_t toff;              // 1byte
@@ -2685,6 +2685,8 @@ typedef struct
 	uint8_t sync;              // 1byte
 	uint8_t irun;              // 1byte
 	uint8_t ihold;             // 1byte
+	uint8_t irun0;             // 1byte, the currents the menu opened with
+	uint8_t ihold0;            // 1byte
 } __attribute__((packed)) _menu_data_chopper_config_t;
 static_assert(sizeof(menu_data)>= sizeof(_menu_data_chopper_config_t),"_menu_data_chopper_config_t doesn't fit into menu_data");
 
@@ -2708,8 +2710,8 @@ static void _lcd_chopper_config_set(AxisEnum axis, bool live) {
         _md->hend = tmc2130_chopper_config[axis].hend;
         _md->tbl = tmc2130_chopper_config[axis].tbl;
         _md->sync = tmc2130_chopper_config[axis].sync;
-        _md->irun = chopper_menu_current(currents[axis].getOriginaliRun());
-        _md->ihold = chopper_menu_current(currents[axis].getOriginaliHold());
+        _md->irun = _md->irun0 = chopper_menu_current(currents[axis].getOriginaliRun());
+        _md->ihold = _md->ihold0 = chopper_menu_current(currents[axis].getOriginaliHold());
     }
 
     MENU_BEGIN();
@@ -2719,9 +2721,9 @@ static void _lcd_chopper_config_set(AxisEnum axis, bool live) {
         tmc2130_chopper_config[axis].hend = _md->hend & 15;
         tmc2130_chopper_config[axis].tbl = _md->tbl & 3;
         tmc2130_chopper_config[axis].sync = _md->sync & 7;
-        // Only an edited current is applied and stored.
-        const bool irun_edited = _md->irun != chopper_menu_current(currents[axis].getOriginaliRun());
-        const bool ihold_edited = _md->ihold != chopper_menu_current(currents[axis].getOriginaliHold());
+        // Only a current edited here is applied and stored: M907/M911/M912 may have set another while the menu was open.
+        const bool irun_edited = _md->irun != _md->irun0;
+        const bool ihold_edited = _md->ihold != _md->ihold0;
         if (irun_edited)
             currents[axis].setiRun(_md->irun);
         if (ihold_edited)
@@ -5739,7 +5741,10 @@ static void lcd_advance_edit_K(void)
     }
     if (lcd_clicked())
     {
-        extruder_advance_K = 0.01 * lcd_encoder;
+        const float newK = 0.01 * lcd_encoder;
+        CRITICAL_SECTION_START; // a stepper interrupt reads it
+        extruder_advance_K = newK;
+        CRITICAL_SECTION_END;
         menu_back_no_reset();
     }
 }

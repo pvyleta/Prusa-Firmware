@@ -1,4 +1,4 @@
-ScriptHost::SetTimeoutMs(300000)
+ScriptHost::SetTimeoutMs(120000)
 EEPROM::Poke(3935,0)
 EEPROM::Poke(3238,31)
 EEPROM::Poke(4087,1)
